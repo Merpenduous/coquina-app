@@ -13,6 +13,7 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
 import { IdeasScreen } from './IdeasScreen';
+import { DeleteSection } from './DeleteSection';
 import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
@@ -22,7 +23,7 @@ import { BlockedPeopleSection } from '../safetyUi';
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
 
-export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void }) {
+export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void; onDeleted: () => void }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const blocked = useStateFlow(cloud?.safety.blocked ?? NO_BLOCKED);
@@ -178,6 +179,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
           </View>
           <Switch value={advanced} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
         </View>
+        <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
         <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>Coquina 2.0.0 (1000)</Text>
       </ScrollView>
     </View>

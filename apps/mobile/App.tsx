@@ -2,6 +2,7 @@
 // over them, on the phone's own recipe.db and settings file, opened in place. Android's back button closes the recipe
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
+import { reloadAsync } from 'expo-updates';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
@@ -303,7 +304,19 @@ export default function App() {
             )}
           />
         ) : account ? (
-          <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
+          <AccountScreen
+            data={data}
+            auth={auth}
+            cloud={cloudFor(data, auth)}
+            onBack={() => setAccount(false)}
+            onDeleted={() => {
+              // The phone is a fresh install on disk: start the app again so nothing of the old account stays in
+              // memory. Where a reload is not possible, the Welcome flow runs over the emptied data.
+              setAccount(false);
+              setInFirstRun(true);
+              reloadAsync().catch(() => {});
+            }}
+          />
         ) : recipeId !== null && cloud !== null && data.recipes.get(recipeId) === null && cloud.family.snapshots.value.has(recipeId) ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (

@@ -123,4 +123,5 @@ export * from './importer/file/fileImports';
 export * from './ideas/ideas';
 export * from './importer/file/coquinaBoxWriter';
 export * from './export/cookbook';
+export * from './account/accountDeleter';
 export * from './importer/learned/learnedFormat';
