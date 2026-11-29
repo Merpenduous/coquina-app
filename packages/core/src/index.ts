@@ -106,3 +106,5 @@ export * from './importer/webImporter';
 export * from './safety/safety';
 export * from './importer/recipekeeper/zipContents';
 export * from './importer/recipekeeper/recipeKeeper';
+export * from './importer/recipekeeper/recipeKeeperMapper';
+export * from './importer/file/importMarkers';
