@@ -268,3 +268,20 @@ export const kotlinTake = (s: string, n: number): string => s.substring(0, n);
 /** Kotlin `removePrefix` / `removeSuffix`. */
 export const removePrefix = (s: string, prefix: string): string => (s.startsWith(prefix) ? s.substring(prefix.length) : s);
 export const removeSuffix = (s: string, suffix: string): string => (s.endsWith(suffix) ? s.substring(0, s.length - suffix.length) : s);
+
+/** Kotlin `trimEnd()`: strips Kotlin-whitespace chars from the end. */
+export function kotlinTrimEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && isKotlinWhitespace(s.charCodeAt(end - 1))) end--;
+  return s.substring(0, end);
+}
+
+/** Kotlin `replaceFirstChar { it.lowercaseChar() }`. */
+export const replaceFirstCharLowercase = (s: string): string =>
+  s === '' ? s : String.fromCharCode(kotlinLowercaseChar(s.charCodeAt(0))) + s.substring(1);
+
+/** Kotlin `contains(other, ignoreCase = true)` (per UTF-16 char, like equals(ignoreCase)). */
+export function containsIgnoreCase(s: string, other: string): boolean {
+  for (let i = 0; i + other.length <= s.length; i++) if (kotlinEqualsIgnoreCase(s.substring(i, i + other.length), other)) return true;
+  return false;
+}
