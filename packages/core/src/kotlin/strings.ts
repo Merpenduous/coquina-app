@@ -292,3 +292,17 @@ export function javaStringHash(s: string): number {
   for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
   return h;
 }
+
+/** `java.net.URLEncoder.encode(s, UTF_8)`: unreserved `[A-Za-z0-9.*_-]` kept, space to `+`, every other UTF-8 byte
+ * `%XX` (upper case). A lone surrogate becomes `?`, as Java's encoder replaces it. */
+export function javaUrlEncode(s: string): string {
+  const safe = s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '?');
+  let out = '';
+  for (const b of new TextEncoder().encode(safe)) {
+    const keep = (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || b === 0x2e || b === 0x2d || b === 0x2a || b === 0x5f;
+    if (keep) out += String.fromCharCode(b);
+    else if (b === 0x20) out += '+';
+    else out += `%${b.toString(16).toUpperCase().padStart(2, '0')}`;
+  }
+  return out;
+}

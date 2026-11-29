@@ -47,3 +47,7 @@ export * from './family/family';
 export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';
 export * from './feedback/feedback';
+export * from './grocery/krogerMatch';
+export * from './grocery/meijerSearch';
+export * from './grocery/aislePath';
+export * from './grocery/storeBook';
