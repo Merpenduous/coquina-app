@@ -124,6 +124,13 @@ export class PantryIndex {
   private readonly entries: Entry[];
   private readonly byFirstWord = new Map<string, Entry[]>();
   private readonly byWord = new Map<string, Entry[]>();
+  private compared = 0;
+
+  /** Pairs of names compared (Kotlin `internal var comparisons`): tests use it to prove the index, not the pantry
+   * size, decides the work. */
+  get comparisons(): number {
+    return this.compared;
+  }
 
   constructor(pantry: readonly PantryItem[]) {
     this.entries = pantry
@@ -142,6 +149,7 @@ export class PantryIndex {
     const candidates = new Set<Entry>();
     for (const w of name.words) for (const e of this.byFirstWord.get(w) ?? []) candidates.add(e);
     for (const e of this.byWord.get(name.words[0]!) ?? []) candidates.add(e);
+    this.compared += candidates.size;
     return [...candidates]
       .filter((e) => PantryNames.matchNames(e.name, name))
       .sort((x, y) => x.order - y.order)

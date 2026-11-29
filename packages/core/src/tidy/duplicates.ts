@@ -5,6 +5,7 @@ import { GroceryMerger } from '../grocery/merger';
 import { JavaRegexExt, kotlinEqualsIgnoreCase, kotlinIsBlank, kotlinLowercase, kotlinMatches, kotlinTrim, removePrefix, substringBefore, trimEndChars } from '../kotlin/strings';
 import { copyRecipe, CourseLogic, recipeEquals, ingredientsEqual, stepsEqual, recipeToString, type Recipe } from '../model/models';
 import { StepLinker } from '../parse/parsing';
+import { photoFilePath } from '../photo/photoPath';
 
 // ------------------------------------------------------------------------------------------------ small Kotlin helpers
 
@@ -33,7 +34,17 @@ const DRIVE = new RegExp(`^[A-Za-z]:[\\\\/]${JavaRegexExt.dot}*`);
 export const RecipePhotos = {
   /** Asked for a local photo that is not a content uri: is its file on this phone (a file with bytes)? The app sets
    * this; without it every such photo counts as missing (as it is on any machine but the phone that wrote it). */
-  localFileOk: (_photo: string): boolean => false,
+  localFileOk: (photo: string): boolean => {
+    const path = photoFilePath(photo);
+    return path !== null && RecipePhotos.fileOk(path);
+  },
+
+  /** Is there a file with bytes at this path (java.io.File.isFile && length > 0)? The app sets this from its own file
+   * system; the default says no. */
+  fileOk: (_path: string): boolean => false,
+
+  /** The file a local photo names (java.io.File.getPath on Android/iOS), or null. */
+  fileOf: (photo: string | null): string | null => photoFilePath(photo),
 
   /** A path or uri that only means something on the phone that wrote it. Web links and bundled samples are not. */
   isLocal(photo: string | null): boolean {

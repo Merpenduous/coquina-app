@@ -1,0 +1,212 @@
+{
+ "generatedBy": "Written by the real Kotlin sources (domain/tidy/RecipeTextGuard.kt and domain/RecipePhotos.kt, compiled read-only with kotlin-compiler-embeddable 2.4.21, run with kotlin-stdlib 2.4.21 on JDK 21.0.13, Windows 11) on 2026-11-24.",
+ "about": "RecipePhotos.isLocal and RecipePhotos.fileOf(photo)?.path. The paths are java.io.File's on Windows (WinNTFileSystem).",
+ "jvmOs": "windows",
+ "photos": [
+  {
+   "photo": "/data/user/0/app/files/recipe-photos/gone.jpg",
+   "isLocal": true,
+   "file": "\\data\\user\\0\\app\\files\\recipe-photos\\gone.jpg"
+  },
+  {
+   "photo": "  /data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "/data//x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "/data/x.jpg/",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "/",
+   "isLocal": true,
+   "file": "\\"
+  },
+  {
+   "photo": "file:///data/gone.jpg",
+   "isLocal": true,
+   "file": "\\data\\gone.jpg"
+  },
+  {
+   "photo": "FILE:///data/gone.jpg",
+   "isLocal": true,
+   "file": "\\data\\gone.jpg"
+  },
+  {
+   "photo": "File:/data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "file:/data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "file://host/data/x.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file://",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:data/x.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/a%20b.jpg",
+   "isLocal": true,
+   "file": "\\data\\a b.jpg"
+  },
+  {
+   "photo": "file:///data/a b.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/x.jpg?q=1",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/x.jpg#frag",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/%E2%82%AC.jpg",
+   "isLocal": true,
+   "file": "\\data\\\u20ac.jpg"
+  },
+  {
+   "photo": "file:///data/%zz.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/\u20ac.jpg",
+   "isLocal": true,
+   "file": "\\data\\\u20ac.jpg"
+  },
+  {
+   "photo": "file:///data/a\u00a0b.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/x[1].jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "file:///data/x.jpg/",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "file:///C:/Users/x.jpg",
+   "isLocal": true,
+   "file": "C:\\Users\\x.jpg"
+  },
+  {
+   "photo": "file:/C:/Users/x.jpg",
+   "isLocal": true,
+   "file": "C:\\Users\\x.jpg"
+  },
+  {
+   "photo": "file:////server/share/x.jpg",
+   "isLocal": true,
+   "file": "\\\\server\\share\\x.jpg"
+  },
+  {
+   "photo": "f\u0131le:/data/x.jpg",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "content://media/external/images/1",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "CONTENT://x",
+   "isLocal": true,
+   "file": null
+  },
+  {
+   "photo": "C:\\photos\\x.jpg",
+   "isLocal": true,
+   "file": "C:\\photos\\x.jpg"
+  },
+  {
+   "photo": "c:/photos/x.jpg",
+   "isLocal": true,
+   "file": "c:\\photos\\x.jpg"
+  },
+  {
+   "photo": "C:photos",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "C:\\photos\nx.jpg",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "1:/x.jpg",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "https://a.com/x.jpg",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "android.resource://p/drawable/x",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "\u3000/data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "\u00a0/data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "\u0085/data/x.jpg",
+   "isLocal": false,
+   "file": null
+  },
+  {
+   "photo": "\u001f/data/x.jpg",
+   "isLocal": true,
+   "file": "\\data\\x.jpg"
+  },
+  {
+   "photo": "filex:/data",
+   "isLocal": false,
+   "file": null
+  }
+ ]
+}

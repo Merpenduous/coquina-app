@@ -74,6 +74,7 @@ describe('pantry parity with Kotlin (names, marks, canMake, starter)', () => {
         const want = [rows[i]![0], strs(rows[i]![1])];
         if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`pantry ${k} ${JSON.stringify(n)}: TS ${JSON.stringify(got)}, Kotlin ${JSON.stringify(want)}`);
       });
+      if (index.comparisons !== rowsByPantry[k]!['comparisons']) bad.push(`pantry ${k} comparisons: TS ${index.comparisons}, Kotlin ${rowsByPantry[k]!['comparisons']}`);
       const toStrings = rowsByPantry[k]!['toStrings'];
       if (JSON.stringify(pantry.map(pantryItemToString)) !== JSON.stringify(toStrings)) bad.push(`pantry ${k} toStrings`);
     });
