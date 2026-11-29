@@ -29,3 +29,5 @@ export * from './cooktogether/cookTogether';
 export * from './cooktogether/progressWriter';
 export * from './cooktogether/fakeCookTogetherRemote';
 export * from './ai/fakeRecipeAi';
+export * from './search/libraryFilters';
+export * from './search/recipeSearch';
