@@ -21,7 +21,7 @@ const minutes = (r: Recipe): string | null => {
   return m === null || m <= 0 ? null : m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`;
 };
 
-export function LibraryScreen({ data, onOpen, onAccount, signedInName }: { data: DataContainer; onOpen: (id: string) => void; onAccount: () => void; signedInName: string | null }) {
+export function LibraryScreen({ data, onOpen, onAdd, onAccount, signedInName }: { data: DataContainer; onOpen: (id: string) => void; onAdd: () => void; onAccount: () => void; signedInName: string | null }) {
   const t = useTheme();
   const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const sort = useStateFlow(data.settings.librarySort);
@@ -96,12 +96,16 @@ export function LibraryScreen({ data, onOpen, onAccount, signedInName }: { data:
           )}
         />
       )}
+      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
+        <Text style={{ color: t.onPrimary, fontSize: 30, lineHeight: 32 }}>+</Text>
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   searchRow: { paddingHorizontal: space.lg, paddingTop: space.md },
   search: { borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },

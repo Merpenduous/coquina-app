@@ -75,3 +75,4 @@ export * from './sync/syncSupport';
 export * from './sync/firestoreSyncService';
 export * from './sync/firestoreValues';
 export * from './sync/cloudSyncGate';
+export * from './add/recipeEditor';

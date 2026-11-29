@@ -1,0 +1,176 @@
+// The pure part of coquina_flutter features/add (drafts.dart draftToRecipe, add_controllers.dart WriteOwnController and
+// CheckController.save): a draft (pasted, typed, imported) becomes a Recipe; the check screen's lines become the saved
+// recipe, an edit keeping what it should (id, box, favourite, rating, photo, the parsed form of unchanged lines, and a
+// simplified version only while the steps are untouched).
+import { kotlinLines, kotlinTrim } from '../kotlin/strings';
+import { copyRecipe, CourseLogic, MY_BOX, recipe, type Course, type Recipe } from '../model/models';
+import { step, type Ingredient, type Step } from '../model/units';
+import { IngredientParser, PasteSplitter, StepLinker, type RecipeDraft } from '../parse/parsing';
+
+/** A draft plus what an import knows beyond the text. */
+export interface DraftExtras {
+  readonly sourceUrl?: string | null;
+  readonly sourceName?: string | null;
+  readonly photo?: string | null;
+  readonly tags?: readonly string[];
+  readonly ingredientSections?: readonly (string | null)[];
+  readonly stepSections?: readonly (string | null)[];
+}
+
+/** Kotlin `draftToRecipe`. */
+export function draftToRecipe(d: RecipeDraft, x: DraftExtras = {}): Recipe {
+  const ingredients = d.ingredients.map((line, i) => IngredientParser.parse(line, x.ingredientSections?.[i] ?? null));
+  const steps = d.steps.map((text, i) => step(text, { section: x.stepSections?.[i] ?? null }));
+  return recipe('', kotlinTrim(d.title), {
+    description: d.description,
+    photo: x.photo ?? null,
+    prepMinutes: d.prepMinutes,
+    cookMinutes: d.cookMinutes,
+    totalMinutes: d.totalMinutes,
+    servings: d.servings,
+    yieldText: d.yieldText,
+    sourceUrl: x.sourceUrl ?? null,
+    sourceName: x.sourceName ?? null,
+    ingredients,
+    steps: StepLinker.link(ingredients, steps),
+    tags: [...(x.tags ?? [])],
+  });
+}
+
+/** Non-empty trimmed lines. */
+export const lineItems = (s: string): string[] => kotlinLines(s).map((it) => kotlinTrim(it)).filter((it) => it !== '');
+
+/** Kotlin `toIntOrNull` of a digits-only field. */
+export const intOrNull = (s: string): number | null => {
+  const t = s.trim();
+  if (!/^[+-]?\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n >= -2147483648 && n <= 2147483647 ? n : null;
+};
+
+/** Digits only (the number fields). */
+export const digitsOnly = (s: string): string => s.replace(/\D/g, '');
+
+/** "Paste it all": the whole text split into a recipe, or an error message. */
+export function splitPaste(text: string): { recipe: Recipe } | { error: string } {
+  if (text.trim() === '') return { error: "We couldn't split that up. Try “Type it in” instead." };
+  try {
+    return { recipe: draftToRecipe(PasteSplitter.split(text)) };
+  } catch {
+    return { error: "We couldn't split that up. Try “Type it in” instead." };
+  }
+}
+
+export interface TypedRecipe {
+  readonly title: string;
+  readonly serves: string;
+  readonly prep: string;
+  readonly cook: string;
+  readonly total: string;
+  readonly ingredients: string;
+  readonly steps: string;
+  readonly courses: readonly Course[];
+}
+
+/** "Type it in": null when the title is missing (the field shows "Give it a title."). */
+export function typedToRecipe(t: TypedRecipe): Recipe | null {
+  if (t.title.trim() === '') return null;
+  const r = draftToRecipe({
+    title: kotlinTrim(t.title),
+    description: '',
+    servings: intOrNull(t.serves),
+    yieldText: null,
+    prepMinutes: intOrNull(t.prep),
+    cookMinutes: intOrNull(t.cook),
+    totalMinutes: intOrNull(t.total),
+    ingredients: PasteSplitter.splitLines(t.ingredients),
+    steps: PasteSplitter.splitLines(t.steps),
+  });
+  return copyRecipe(r, { courses: CourseLogic.normalize(t.courses) });
+}
+
+/** Unchanged lines keep their parsed form and section; new lines join the section above them. */
+export function rebuildIngredients(original: readonly Ingredient[], lines: readonly string[]): Ingredient[] {
+  const pool = new Map<string, Ingredient[]>();
+  for (const i of original) {
+    const k = kotlinTrim(i.raw);
+    pool.set(k, [...(pool.get(k) ?? []), i]);
+  }
+  let section = original[0]?.section ?? null;
+  return lines.map((line) => {
+    const list = pool.get(line);
+    const kept = list !== undefined && list.length > 0 ? list.shift()! : IngredientParser.parse(line, section);
+    section = kept.section;
+    return kept;
+  });
+}
+
+export function rebuildSteps(original: readonly Step[], lines: readonly string[]): Step[] {
+  const pool = new Map<string, Step[]>();
+  for (const s of original) {
+    const k = kotlinTrim(s.text);
+    pool.set(k, [...(pool.get(k) ?? []), s]);
+  }
+  let section = original[0]?.section ?? null;
+  return lines.map((line) => {
+    const list = pool.get(line);
+    const kept = list !== undefined && list.length > 0 ? list.shift()! : null;
+    const s = step(line, { section: kept?.section ?? section, detail: kept?.detail ?? null, highlights: kept?.highlights ?? [] });
+    section = s.section;
+    return s;
+  });
+}
+
+/** What the check screen shows and edits. */
+export interface CheckFields {
+  readonly title: string;
+  readonly servings: string;
+  readonly prep: string;
+  readonly cook: string;
+  readonly total: string;
+  readonly ingredients: string;
+  readonly steps: string;
+  readonly tags: readonly string[];
+  readonly courses: readonly Course[];
+  readonly photo: string | null;
+  readonly photoRef: string | null;
+}
+
+export const checkFieldsOf = (r: Recipe): CheckFields => ({
+  title: r.title,
+  servings: r.servings === null ? '' : String(r.servings),
+  prep: r.prepMinutes === null ? '' : String(r.prepMinutes),
+  cook: r.cookMinutes === null ? '' : String(r.cookMinutes),
+  total: r.totalMinutes === null ? '' : String(r.totalMinutes),
+  ingredients: r.ingredients.map((i) => i.raw).join('\n'),
+  steps: r.steps.map((s) => s.text).join('\n'),
+  tags: [...r.tags],
+  courses: [...r.courses],
+  photo: r.photo,
+  photoRef: r.photoRef,
+});
+
+/** CheckController.save's recipe: give it to RecipeRepository.save. editingId null = a new recipe in my box. */
+export function checkedRecipe(base: Recipe, f: CheckFields, editingId: string | null): Recipe {
+  const ingredients = rebuildIngredients(base.ingredients, lineItems(f.ingredients));
+  const steps = StepLinker.link(ingredients, rebuildSteps(base.steps, lineItems(f.steps)));
+  const stepsUnchanged = base.steps.map((it) => kotlinTrim(it.text)).join('\n') === lineItems(f.steps).join('\n') && base.steps.length === lineItems(f.steps).length;
+  return copyRecipe(base, {
+    id: editingId ?? '',
+    boxId: editingId !== null ? base.boxId : MY_BOX,
+    title: kotlinTrim(f.title),
+    servings: intOrNull(f.servings),
+    prepMinutes: intOrNull(f.prep),
+    cookMinutes: intOrNull(f.cook),
+    totalMinutes: intOrNull(f.total),
+    ingredients,
+    steps,
+    simplifiedSteps: editingId !== null && stepsUnchanged ? base.simplifiedSteps : null,
+    tags: [...f.tags],
+    courses: CourseLogic.normalize(f.courses),
+    photo: f.photo,
+    photoRef: f.photoRef,
+    createdAt: editingId !== null ? base.createdAt : 0,
+    updatedAt: 0,
+  });
+}

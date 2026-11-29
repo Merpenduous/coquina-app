@@ -7,7 +7,7 @@ import { BackBar, Button, photoSource } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
-export function RecipeScreen({ data, id, onBack }: { data: DataContainer; id: string; onBack: () => void }) {
+export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer; id: string; onBack: () => void; onEdit: () => void }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
@@ -136,6 +136,7 @@ export function RecipeScreen({ data, id, onBack }: { data: DataContainer; id: st
           <View style={styles.actions}>
             <Button label="Add to grocery list" onPress={addToList} />
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
+            <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
             <Pressable onPress={remove} accessibilityRole="button" style={{ paddingVertical: space.md }}>
               <Text style={{ color: t.error }}>Delete recipe</Text>

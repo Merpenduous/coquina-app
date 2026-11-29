@@ -10,6 +10,7 @@ import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
 import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
+import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
@@ -29,6 +30,8 @@ export default function App() {
   const auth = useMemo(() => authService(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
+  /** The add / edit screen: null id = a new recipe. */
+  const [editor, setEditor] = useState<{ id: string | null } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -70,6 +73,10 @@ export default function App() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (editor !== null) {
+        setEditor(null);
+        return true;
+      }
       if (account) {
         setAccount(false);
         return true;
@@ -85,7 +92,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [account, recipeId, tab]);
+  }, [editor, account, recipeId, tab]);
 
   if ('error' in opened) {
     return (
@@ -100,14 +107,23 @@ export default function App() {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <StatusBar style={recipeId !== null || account ? 'auto' : 'light'} />
+      <StatusBar style={recipeId !== null || account || editor !== null ? 'auto' : 'light'} />
       <View style={styles.fill}>
-        {account ? (
+        {editor !== null ? (
+          <EditRecipeScreen
+            data={data}
+            editingId={editor.id}
+            onDone={(saved) => {
+              setEditor(null);
+              if (saved !== null) setRecipeId(saved);
+            }}
+          />
+        ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} />
         ) : tab === 'Recipes' ? (
-          <LibraryScreen data={data} onOpen={setRecipeId} onAccount={() => setAccount(true)} signedInName={user === null ? null : signedInUserName(auth)} />
+          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} />
         ) : tab === 'Pantry' ? (
@@ -118,7 +134,7 @@ export default function App() {
           <GroupsScreen />
         )}
       </View>
-      {recipeId === null && !account && (
+      {recipeId === null && !account && editor === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;
