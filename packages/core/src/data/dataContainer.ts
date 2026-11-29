@@ -3,6 +3,7 @@
 // Firebase, auth and sync are wired around it by the app. Still to come here: the meal train repository, the family
 // route (until then the plan and list always sync to the person's own collections) and the takeover.
 import { FakeAuthService } from '../cloud/cloudFakes';
+import { MealTrainRepository } from './mealTrainRepository';
 import type { AuthService } from '../cloud/cloudContracts';
 import type { Recipe } from '../model/models';
 import { SettingsStore, PreferencesFile } from '../settings/settingsStore';
@@ -35,6 +36,8 @@ export class DataContainer {
   readonly tidy: TidyRepository;
   /** Family (2026-11-27): whose plan and grocery list the tables hold (files/family_state.json; loaded by open). */
   readonly familyRoute: FamilyRoute;
+  /** Meal trains (local stub groups stay on the phone; shared groups queue outbox writes). */
+  readonly mealTrains: MealTrainRepository;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -61,6 +64,7 @@ export class DataContainer {
     this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
     this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
     this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
+    this.mealTrains = new MealTrainRepository(db, this.clock, this.auth);
     this.tidy = new TidyRepository(db, this.recipes, this.pantry, this.plan, this.grocery, this.tidyStore, this.clock, () => this.auth.signedInUser.value?.uid ?? null);
   }
 
