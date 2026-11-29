@@ -1,20 +1,50 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe } from '@coquina/core';
+import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi } from '@coquina/core';
 import { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { BackBar, Button, photoSource } from '../components';
 import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
-export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer; id: string; onBack: () => void; onEdit: () => void }) {
+/** Flutter detail_screen.dart simplifiedStepsLine: "6 steps, down from 11" only when the count really went down. */
+export function simplifiedStepsLine(simplified: number, original: number): string {
+  const head = simplified >= 1 && simplified < original ? `${simplified} ${simplified === 1 ? 'step' : 'steps'}, down from ${original}` : 'Clearer steps';
+  return `${head} · Original is one tap away`;
+}
+/** A simplification an older version saved with as many steps as the original is redone once. */
+const isStaleSimplification = (simplified: number, original: number): boolean => original >= 4 && simplified >= original;
+/** Todd's change (1.0.26): up to two bolder "Go further" passes per visit. */
+const MAX_FURTHER_PASSES = 2;
+
+export function RecipeScreen({
+  data,
+  id,
+  onBack,
+  onEdit,
+  ai,
+  advanced,
+}: {
+  data: DataContainer;
+  id: string;
+  onBack: () => void;
+  onEdit: () => void;
+  /** Simplify: the server when it can, the kitchen rules otherwise. */
+  ai: RecipeAi;
+  /** The Simplify card shows only while Advanced features are on (Todd's change, 1.0.16). */
+  advanced: boolean;
+}) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
   const [servings, setServings] = useState<number | null>(null);
   const [simplified, setSimplified] = useState(false);
+  const [simplifying, setSimplifying] = useState(false);
+  const [furtherPasses, setFurtherPasses] = useState(0);
+  const [furtherDone, setFurtherDone] = useState(false);
+  const [redidStale, setRedidStale] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   const [addingToDay, setAddingToDay] = useState(false);
@@ -32,6 +62,49 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
   const shownServings = servings ?? base;
   const factor = base !== null && shownServings !== null && base > 0 ? shownServings / base : 1;
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
+  const canGoFurther = simplified && !simplifying && !furtherDone && furtherPasses < MAX_FURTHER_PASSES && (recipe.simplifiedSteps?.length ?? 0) > 0;
+
+  const setSimplify = (on: boolean): void => {
+    setSimplified(on);
+    if (!on || simplifying) return;
+    const saved = recipe.simplifiedSteps;
+    if (saved !== null) {
+      if (redidStale || !isStaleSimplification(saved.length, recipe.steps.length)) return;
+      setRedidStale(true);
+    }
+    setSimplifying(true);
+    void ai
+      .simplify(recipe)
+      .then((st) => {
+        data.recipes.setSimplified(id, st);
+      })
+      .catch(() => {
+        if (saved === null) {
+          setSimplified(false);
+          setNote("Couldn't simplify this recipe");
+        }
+      })
+      .finally(() => setSimplifying(false));
+  };
+
+  const goFurther = (): void => {
+    const current = recipe.simplifiedSteps;
+    if (!canGoFurther || current === null || current.length === 0) return;
+    setSimplifying(true);
+    const asSimpleAsItGets = (): void => {
+      setFurtherDone(true);
+      setNote("That's as simple as it gets");
+    };
+    void ai
+      .simplifyFurther(recipe, current, furtherPasses + 2)
+      .then((st) => {
+        if (st === null) return asSimpleAsItGets();
+        data.recipes.setSimplified(id, st);
+        setFurtherPasses(furtherPasses + 1);
+      })
+      .catch(asSimpleAsItGets)
+      .finally(() => setSimplifying(false));
+  };
   const src = photoSource(recipe.photo);
   const credit = SamplePhotos.creditFor(recipe.photo);
 
@@ -131,12 +204,28 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
 
           <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
-            {recipe.simplifiedSteps !== null && (
+            {!advanced && recipe.simplifiedSteps !== null && (
               <Pressable onPress={() => setSimplified(!simplified)} accessibilityRole="switch" accessibilityState={{ checked: simplified }}>
                 <Text style={{ color: t.primary }}>{simplified ? 'Show original' : 'Show simplified'}</Text>
               </Pressable>
             )}
           </View>
+          {advanced && (
+            <View style={[styles.simplify, { backgroundColor: simplified ? t.primaryContainer : t.surfaceContainer }]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>Simplify and standardize</Text>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                  {simplifying
+                    ? FunctionsAiGateway.workingMessage
+                    : simplified && recipe.simplifiedSteps !== null
+                      ? simplifiedStepsLine(recipe.simplifiedSteps.length, recipe.steps.length)
+                      : 'Fewest steps, same result'}
+                </Text>
+              </View>
+              {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
+            </View>
+          )}
+          {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
           {steps.map((s, i) => (
             <View key={i} style={styles.step}>
               <Text style={[styles.stepNumber, { color: t.primary }]}>{i + 1}</Text>
@@ -187,6 +276,7 @@ function logCook(data: DataContainer, r: Recipe): string {
 }
 
 const styles = StyleSheet.create({
+  simplify: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.md, padding: space.md },
   fill: { flex: 1 },
   hero: { width: '100%', aspectRatio: 4 / 3 },
   credit: { fontSize: 12, paddingHorizontal: space.lg, paddingTop: 4 },

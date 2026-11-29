@@ -4,7 +4,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
+import { fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -133,6 +133,7 @@ export default function App() {
   }
   const data = opened.data;
   const cloud = cloudFor(data, auth);
+  const recipeAi = cloud === null ? fakeRecipeAi : cloud.recipeAi;
   const openAccount = (): void => {
     setTidy(null);
     setAccount(true);
@@ -166,7 +167,7 @@ export default function App() {
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} />
         ) : tab === 'Recipes' ? (
           <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (

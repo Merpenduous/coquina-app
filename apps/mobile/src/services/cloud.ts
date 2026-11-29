@@ -6,6 +6,7 @@ import {
   AccountAgreements,
   AiCallErrors,
   AiCallException,
+  AiBackedRecipeAi,
   AiGate,
   CleanUpController,
   CloudSyncGate,
@@ -44,6 +45,8 @@ export interface Cloud {
   readonly agreements: AccountAgreements;
   /** Organize and Clean up: as long as the app, so a run keeps going when its screen is left. */
   readonly tidyRuns: { readonly organize: OrganizeController; readonly cleanUp: CleanUpController };
+  /** The screens' RecipeAi: Simplify on the server, the kitchen rules when it can't help. */
+  readonly recipeAi: AiBackedRecipeAi;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -115,6 +118,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'cleanup'), false),
     }),
   };
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai) };
   return cloud;
 }
