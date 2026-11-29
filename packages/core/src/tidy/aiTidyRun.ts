@@ -1,0 +1,667 @@
+// Port of coquina_flutter lib/features/tidy ai_tidy_controller.dart, tidy_done.dart, tidy_run_file.dart and canRun
+// (tidy_parts.dart): the view-model half of Organize and Clean up. Pick -> run (server AI) -> review -> apply -> undo.
+//
+// The controllers live as long as the app (as Flutter's TidyRuns), not as long as the screen, so a run keeps going
+// when the screen is left. Each answer is saved (TidyRunFile), so a run cut short by a killed app comes back as a
+// review; and which recipes a tool already did is remembered by content (TidyDoneStore), so "run on new and edited"
+// skips them until they change. Both files are the Flutter app's own (files/tidy-run-<tool>.json,
+// files/tidy_done_<tool>.json), so a review or the done marks carry over the takeover.
+import type { AuthService } from '../cloud/cloudContracts';
+import { TidyAi, usesLeft, type AiReadiness, type AiRun } from '../ai/tidyAi';
+import { FunctionsAiGateway } from '../ai/functionsAiGateway';
+import type { DataContainer } from '../data/dataContainer';
+import { FileText, type FilePort } from '../data/filePort';
+import type { ApplyResult, UndoResult } from '../data/tidyRepository';
+import { kotlinJsonEncode } from '../kotlin/json';
+import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
+import { CourseLogic, recipeEquals, recipeFromJson, recipeToJson, type Course, type Recipe } from '../model/models';
+import { CleanUpLogic, cleanedText, type CleanedText } from './cleanUp';
+import { OrganizeLogic, organizeSuggestion, type OrganizeSuggestion } from './organize';
+import { TidyFilters } from './tidyFilters';
+
+// ------------------------------------------------------------------------------------------------ TidyDoneStore
+
+const FNV_OFFSET = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
+const MASK64 = (1n << 64n) - 1n;
+
+/** Which recipes a tool already did, by a fingerprint of their content (an edit makes one new again). */
+export class TidyDoneStore {
+  private done: Map<string, string> | null = null;
+
+  /** withTags: Organize also reads tags and courses; Clean up does not, so an Organize change is not "new" for it. */
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+    readonly withTags = true,
+  ) {}
+
+  static fileIn(filesDir: string, tool: string): string {
+    return `${filesDir}/tidy_done_${tool}.json`;
+  }
+
+  /** FNV-1a 64-bit over the fields a tool reads, hex; byte for byte the Flutter fingerprint (Dart enum names). Dart's
+   * `toUnsigned(64)` is a no-op on its 64-bit int, so Flutter wrote a hash with the top bit set as NEGATIVE hex
+   * ("-731f6e5933ac7a4e"); the same is written here, or every recipe Flutter marked done would read as new. */
+  static fingerprintOf(r: Recipe, withTags = true): string {
+    let b = `${r.title}\u0001`;
+    for (const i of r.ingredients) b += `${i.raw}\u0002`;
+    b += '\u0001';
+    for (const s of r.steps) b += `${s.text}\u0002`;
+    if (withTags) b += `\u0001${r.tags.join('\u0002')}\u0001${r.courses.map((c: Course) => c.toLowerCase()).join('\u0002')}`;
+    let h = FNV_OFFSET;
+    for (const unit of new TextEncoder().encode(b)) {
+      h ^= BigInt(unit);
+      h = (h * FNV_PRIME) & MASK64;
+    }
+    return h >= 1n << 63n ? `-${((1n << 64n) - h).toString(16)}` : h.toString(16);
+  }
+
+  fingerprint(r: Recipe): string {
+    return TidyDoneStore.fingerprintOf(r, this.withTags);
+  }
+
+  private load(): Map<string, string> {
+    if (this.done !== null) return this.done;
+    const m = new Map<string, string>();
+    if (this.files !== null && this.path !== null) {
+      try {
+        const text = FileText.read(this.files, this.path);
+        const j: unknown = text === null ? null : JSON.parse(text);
+        if (j !== null && typeof j === 'object' && !Array.isArray(j)) {
+          for (const [k, v] of Object.entries(j as Record<string, unknown>)) if (typeof v === 'string') m.set(k, v);
+        }
+      } catch {
+        // A broken file: everything counts as new (a run costs uses, but nothing is lost).
+      }
+    }
+    return (this.done = m);
+  }
+
+  /** The recipes a "run on new and edited" would take: never done, or changed since. */
+  notDone(recipes: readonly Recipe[]): Recipe[] {
+    const d = this.load();
+    return recipes.filter((r) => d.get(r.id) !== this.fingerprint(r));
+  }
+
+  isDone(r: Recipe): boolean {
+    return this.load().get(r.id) === this.fingerprint(r);
+  }
+
+  markDone(recipes: Iterable<Recipe>): void {
+    const d = this.load();
+    let any = false;
+    for (const r of recipes) {
+      const fp = this.fingerprint(r);
+      if (d.get(r.id) !== fp) {
+        d.set(r.id, fp);
+        any = true;
+      }
+    }
+    if (!any || this.files === null || this.path === null) return;
+    try {
+      FileText.writeAtomic(this.files, this.path, JSON.stringify(Object.fromEntries(d)));
+    } catch {
+      // Not remembered this time: the next run just offers them again.
+    }
+  }
+
+  /** "Start over": every recipe counts as new again. */
+  forgetAll(): void {
+    this.done = new Map();
+    try {
+      if (this.files !== null && this.path !== null && this.files.exists(this.path)) this.files.delete(this.path);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ TidyRunFile
+
+/** One AI run, saved after every answer. Nothing is written to recipes until Apply, so losing it loses only
+ * suggestions. No files: kept in memory. */
+export class TidyRunFile {
+  static readonly version = 1;
+  private memory: Record<string, unknown> | null = null;
+
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+  ) {}
+
+  static fileIn(filesDir: string, tool: string): string {
+    return `${filesDir}/tidy-run-${tool}.json`;
+  }
+
+  read(): Record<string, unknown> | null {
+    if (this.files === null || this.path === null) return this.memory;
+    try {
+      const text = FileText.read(this.files, this.path);
+      if (text === null) return null;
+      const j: unknown = JSON.parse(text);
+      return j !== null && typeof j === 'object' && !Array.isArray(j) && (j as Record<string, unknown>)['v'] === TidyRunFile.version ? (j as Record<string, unknown>) : null;
+    } catch {
+      return null; // unreadable: start fresh
+    }
+  }
+
+  write(run: Record<string, unknown>): void {
+    const data = { ...run, v: TidyRunFile.version };
+    if (this.files === null || this.path === null) {
+      this.memory = data;
+      return;
+    }
+    try {
+      // kotlinJsonEncode, as the Room columns: a recipe's Doubles are KDouble-wrapped and print as Dart wrote them.
+      FileText.writeAtomic(this.files, this.path, kotlinJsonEncode(data));
+    } catch {
+      // kept for this run only
+    }
+  }
+
+  clear(): void {
+    this.memory = null;
+    if (this.files === null || this.path === null) return;
+    try {
+      if (this.files.exists(this.path)) this.files.delete(this.path);
+    } catch {
+      // read() ignores a run that is already applied (its recipes no longer match)
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ the controller
+
+/** A run can start. */
+export const canRun = (readiness: AiReadiness | null, needed: number): boolean => readiness !== null && readiness.kind === 'Ready' && usesLeft(readiness.quota) > 0 && needed > 0;
+
+export type AiStage = 'PICK' | 'RUNNING' | 'REVIEW' | 'DONE';
+
+/** accepted: null = not decided yet (Clean up); Organize rows start ticked. */
+export interface AiRow<T> {
+  readonly recipe: Recipe;
+  readonly value: T;
+  readonly accepted: boolean | null;
+}
+
+export interface AiTidyState<T> {
+  readonly stage: AiStage;
+  readonly loaded: boolean;
+  readonly recipes: readonly Recipe[];
+  readonly selected: ReadonlySet<string>;
+  readonly readiness: AiReadiness | null;
+  readonly progress: readonly [number, number];
+  readonly stopping: boolean;
+  readonly rows: readonly AiRow<T>[];
+  readonly skipped: readonly (readonly [string, string])[];
+  readonly stopped: string | null;
+  readonly used: number;
+  readonly replace: boolean;
+  readonly busy: boolean;
+  readonly result: ApplyResult | null;
+  readonly undone: UndoResult | null;
+  readonly error: string | null;
+}
+
+const initial = <T>(readiness: AiReadiness | null = null): AiTidyState<T> => ({
+  stage: 'PICK',
+  loaded: false,
+  recipes: [],
+  selected: new Set(),
+  readiness,
+  progress: [0, 0],
+  stopping: false,
+  rows: [],
+  skipped: [],
+  stopped: null,
+  used: 0,
+  replace: false,
+  busy: false,
+  result: null,
+  undone: null,
+  error: null,
+});
+
+export interface AiTidyDeps {
+  readonly data: DataContainer;
+  readonly tidyAi: TidyAi;
+  readonly auth: AuthService;
+  readonly runFile?: TidyRunFile;
+  readonly done?: TidyDoneStore;
+  readonly clock?: () => number;
+}
+
+export abstract class AiTidyController<T> {
+  /** Shown on a review brought back after the app was closed mid-run. */
+  static readonly interrupted = "Coquina was closed before this finished. Here's what was done; the rest wasn't sent and didn't count.";
+
+  private readonly flow = new MutableStateFlow<AiTidyState<T>>(initial<T>());
+  private readonly countsFlow = new MutableStateFlow<readonly [number, number]>([0, 0], (a, b) => a[0] === b[0] && a[1] === b[1]);
+  readonly runFile: TidyRunFile;
+  readonly done: TidyDoneStore;
+  protected readonly data: DataContainer;
+  protected readonly tidyAi: TidyAi;
+  private readonly clock: () => number;
+  private checks = 0;
+  private runStarted: number | null = null;
+  private closed = false;
+  private readonly userSub: { close(): void };
+  /** 1.0.39: true while Tidy everything is sending (the same recipes would go twice). */
+  blockedBy: (() => boolean) | null = null;
+
+  constructor(deps: AiTidyDeps) {
+    this.data = deps.data;
+    this.tidyAi = deps.tidyAi;
+    this.runFile = deps.runFile ?? new TidyRunFile();
+    this.done = deps.done ?? new TidyDoneStore();
+    this.clock = deps.clock ?? (() => Date.now());
+    this.load();
+    // Signing in or out re-checks by itself.
+    let uid = deps.auth.signedInUser.value?.uid ?? null;
+    this.userSub = deps.auth.signedInUser.subscribe((u) => {
+      if ((u?.uid ?? null) === uid) return;
+      uid = u?.uid ?? null;
+      this.check();
+    });
+    this.check();
+  }
+
+  get state(): StateFlow<AiTidyState<T>> {
+    return this.flow;
+  }
+
+  /** [new or edited, already done] for the one-tap button. */
+  get doneCounts(): StateFlow<readonly [number, number]> {
+    return this.countsFlow;
+  }
+
+  abstract startSelected(recipe: Recipe): boolean;
+  abstract usesFor(recipes: readonly Recipe[]): number;
+  protected abstract ask(recipes: readonly Recipe[], keepGoing: () => boolean, onProgress: (done: number, total: number) => void, onStep: (run: AiRun<T>) => void): Promise<AiRun<T>>;
+  abstract valueToJson(value: T): Record<string, unknown>;
+  abstract valueFromJson(json: unknown): T | null;
+  abstract changes(recipe: Recipe, value: T): boolean;
+  abstract readonly startAccepted: boolean | null;
+  protected abstract apply(rows: readonly (readonly [Recipe, T])[], replace: boolean): ApplyResult;
+  /** Recipes per use (Organize sends 20 at a time; Clean up one). */
+  get batchSize(): number {
+    return 1;
+  }
+
+  /** Would Apply really write this row? (Organize: depends on the replace switch.) */
+  writes(_recipe: Recipe, _value: T, _replace: boolean): boolean {
+    return true;
+  }
+
+  /** The rows Apply would write: accepted, and not already as suggested. */
+  toApply(s: AiTidyState<T>): AiRow<T>[] {
+    return s.rows.filter((r) => r.accepted === true && this.writes(r.recipe, r.value, s.replace));
+  }
+
+  needed(s: AiTidyState<T>): number {
+    return this.usesFor(s.recipes.filter((r) => s.selected.has(r.id)));
+  }
+
+  /** Todd's change (1.0.25): how long the current run has been going, in ms (for the time-left estimate). */
+  get runElapsed(): number {
+    return this.runStarted === null ? 0 : this.clock() - this.runStarted;
+  }
+
+  private update(f: (s: AiTidyState<T>) => AiTidyState<T>): void {
+    if (!this.closed) this.flow.value = f(this.flow.value);
+  }
+
+  private countDone(): void {
+    if (this.closed) return;
+    try {
+      const all = this.data.recipes.all();
+      const fresh = this.done.notDone(all).length;
+      this.countsFlow.value = [fresh, all.length - fresh];
+    } catch {
+      // The box closed meanwhile: the counts just stay as they were.
+    }
+  }
+
+  private load(): void {
+    const all = [...this.data.recipes.all()].sort((a, b) => {
+      const x = a.title.toLowerCase();
+      const y = b.title.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+    this.countDone();
+    this.update((s) => ({ ...s, loaded: true, recipes: all, selected: new Set(all.filter((r) => this.startSelected(r)).map((r) => r.id)) }));
+    this.restore();
+  }
+
+  /** A saved run (the app was closed or killed): straight to its review. */
+  private restore(): void {
+    const saved = this.runFile.read();
+    if (saved === null || this.flow.value.stage !== 'PICK') return;
+    const results: (readonly [Recipe, T])[] = [];
+    const list = Array.isArray(saved['results']) ? (saved['results'] as unknown[]) : [];
+    for (const r of list) {
+      try {
+        if (r === null || typeof r !== 'object') continue;
+        const value = this.valueFromJson((r as Record<string, unknown>)['value']);
+        if (value === null) continue;
+        results.push([recipeFromJson((r as Record<string, unknown>)['recipe']), value]);
+      } catch {
+        // a row that can't be read is left out
+      }
+    }
+    const skipped: (readonly [string, string])[] = [];
+    for (const it of Array.isArray(saved['skipped']) ? (saved['skipped'] as unknown[]) : []) {
+      if (Array.isArray(it) && it.length === 2 && typeof it[0] === 'string' && typeof it[1] === 'string') skipped.push([it[0], it[1]]);
+    }
+    const finished = saved['finished'] === true;
+    const used = saved['used'];
+    const stopped = saved['stopped'];
+    this.toReview(
+      { results, skipped, used: typeof used === 'number' && Number.isInteger(used) ? used : 0, stopped: finished ? (typeof stopped === 'string' ? stopped : null) : AiTidyController.interrupted },
+      saved['replace'] === true,
+    );
+  }
+
+  private saved(run: AiRun<T>, finished: boolean, replace: boolean): Record<string, unknown> {
+    return {
+      finished,
+      replace,
+      used: run.used,
+      stopped: run.stopped,
+      skipped: run.skipped.map((it) => [it[0], it[1]]),
+      results: run.results.map((r) => ({ recipe: recipeToJson(r[0]), value: this.valueToJson(r[1]) })),
+    };
+  }
+
+  /** Back to the start (a run that is going on is left alone). Throws away a review that was not applied. */
+  reset(): void {
+    const s = this.flow.value;
+    if (s.stage === 'RUNNING' || s.busy) return;
+    this.runFile.clear();
+    this.update((it) => initial<T>(it.readiness));
+    this.load();
+  }
+
+  check(): void {
+    const n = ++this.checks;
+    this.update((s) => ({ ...s, readiness: null }));
+    void (async () => {
+      let r: AiReadiness;
+      try {
+        r = await this.tidyAi.readiness();
+      } catch {
+        r = { kind: 'Offline' };
+      }
+      if (n === this.checks) this.update((s) => ({ ...s, readiness: r }));
+    })();
+  }
+
+  toggle(id: string): void {
+    this.update((s) => {
+      const next = new Set(s.selected);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return { ...s, selected: next };
+    });
+  }
+
+  selectOnly(recipes: readonly Recipe[]): void {
+    this.update((s) => ({ ...s, selected: new Set(recipes.map((r) => r.id)) }));
+  }
+
+  setReplace(on: boolean): void {
+    this.update((s) => ({ ...s, replace: on }));
+  }
+
+  setAccepted(id: string, accepted: boolean): void {
+    this.update((s) => ({ ...s, rows: s.rows.map((r) => (r.recipe.id === id ? { ...r, accepted } : r)) }));
+  }
+
+  stopRun(): void {
+    this.update((s) => ({ ...s, stopping: true }));
+  }
+
+  /** Todd's change (1.0.34): one tap runs every recipe that is new or edited since this tool last did it. */
+  runAllNew(): void {
+    if (this.flow.value.stage !== 'PICK') return;
+    const fresh = new Set(this.done.notDone(this.data.recipes.all()).map((r) => r.id));
+    if (fresh.size === 0) return;
+    this.selectOnly(this.flow.value.recipes.filter((r) => fresh.has(r.id)));
+    this.run();
+  }
+
+  /** Tidy everything marked recipes done in the same store: the "new" count is read again. */
+  recount(): void {
+    this.countDone();
+  }
+
+  /** "Start over": every recipe counts as new again. */
+  forgetDone(): void {
+    this.done.forgetAll();
+    this.countDone();
+  }
+
+  /** Resolves when the run it starts has reached its review (at once when it cannot start). */
+  run(): Promise<void> {
+    const s = this.flow.value;
+    if (s.stage !== 'PICK' || !canRun(s.readiness, this.needed(s)) || (this.blockedBy?.() ?? false)) return Promise.resolve();
+    this.runStarted = this.clock();
+    this.update((it) => ({ ...it, stage: 'RUNNING', progress: [0, 0], stopping: false, error: null }));
+    return (async () => {
+      let run: AiRun<T>;
+      try {
+        // Read again: the review compares against what was sent, not against an old copy of the list.
+        const picked = s.recipes.filter((r) => s.selected.has(r.id)).map((r) => this.data.recipes.get(r.id)).filter((r): r is Recipe => r !== null);
+        run = await this.ask(
+          picked,
+          () => !this.flow.value.stopping,
+          (done, total) => this.update((it) => ({ ...it, progress: [done, total] })),
+          (soFar) => {
+            this.runFile.write(this.saved(soFar, false, s.replace));
+            // Todd's change (1.0.36): each recipe is done as soon as its answer is in, changed or not.
+            this.done.markDone(soFar.results.map((r) => r[0]));
+            this.countDone();
+          },
+        );
+      } catch {
+        run = { results: [], skipped: [], used: 0, stopped: FunctionsAiGateway.genericMessage };
+      }
+      this.runFile.write(this.saved(run, true, this.flow.value.replace));
+      this.toReview(run);
+    })();
+  }
+
+  private toReview(run: AiRun<T>, replace?: boolean): void {
+    const changed: (readonly [Recipe, T])[] = [];
+    const same: (readonly [Recipe, T])[] = [];
+    for (const r of run.results) {
+      let c: boolean;
+      try {
+        c = this.changes(r[0], r[1]);
+      } catch {
+        c = false; // a row that cannot be compared is left as it was, the others are kept
+      }
+      (c ? changed : same).push(r);
+    }
+    this.update((it) => ({
+      ...it,
+      stage: 'REVIEW',
+      rows: changed.map((r) => ({ recipe: r[0], value: r[1], accepted: this.startAccepted })),
+      skipped: [...run.skipped, ...same.map((r) => [r[0].title, 'nothing to change'] as const)],
+      stopped: run.stopped,
+      used: run.used,
+      replace: replace ?? it.replace,
+    }));
+    // Todd's change (1.0.25): a review with nothing to apply is not kept for later.
+    if (changed.length === 0) this.runFile.clear();
+    // Todd's change (1.0.34): nothing to change = done (until edited).
+    this.done.markDone(same.map((r) => r[0]));
+    this.countDone();
+  }
+
+  applyAccepted(): void {
+    const s = this.flow.value;
+    const rows = this.toApply(s);
+    if (s.busy || rows.length === 0) return;
+    this.update((it) => ({ ...it, busy: true, error: null }));
+    try {
+      const result = this.apply(
+        rows.map((r) => [r.recipe, r.value] as const),
+        s.replace,
+      );
+      this.runFile.clear();
+      // Todd's change (1.0.34): every reviewed recipe is done now (as it is after applying, or as it was).
+      this.done.markDone(s.rows.map((r) => this.data.recipes.get(r.recipe.id)).filter((r): r is Recipe => r !== null));
+      this.countDone();
+      this.update((it) => ({ ...it, busy: false, stage: 'DONE', result }));
+    } catch {
+      this.update((it) => ({ ...it, busy: false, error: "Couldn't save all of that. Check Recent changes in Tidy up." }));
+    }
+  }
+
+  undo(): void {
+    const id = this.flow.value.result?.batchId ?? null;
+    if (id === null || this.flow.value.busy) return;
+    let r: UndoResult | null;
+    try {
+      r = this.data.tidy.undo(id);
+    } catch {
+      r = null;
+    }
+    this.update((it) => ({ ...it, busy: false, undone: r }));
+  }
+
+  close(): void {
+    this.closed = true;
+    this.userSub.close();
+  }
+}
+
+export class OrganizeController extends AiTidyController<OrganizeSuggestion> {
+  readonly startAccepted = true;
+  startSelected(recipe: Recipe): boolean {
+    return OrganizeLogic.needsOrganizing(recipe);
+  }
+  usesFor(recipes: readonly Recipe[]): number {
+    return OrganizeLogic.usesFor(recipes.length);
+  }
+  override get batchSize(): number {
+    return OrganizeLogic.batch;
+  }
+  protected ask(recipes: readonly Recipe[], keepGoing: () => boolean, onProgress: (d: number, t: number) => void, onStep: (r: AiRun<OrganizeSuggestion>) => void) {
+    return this.tidyAi.organize(recipes, { keepGoing, onProgress, onStep });
+  }
+  valueToJson(v: OrganizeSuggestion): Record<string, unknown> {
+    return organizeToJson(v);
+  }
+  valueFromJson(j: unknown): OrganizeSuggestion | null {
+    return organizeFromJson(j);
+  }
+  changes(recipe: Recipe, value: OrganizeSuggestion): boolean {
+    return !recipeEquals(TidyFilters.applyOrganize(recipe, value, false), recipe) || !recipeEquals(TidyFilters.applyOrganize(recipe, value, true), recipe);
+  }
+  override writes(recipe: Recipe, value: OrganizeSuggestion, replace: boolean): boolean {
+    return !recipeEquals(TidyFilters.applyOrganize(recipe, value, replace), recipe);
+  }
+  protected apply(rows: readonly (readonly [Recipe, OrganizeSuggestion])[], replace: boolean): ApplyResult {
+    return this.data.tidy.applyOrganize(rows, replace);
+  }
+}
+
+export class CleanUpController extends AiTidyController<CleanedText> {
+  readonly startAccepted = null;
+  startSelected(): boolean {
+    return false;
+  }
+  usesFor(recipes: readonly Recipe[]): number {
+    return recipes.filter((r) => TidyAi.canCleanUp(r)).length;
+  }
+  /** Todd's change (1.0.38): batch Clean up sends up to 6 recipes per call (the uses stay one per recipe). */
+  override get batchSize(): number {
+    return this.tidyAi.cleanUpPerCall;
+  }
+  protected ask(recipes: readonly Recipe[], keepGoing: () => boolean, onProgress: (d: number, t: number) => void, onStep: (r: AiRun<CleanedText>) => void) {
+    return this.tidyAi.cleanUp(recipes, { keepGoing, onProgress, onStep });
+  }
+  valueToJson(v: CleanedText): Record<string, unknown> {
+    return cleanedToJson(v);
+  }
+  valueFromJson(j: unknown): CleanedText | null {
+    return cleanedFromJson(j);
+  }
+  changes(recipe: Recipe, value: CleanedText): boolean {
+    return CleanUpLogic.diff(recipe, value).length > 0;
+  }
+  protected apply(rows: readonly (readonly [Recipe, CleanedText])[]): ApplyResult {
+    return this.data.tidy.applyCleanUp(rows);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ saved-run JSON
+
+const texts = (x: unknown): string[] => (Array.isArray(x) ? x.filter((e): e is string => typeof e === 'string') : []);
+const allTexts = (x: unknown): string[] | null => (Array.isArray(x) && x.every((e) => typeof e === 'string') ? (x as string[]) : null);
+
+export const organizeToJson = (v: OrganizeSuggestion): Record<string, unknown> => ({
+  recipeId: v.recipeId,
+  courses: [...v.courses],
+  tags: [...v.tags],
+  cuisine: v.cuisine,
+  unsent: [...v.unsent],
+});
+
+export function organizeFromJson(j: unknown): OrganizeSuggestion | null {
+  if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
+  const o = j as Record<string, unknown>;
+  if (typeof o['recipeId'] !== 'string' || typeof o['cuisine'] !== 'string') return null;
+  const courses = texts(o['courses'])
+    .map((w) => CourseLogic.fromName(w))
+    .filter((c): c is Course => c !== null);
+  return organizeSuggestion(o['recipeId'], courses, texts(o['tags']), o['cuisine'], texts(o['unsent']));
+}
+
+export const cleanedToJson = (v: CleanedText): Record<string, unknown> => ({ title: v.title, ingredients: [...v.ingredients], steps: [...v.steps], changes: [...v.changes] });
+
+export function cleanedFromJson(j: unknown): CleanedText | null {
+  if (j === null || typeof j !== 'object' || Array.isArray(j)) return null;
+  const o = j as Record<string, unknown>;
+  const ing = allTexts(o['ingredients']);
+  const steps = allTexts(o['steps']);
+  const changes = allTexts(o['changes']);
+  if (typeof o['title'] !== 'string' || ing === null || steps === null || changes === null) return null;
+  return cleanedText(o['title'], ing, steps, changes);
+}
+
+// ------------------------------------------------------------------------------------------------ labels
+
+/** Todd's change (1.0.25): progress as recipe ranges: "Recipes 21–40 of 940" or "Recipe 3 of 47". Null for one use. */
+export function batchProgressLabel(done: number, batches: number, batchSize: number, recipes: number): string | null {
+  if (batches <= 1 || batchSize < 1) return null;
+  const total = Math.min(Math.max(recipes, (batches - 1) * batchSize + 1), batches * batchSize);
+  const at = Math.min(Math.max(done, 0), batches - 1);
+  if (batchSize === 1) return `Recipe ${at + 1} of ${total}`;
+  const from = at * batchSize + 1;
+  const to = Math.min(Math.max((at + 1) * batchSize, from), total);
+  return `Recipes ${from}–${to} of ${total}`;
+}
+
+/** What a run will cover, before it starts: "940 recipes, about 47 uses". */
+export const runSizeLabel = (recipes: number, uses: number): string =>
+  `${recipes === 1 ? '1 recipe' : `${recipes} recipes`}, about ${uses === 1 ? '1 use' : `${uses} uses`}`;
+
+export const MANY_BATCHES_MESSAGE = 'Advanced features can take several minutes on a large number of recipes.';
+/** Seconds one use takes when none has finished yet (erring long). */
+export const FALLBACK_SECONDS_PER_BATCH = 20;
+
+/** The rough time left after done of total uses in elapsedMs. Null for a single use. */
+export function timeLeftLabel(done: number, total: number, elapsedMs: number): string | null {
+  if (total <= 1) return null;
+  const left = Math.min(Math.max(total - done, 0), total);
+  if (left === 0) return 'Almost done';
+  const perBatch = done > 0 ? elapsedMs / 1000 / done : FALLBACK_SECONDS_PER_BATCH;
+  const seconds = perBatch * left;
+  if (seconds < 60) return 'Less than a minute left';
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? 'About 1 minute left' : `About ${minutes} minutes left`;
+}
