@@ -31,6 +31,8 @@ export * from './cooktogether/fakeCookTogetherRemote';
 export * from './ai/fakeRecipeAi';
 export * from './ai/functionsAiGateway';
 export * from './ai/aiGate';
+export * from './ai/aiBackedRecipeAi';
+export * from './ai/tidyAi';
 export * from './search/libraryFilters';
 export * from './search/recipeSearch';
 export * from './kotlin/random';
