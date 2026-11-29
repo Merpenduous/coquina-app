@@ -1,7 +1,7 @@
 // Port of the data half of coquina_flutter lib/data/data_container.dart (Kotlin AppContainer.kt): the database,
 // settings, the sync outbox writer, the repositories and first-run seeding, over the core's SqlPort and FilePort.
-// Firebase, auth and sync are wired around it by the app. Still to come here: the meal train repository, Tidy up's
-// store, the family route (until then the plan and list always sync to the person's own collections) and the takeover.
+// Firebase, auth and sync are wired around it by the app. Still to come here: the meal train repository, the family
+// route (until then the plan and list always sync to the person's own collections) and the takeover.
 import { FakeAuthService } from '../cloud/cloudFakes';
 import type { AuthService } from '../cloud/cloudContracts';
 import type { Recipe } from '../model/models';
@@ -13,6 +13,7 @@ import { prepareRoomDatabase, type RoomOpenResult } from './roomSchema';
 import { SampleRecipes } from './sampleRecipes';
 import type { SqlPort } from './sqlPort';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
+import { TidyStore } from './tidyStore';
 
 /** Where the app's files are (AppPaths): the settings file is `<filesDir>/datastore/settings.preferences_pb`. */
 export interface DataPaths {
@@ -27,6 +28,7 @@ export class DataContainer {
   readonly pantry: PantryRepository;
   readonly plan: PlanRepository;
   readonly grocery: GroceryRepository;
+  readonly tidyStore: TidyStore;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -37,8 +39,11 @@ export class DataContainer {
       /** Signed in, the account's own recipes are pulled before seeding; false = the server couldn't be asked, so
        * nothing is seeded yet. Null = true (no sync). */
       accountPulledForSeeding?: (uid: string) => Promise<boolean>;
+      /** Tidy up's undo list; memory only when not given. */
+      tidyStore?: TidyStore;
     } = {},
   ) {
+    this.tidyStore = o.tidyStore ?? new TidyStore(null, null);
     this.clock = o.clock ?? (() => Date.now());
     this.auth = o.auth ?? new FakeAuthService();
     this.accountPulledForSeeding = o.accountPulledForSeeding ?? null;
@@ -61,7 +66,8 @@ export class DataContainer {
   ): { container: DataContainer; room: RoomOpenResult } {
     const room = prepareRoomDatabase(sql, scratch);
     const settings = new SettingsStore(new PreferencesFile(files, `${paths.filesDir}/datastore/settings.preferences_pb`));
-    return { container: new DataContainer(new RecipeDatabase(sql), settings, o), room };
+    const tidyStore = new TidyStore(files, `${paths.filesDir}/tidy-up.json`);
+    return { container: new DataContainer(new RecipeDatabase(sql), settings, { ...o, tidyStore }), room };
   }
 
   /** Kotlin AppContainer.inMemory: a fresh database and memory-only settings, fakes for every cloud seam. */

@@ -69,3 +69,4 @@ export * from './data/sampleRecipes';
 export * from './data/dataContainer';
 export * from './data/takeover';
 export * from './cloud/firebaseAuthService';
+export * from './data/tidyStore';
