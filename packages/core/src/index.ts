@@ -13,3 +13,4 @@ export * from './pantry/names';
 export * from './pantry/logic';
 export * from './pantry/package';
 export * from './pantry/draw';
+export * from './cooking/inlineAmounts';
