@@ -136,7 +136,7 @@ export const FieldMerge = {
 
   /** Overlays the merged values onto a local object's fields: merged fields replace local ones, a JsonNull removes the
    * field (so the model's default applies when it is decoded), and fields the merge doesn't know are kept. Decode the
-   * result with `xxxFromJson(kx.toPlain(applyTo(..)))`. */
+   * result with `xxxFromJson(kx.toModelJson(applyTo(..)))`. */
   applyTo(local: Fields, merged: StampedDoc): KxObject {
     const out = mapOf(local);
     for (const [k, v] of merged.fields) {

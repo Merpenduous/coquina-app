@@ -204,6 +204,25 @@ export const kx = {
   /** kotlinx `contentOrNull`. */
   contentOrNull: (e: JsonPrimitive): string | null => (e instanceof KxNull ? null : e.content),
 
+  /** For a model's fromJson (kotlinx decoding a JsonElement): an integer literal becomes a number (a bigint past 2^53,
+   * which the model decoders refuse), any other number literal a KDouble, so an Int or Long field given `4.0` is
+   * refused as kotlinx refuses it, while a Double field takes `4` or `4.0`. Strings, booleans, null, arrays and
+   * objects as toPlain. */
+  toModelJson(e: JsonElement): unknown {
+    if (e instanceof KxNull) return null;
+    if (e instanceof KxArray) return e.content.map(kx.toModelJson);
+    if (e instanceof KxObject) return Object.fromEntries([...e.content].map(([k, v]) => [k, kx.toModelJson(v)]));
+    if (e.isString) return e.content;
+    const b = kx.booleanOrNull(e);
+    if (b !== null) return b;
+    if (/^-?[0-9]+$/.test(e.content)) {
+      const big = BigInt(e.content);
+      return Number.isSafeInteger(Number(big)) ? Number(big) : big;
+    }
+    const d = Number(e.content);
+    return e.content.trim() !== '' && (!Number.isNaN(d) || e.content === 'NaN') ? new KDouble(d) : e.content;
+  },
+
   /** Back to a plain JSON value (Kotlin FirestoreFieldSync.toFirestoreValue): string, then boolean, then an integer
    * literal as a number (a bigint when it does not fit a JS number exactly but fits 64 bits), else a number, else its
    * text. Objects become plain objects in the same key order. Feed that to a model's fromJson. */

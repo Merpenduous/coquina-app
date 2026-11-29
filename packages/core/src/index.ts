@@ -61,3 +61,4 @@ export * from './photo/photoPath';
 export * from './snap/snap';
 export * from './cloud/cloudFakes';
 export * from './data/recipeDatabase';
+export * from './data/syncOutboxWriter';
