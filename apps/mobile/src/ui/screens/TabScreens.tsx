@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Empty, TabBar } from '../components';
 import { useObserved } from '../hooks';
+import { FillWeek } from './FillWeek';
 import { radius, space, useTheme } from '../theme';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -31,6 +32,8 @@ export function PlanScreen({ data, onOpen }: { data: DataContainer; onOpen: (id:
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
   const today = LocalDate.now().toEpochDay();
+  const [filling, setFilling] = useState(false);
+  const [lastFill, setLastFill] = useState<PlanEntry[] | null>(null);
   const label = (d: number): string => {
     const date = LocalDate.ofEpochDay(d);
     return `${DAY_NAMES[d - weekStart]}, ${MONTHS[date.month - 1]} ${date.dayOfMonth}`;
@@ -58,6 +61,32 @@ export function PlanScreen({ data, onOpen }: { data: DataContainer; onOpen: (id:
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>
+        {filling ? (
+          <FillWeek
+            data={data}
+            weekStart={weekStart}
+            entries={entries}
+            onDone={(added) => {
+              setFilling(false);
+              setLastFill(added !== null && added.length > 0 ? added : null);
+            }}
+          />
+        ) : (
+          <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm }}>
+            {weekStart + 6 >= today && <Button label="Fill my week" kind="outlined" onPress={() => setFilling(true)} />}
+            {lastFill !== null && (
+              <Pressable
+                onPress={() => {
+                  data.plan.removeIfUnchanged(lastFill);
+                  setLastFill(null);
+                }}
+                accessibilityRole="button"
+              >
+                <Text style={{ color: t.primary }}>Added {lastFill.length}. Undo</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         {Array.from({ length: 7 }, (_, i) => weekStart + i).map((d) => {
           const day = entries.filter((e) => e.epochDay === d);
           return (
