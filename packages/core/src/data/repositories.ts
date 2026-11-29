@@ -1,0 +1,779 @@
+// Port of coquina_flutter lib/data/repositories.dart and recipe_decoder.dart (Kotlin Repositories.kt,
+// RecipeDecoder.kt): RecipeRepository, PantryRepository, PlanRepository, GroceryRepository, BoxRepository.
+//
+// Same rules as Kotlin: a row and its queued sync write go in one transaction with ONE timestamp. The SqlPort is
+// synchronous and JavaScript runs one thing at a time, so every call here is already "alone" (Kotlin's write Mutex +
+// withTransaction): read-modify-write changes cannot interleave. Room Flows are `observe*(onValue)` callbacks with
+// distinctUntilChanged.
+import type { Closeable } from '../cooktogether/cookTogether';
+import { MakeTime } from '../cooking/makeTime';
+import { GroceryLists, newId } from '../grocery/merger';
+import { kotlinJsonEncode } from '../kotlin/json';
+import { kotlinIsBlank, kotlinLowercase } from '../kotlin/strings';
+import type { StateFlow } from '../kotlin/stateFlow';
+import {
+  copyRecipe,
+  groceryItemFromJson,
+  groceryItemToJson,
+  MY_BOX,
+  pantryItem,
+  pantryItemToJson,
+  recipeFromJson,
+  recipeToJson,
+  topFraction,
+  type Box,
+  type GroceryItem,
+  type MealSlot,
+  type PantryItem,
+  type PantryLevel,
+  type Recipe,
+} from '../model/models';
+import type { Step } from '../model/units';
+import { PlanCourses, planEntryToJson, type PlanEntry } from '../model/plan';
+import { PantryDraw, reconciled, type PantryUse } from '../pantry/draw';
+import { PhotoRefs } from '../photo/photoBackup';
+import { RecipePhotos } from '../tidy/duplicates';
+import { kx } from '../kotlin/jsonElement';
+import type { GroceryEntity, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
+import { PhotoNoteKinds } from './recipeDatabase';
+import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
+
+// ---------------------------------------------------------------------------------------------- RecipeJson
+
+/** Kotlin RecipeJson (ignoreUnknownKeys, encodeDefaults = false): the text stored in the json columns, tidy-up.json and
+ * the outbox, byte for byte as Kotlin writes it. */
+export const RecipeJson = {
+  encodeRecipe: (r: Recipe): string => kotlinJsonEncode(recipeToJson(r)),
+  decodeRecipe: (json: string): Recipe => recipeFromJson(JSON.parse(json)),
+  encodeGrocery: (g: GroceryItem): string => kotlinJsonEncode(groceryItemToJson(g)),
+  decodeGrocery: (json: string): GroceryItem => groceryItemFromJson(JSON.parse(json)),
+};
+
+/** Kotlin CookLog: one cook of a recipe on this phone. */
+export interface CookLog {
+  readonly id: string;
+  readonly recipeId: string;
+  /** Epoch milliseconds. */
+  readonly cookedAt: number;
+  readonly rating: number | null;
+  readonly note: string | null;
+  readonly photo: string | null;
+}
+
+export const cookLog = (id: string, recipeId: string, cookedAt: number, f: Partial<Pick<CookLog, 'rating' | 'note' | 'photo'>> = {}): CookLog => ({
+  id,
+  recipeId,
+  cookedAt,
+  rating: f.rating ?? null,
+  note: f.note ?? null,
+  photo: f.photo ?? null,
+});
+
+/** PantryLevel.next(): one tap on the gauge drops one full bar; OUT wraps to FULL. */
+export const nextPantryLevel = (l: PantryLevel): PantryLevel => ({ FULL: 'HALF', HALF: 'LOW', LOW: 'OUT', OUT: 'FULL' } as const)[l];
+
+/** PantryItem.withLevel: a whole bucket; the fraction goes to its top value. */
+export const withLevel = (p: PantryItem, level: PantryLevel): PantryItem => ({ ...p, level, fraction: topFraction(level) });
+
+// Value equality for the data classes, by their full kotlinx text.
+const sameText = <T>(enc: (x: T) => unknown) => (a: T, b: T): boolean => kotlinJsonEncode(enc(a)) === kotlinJsonEncode(enc(b));
+export const pantryItemEquals = sameText<PantryItem>((p) => pantryItemToJson(p, true));
+export const groceryItemEquals = sameText<GroceryItem>((g) => groceryItemToJson(g, true));
+export const planEntryEquals = sameText<PlanEntry>((e) => planEntryToJson(e, true));
+
+const listEquals = <T>(eq: (a: T, b: T) => boolean) => (a: readonly T[], b: readonly T[]): boolean =>
+  a.length === b.length && a.every((x, i) => eq(x, b[i]!));
+
+function distinctUntilChanged<T>(eq: (a: T, b: T) => boolean, onValue: (v: T) => void): (v: T) => void {
+  let has = false;
+  let last: T;
+  return (v) => {
+    if (has && eq(last, v)) return;
+    has = true;
+    last = v;
+    onValue(v);
+  };
+}
+
+/** Kotlin `Recipe.toRecipeEntity()` (shared with sync, which writes remote changes straight into the table). */
+export function toRecipeEntity(r: Recipe): RecipeEntity {
+  let search = `${kotlinLowercase(r.title)} `;
+  for (const i of r.ingredients) search += `${kotlinLowercase(i.name)} `;
+  for (const t of r.tags) search += `${kotlinLowercase(t)} `;
+  return {
+    id: r.id, boxId: r.boxId, title: r.title, searchText: search, favorite: r.favorite, json: RecipeJson.encodeRecipe(r),
+    createdAt: r.createdAt, updatedAt: r.updatedAt, isDeleted: false, pendingSync: true, remoteId: null,
+  };
+}
+
+/** Recipe rows -> recipes, decoding only the rows whose JSON changed since they were last decoded, so one favourite
+ * tap does not re-read a box of 1000 recipes for every screen. At most max are remembered (least recently used goes). */
+export class RecipeDecoder {
+  private readonly known = new Map<string, readonly [string, Recipe]>();
+  private decodeCount = 0;
+
+  constructor(readonly max = 4096) {}
+
+  /** Rows really parsed; for tests. */
+  get decodes(): number {
+    return this.decodeCount;
+  }
+
+  decode(rows: readonly RecipeEntity[]): Recipe[] {
+    return rows.map((row) => {
+      const hit = this.known.get(row.id);
+      if (hit !== undefined) this.known.delete(row.id);
+      if (hit !== undefined && hit[0] === row.json) {
+        this.known.set(row.id, hit); // most recently used
+        return hit[1];
+      }
+      this.decodeCount++;
+      const r = RecipeJson.decodeRecipe(row.json);
+      this.known.set(row.id, [row.json, r]);
+      while (this.known.size > this.max) this.known.delete(this.known.keys().next().value!);
+      return r;
+    });
+  }
+}
+
+/** Unchanged rows give the very same objects back, so this costs nothing. */
+const sameObjects = (a: readonly Recipe[], b: readonly Recipe[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// ---------------------------------------------------------------------------------------------- recipes
+
+export class RecipeRepository {
+  /** Shared by every screen: a change decodes only the rows it touched. */
+  readonly decoder = new RecipeDecoder();
+  private readonly outbox: SyncOutboxWriter;
+
+  constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
+    this.outbox = outbox ?? SyncOutboxWriter.none(db);
+  }
+
+  /** The box's recipes, newest change first; boxId defaults to "my-box". */
+  observe(onValue: (rs: Recipe[]) => void, boxId: string = MY_BOX): Closeable {
+    const emit = distinctUntilChanged(sameObjects, onValue);
+    return this.db.recipes.observeBox(boxId, (rows) => emit(this.decoder.decode(rows)));
+  }
+
+  observeAll(onValue: (rs: Recipe[]) => void): Closeable {
+    const emit = distinctUntilChanged(sameObjects, onValue);
+    return this.db.recipes.observeAll((rows) => emit(this.decoder.decode(rows)));
+  }
+
+  observeOne(id: string, onValue: (r: Recipe | null) => void): Closeable {
+    let lastJson: string | null | undefined;
+    return this.db.recipes.observe(id, (e) => {
+      const json = e?.json ?? null;
+      if (json === lastJson) return;
+      lastJson = json;
+      onValue(e === null ? null : RecipeJson.decodeRecipe(e.json));
+    });
+  }
+
+  get(id: string): Recipe | null {
+    const e = this.db.recipes.get(id);
+    return e === null ? null : RecipeJson.decodeRecipe(e.json);
+  }
+
+  all(): Recipe[] {
+    return this.decoder.decode(this.db.recipes.all());
+  }
+
+  count(): number {
+    return this.db.recipes.count();
+  }
+
+  /** Saves and returns the stored copy (id assigned, timestamps set). */
+  save(recipe: Recipe): Recipe {
+    return this.saveExact(recipe, false);
+  }
+
+  /** exactPhotoRef: recipe was made from the row as it is now (Undo), so its photoRef is meant, null included. */
+  private saveExact(recipe: Recipe, exactPhotoRef: boolean): Recipe {
+    return this.db.transaction(() => {
+      // Read inside the transaction: whoever writes last also carries the later time.
+      const now = this.clock();
+      const existing = !kotlinIsBlank(recipe.id) ? this.get(recipe.id) : null;
+      const stored = copyRecipe(recipe, {
+        id: kotlinIsBlank(recipe.id) ? newId() : recipe.id,
+        photoRef: existing === null || exactPhotoRef ? recipe.photoRef : PhotoRefs.afterSave(existing, recipe),
+        createdAt: recipe.createdAt === 0 ? now : recipe.createdAt,
+        updatedAt: now,
+      });
+      this.db.recipes.upsert(toRecipeEntity(stored));
+      this.noteReplaced(existing?.photoRef ?? null, stored.photoRef, now);
+      this.outbox.recipe(existing, stored, now);
+      return stored;
+    });
+  }
+
+  /** A backed-up photo that was replaced or removed is deleted later, once nothing points at it (PhotoBackup.sweep). */
+  private noteReplaced(old: string | null, neu: string | null, now: number): void {
+    const uid = PhotoRefs.parse(old)?.uid;
+    if (uid === undefined || uid === null) return;
+    if (old !== null && old !== neu) this.db.photoNotes.addIfNew({ key: old, uid, kind: PhotoNoteKinds.DELETE, at: now });
+  }
+
+  /** Photo backup: recipe id -> [the photo that was uploaded, its Storage path]. Touches nothing else. */
+  setPhotoRefs(uid: string, refs: ReadonlyMap<string, readonly [string, string]>): void {
+    if (refs.size === 0) return;
+    this.db.transaction(() => {
+      for (const [id, [photo, ref]] of refs) {
+        const now = this.get(id);
+        if (now === null || now.photo !== photo) {
+          this.noteReplaced(ref, null, this.clock());
+          continue;
+        }
+        if (now.photoRef === ref) continue;
+        this.noteReplaced(now.photoRef, ref, this.clock());
+        this.db.recipes.setJson(id, RecipeJson.encodeRecipe(copyRecipe(now, { photoRef: ref })));
+        this.outbox.photoRef(uid, now, ref);
+      }
+    });
+  }
+
+  saveAll(recipes: readonly Recipe[]): void {
+    const now = this.clock();
+    const here = recipes.length === 0 ? new Map<string, Recipe>() : new Map(this.all().map((r) => [r.id, r] as const));
+    const stored = recipes.map((r) => {
+      const h = here.get(r.id);
+      const it = h === undefined ? r : copyRecipe(r, { photoRef: PhotoRefs.afterSave(h, r) });
+      return copyRecipe(it, { createdAt: it.createdAt === 0 ? now : it.createdAt, updatedAt: it.updatedAt > 0 ? it.updatedAt : now });
+    });
+    this.db.transaction(() => {
+      const before = this.outbox.active ? new Map(this.all().map((r) => [r.id, r] as const)) : new Map<string, Recipe>();
+      this.db.recipes.upsertAll(stored.map(toRecipeEntity));
+      // Stamped with each recipe's own updatedAt: the seeded samples must lose to any real cloud edit.
+      for (const it of stored) this.outbox.recipe(before.get(it.id) ?? null, it, it.updatedAt);
+    });
+  }
+
+  /** A file import: brand-new rows, all or none, stamped at; whatever check throws undoes everything.
+   * keepCreatedAt (Todd's change 1.0.15, a Coquina export): a recipe's own createdAt stays. */
+  addNew(recipes: Iterable<Recipe>, at: number, o: { check?: () => void; keepCreatedAt?: boolean } = {}): void {
+    const check = o.check ?? (() => {});
+    const all = [...recipes];
+    this.db.transaction(() => {
+      for (let i = 0; i < all.length; i += 50) {
+        check();
+        const stored = all.slice(i, i + 50).map((r) => copyRecipe(r, { createdAt: o.keepCreatedAt && r.createdAt > 0 ? r.createdAt : at, updatedAt: at }));
+        this.db.recipes.upsertAll(stored.map(toRecipeEntity));
+        for (const it of stored) this.outbox.recipe(null, it, at);
+      }
+      check();
+    });
+  }
+
+  /** Undo of addNew: deletes those of ids still as they were written at. Second = how many were changed since. */
+  removeUnchanged(ids: readonly string[], at: number): [string[], number] {
+    return this.db.transaction(() => {
+      const removed: string[] = [];
+      let changed = 0;
+      for (const id of ids) {
+        const row = this.db.recipes.get(id);
+        if (row === null) continue;
+        if (row.updatedAt !== at) {
+          changed++;
+          continue;
+        }
+        const c = this.clock();
+        const now = c > at + 1 ? c : at + 1;
+        this.db.recipes.softDelete(id, now);
+        this.outbox.deleted('RECIPES', id, now);
+        removed.push(id);
+      }
+      return [removed, changed];
+    });
+  }
+
+  /** A row over 2 MB can't be read back from the database, and a synced document stops at 1 MB. */
+  static fits(r: Recipe): boolean {
+    const MAX = 900000;
+    const text = RecipeJson.encodeRecipe(r);
+    return text.length <= Math.floor(MAX / 3) || new TextEncoder().encode(text).length <= MAX;
+  }
+
+  delete(id: string): void {
+    this.db.transaction(() => {
+      const now = this.clock();
+      this.db.recipes.softDelete(id, now);
+      this.outbox.deleted('RECIPES', id, now);
+    });
+  }
+
+  update(id: string, change: (r: Recipe) => Recipe): Recipe | null {
+    return this.db.transaction(() => {
+      const r = this.get(id);
+      return r === null ? null : this.save(change(r));
+    });
+  }
+
+  /** Like update, but writes nothing at all (no timestamp, nothing for sync) when change answers null. */
+  updateIf(id: string, change: (r: Recipe) => Recipe | null, exactPhotoRef = false): Recipe | null {
+    return this.db.transaction(() => {
+      const r = this.get(id);
+      const changed = r === null ? null : change(r);
+      return changed === null ? null : this.saveExact(changed, exactPhotoRef);
+    });
+  }
+
+  /** Merging duplicates, and its Undo: the cooks follow the recipe, and so do their docs in the account. */
+  moveCooks(ids: readonly string[], from: string, to: string): void {
+    if (ids.length === 0) return;
+    this.db.transaction(() => {
+      const moving = this.db.cookLog.of(ids, from);
+      this.db.cookLog.move(ids, from, to);
+      const me = this.outbox.owner;
+      if (me === null) return;
+      for (const c of moving) {
+        if (c.ownerUid === me && PhotoRefs.isOwn(c.photoRef, me)) {
+          this.outbox.enqueue(`users/${me}/cooks`, c.id, new Map([['recipeId', kx.str(to)]]), this.clock());
+        }
+      }
+    });
+  }
+
+  /** Sync gave up sending ref: while the photo file is here, photo backup works it out again. */
+  photoRefNotSent(id: string, ref: string): void {
+    this.db.transaction(() => {
+      const now = this.get(id);
+      if (now !== null && now.photoRef === ref && now.photo !== null && RecipePhotos.isWorkingLocal(now.photo)) {
+        this.db.recipes.setJson(id, RecipeJson.encodeRecipe(copyRecipe(now, { photoRef: null })));
+      }
+    });
+  }
+
+  toggleFavorite = (id: string): Recipe | null => this.update(id, (it) => copyRecipe(it, { favorite: !it.favorite }));
+  setRating = (id: string, rating: number | null): Recipe | null => this.update(id, (it) => copyRecipe(it, { rating }));
+  /** Todd's change (1.0.39): "how easy was this to make" (1, 3 or 5; see EaseLevel). */
+  setEase = (id: string, ease: number): Recipe | null => this.update(id, (it) => copyRecipe(it, { easeRating: ease }));
+  /** Todd's change (1.0.39): the main protein (one of ProteinGuess.names). */
+  setProtein = (id: string, protein: string): Recipe | null => this.update(id, (it) => copyRecipe(it, { protein }));
+  /** The original steps are never touched. */
+  setSimplified = (id: string, steps: readonly Step[] | null): Recipe | null => this.update(id, (it) => copyRecipe(it, { simplifiedSteps: steps }));
+
+  /** Puts a photo file on a recipe that has none to show on this phone. False = not needed any more. */
+  restorePhoto(id: string, path: string): boolean {
+    return this.db.transaction(() => {
+      const current = this.get(id);
+      if (current === null || RecipePhotos.usable(current.photo) !== null) return false;
+      this.db.recipes.setJson(id, RecipeJson.encodeRecipe(copyRecipe(current, { photo: path })));
+      return true;
+    });
+  }
+
+  /** ease (1.0.5): kept on the recipe like the stars. makeSeconds (1.0.29): this cook's time, added to the average. */
+  logCook(log: CookLog, o: { ease?: number | null; makeSeconds?: number | null } = {}): void {
+    this.db.transaction(() => {
+      this.db.cookLog.upsert({
+        id: kotlinIsBlank(log.id) ? newId() : log.id, recipeId: log.recipeId, cookedAt: log.cookedAt, rating: log.rating, note: log.note,
+        photo: log.photo, photoRef: null, ownerUid: this.outbox.owner,
+      });
+      this.update(log.recipeId, (it) =>
+        MakeTime.add(
+          copyRecipe(it, { cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: o.ease ?? it.easeRating }),
+          o.makeSeconds ?? null,
+        ),
+      );
+    });
+  }
+
+  /** Todd's change (1.0.15): every cook on this phone (Export my recipes), oldest first. */
+  allCooks(): CookLog[] {
+    return [...this.db.cookLog.all()]
+      .sort((a, b) => a.cookedAt - b.cookedAt)
+      .map((e) => cookLog(e.id, e.recipeId, e.cookedAt, { rating: e.rating, note: e.note, photo: e.photo }));
+  }
+
+  /** Todd's change (1.0.15): cooks brought in by an import, as they were. One whose id is taken gets a new id. */
+  addCooks(cooks: readonly CookLog[]): number {
+    if (cooks.length === 0) return 0;
+    const here = new Set(this.db.cookLog.ids());
+    let added = 0;
+    this.db.transaction(() => {
+      for (const c of cooks) {
+        const id = kotlinIsBlank(c.id) || here.has(c.id) ? newId() : c.id;
+        here.add(id);
+        this.db.cookLog.upsert({ id, recipeId: c.recipeId, cookedAt: c.cookedAt, rating: c.rating, note: c.note, photo: c.photo, photoRef: null, ownerUid: this.outbox.owner });
+        added++;
+      }
+    });
+    return added;
+  }
+
+  /** Recipe id -> when it was last cooked on this phone. */
+  lastCooked(): Map<string, number> {
+    return new Map(this.db.cookLog.lastCooked().map((l) => [l.recipeId, l.cookedAt]));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- pantry
+
+const toPantryItem = (e: PantryEntity): PantryItem =>
+  reconciled(pantryItem(e.id, e.name, { category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction }));
+
+const toPantryEntity = (p: PantryItem): PantryEntity => ({
+  id: p.id, name: p.name, category: p.category, level: p.level, note: p.note, usesSinceRestock: p.usesSinceRestock, updatedAt: p.updatedAt,
+  isDeleted: false, pendingSync: true, fraction: p.fraction,
+});
+
+export class PantryRepository {
+  private readonly outbox: SyncOutboxWriter;
+  private lastStamp = 0;
+
+  constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
+    this.outbox = outbox ?? SyncOutboxWriter.none(db);
+  }
+
+  observe(onValue: (items: PantryItem[]) => void): Closeable {
+    const emit = distinctUntilChanged(listEquals(pantryItemEquals), onValue);
+    return this.db.pantry.observe((rows) => emit(rows.map(toPantryItem)));
+  }
+
+  all(): PantryItem[] {
+    return this.db.pantry.all().map(toPantryItem);
+  }
+
+  /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
+  private stamp(): number {
+    const now = this.clock();
+    const next = now <= this.lastStamp && this.lastStamp - now < 1000 ? this.lastStamp + 1 : now;
+    this.lastStamp = next;
+    return next;
+  }
+
+  upsert(items: readonly PantryItem[]): void {
+    this.db.transaction(() => this.write(items));
+  }
+
+  private write(items: readonly PantryItem[]): void {
+    const now = this.stamp();
+    const before = this.outbox.active ? new Map(this.all().map((p) => [p.id, p] as const)) : new Map<string, PantryItem>();
+    // reconciled(): a copy with a new level keeps a stale fraction; the level name wins.
+    const stored = items.map((it) => ({ ...reconciled(it), id: kotlinIsBlank(it.id) ? newId() : it.id, updatedAt: now }));
+    this.db.pantry.upsertAll(stored.map(toPantryEntity));
+    for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
+  }
+
+  private stored(id: string): PantryItem | null {
+    return this.all().find((it) => it.id === id) ?? null;
+  }
+
+  /** A whole bucket (long-press menu): the fraction goes to its top value. Only the level changes. */
+  setLevel(item: PantryItem, level: PantryLevel): void {
+    this.db.transaction(() => this.writeLevel(this.stored(item.id) ?? item, level));
+  }
+
+  private writeLevel(item: PantryItem, level: PantryLevel): void {
+    this.write([{ ...withLevel(item, level), usesSinceRestock: level === 'FULL' ? 0 : item.usesSinceRestock }]);
+  }
+
+  /** One tap on the gauge drops one full bar; OUT wraps to full. Null when the item is gone. */
+  tap(item: PantryItem): PantryLevel | null {
+    return this.db.transaction(() => {
+      // The stored row, not the (possibly a frame old) item the screen drew: two quick taps must be two bars.
+      const current = this.stored(item.id);
+      if (current === null) return null;
+      const next = nextPantryLevel(current.level);
+      this.writeLevel(current, next);
+      return next;
+    });
+  }
+
+  delete(id: string): void {
+    this.db.transaction(() => {
+      const now = this.stamp();
+      this.db.pantry.softDelete(id, now);
+      this.outbox.deleted('PANTRY', id, now);
+    });
+  }
+
+  /** "I made this": the recipe's herbs, spices, blends, basics and oils drain by the amount used (PantryDraw). */
+  drawDown(recipe: Recipe, factor = 1.0): PantryUse[] {
+    return this.db.transaction(() => {
+      const uses = PantryDraw.draw(recipe, this.all(), this.clock(), factor);
+      if (uses.length > 0) this.write(uses.map((u) => u.after));
+      return uses;
+    });
+  }
+
+  /** Undo of drawDown: puts back each item exactly as it was; an item changed again since is left alone. */
+  undoDraw(uses: readonly PantryUse[]): void {
+    this.db.transaction(() => {
+      const now = new Map(this.all().map((p) => [p.id, p] as const));
+      const restore = uses
+        .filter((u) => {
+          const it = now.get(u.after.id);
+          return it !== undefined && it.fraction === u.after.fraction && it.level === u.after.level && it.usesSinceRestock === u.after.usesSinceRestock;
+        })
+        .map((u) => u.before);
+      if (restore.length > 0) this.write(restore);
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- plan
+
+const LONG_MIN = Number.MIN_SAFE_INTEGER;
+const LONG_MAX = Number.MAX_SAFE_INTEGER;
+
+export class PlanRepository {
+  private readonly outbox: SyncOutboxWriter;
+
+  constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
+    this.outbox = outbox ?? SyncOutboxWriter.none(db);
+  }
+
+  /** Entries come back with a course: one a 0.2.4 phone wrote (no course) gets its recipe's default slot. */
+  observeRange(fromDay: number, toDay: number, onValue: (es: PlanEntry[]) => void): Closeable {
+    return this.db.plan.observeRange(fromDay, toDay, (rows) => onValue(this.resolve(rows)));
+  }
+
+  range(fromDay: number, toDay: number): PlanEntry[] {
+    return this.resolve(this.db.plan.range(fromDay, toDay));
+  }
+
+  upsert(entry: PlanEntry): void {
+    this.upsertAll([entry]);
+  }
+
+  upsertAll(entries: readonly PlanEntry[]): void {
+    const stored = entries.map((e) => ({ ...e, id: kotlinIsBlank(e.id) ? newId() : e.id }));
+    this.db.transaction(() => {
+      const now = this.clock();
+      const before = this.outbox.active ? new Map(this.range(LONG_MIN, LONG_MAX).map((p) => [p.id, p] as const)) : new Map<string, PlanEntry>();
+      this.db.plan.upsertAll(
+        stored.map((it) => ({
+          id: it.id, epochDay: it.epochDay, kind: it.kind, title: it.title, recipeId: it.recipeId, servings: it.servings, note: it.note,
+          makesExtra: it.makesExtra, updatedAt: now, isDeleted: false, pendingSync: true, course: it.course,
+        })),
+      );
+      for (const it of stored) this.outbox.plan(before.get(it.id) ?? null, it, now);
+    });
+  }
+
+  delete(id: string): void {
+    this.db.transaction(() => {
+      const now = this.clock();
+      this.db.plan.softDelete(id, now);
+      this.outbox.deleted('PLAN', id, now);
+    });
+  }
+
+  /** Saves only the entries whose day and meal slot are still empty, and whose recipe is not already planned in the
+   * week from weekStart. Returns what was saved. */
+  addWhereFree(entries: readonly PlanEntry[], weekStart: number): PlanEntry[] {
+    if (entries.length === 0) return [];
+    return this.db.transaction(() => {
+      const there = this.range(weekStart, weekStart + 6);
+      const key = (day: number, slot: MealSlot): string => `${day}|${slot}`;
+      const takenSlots = new Set(there.map((it) => key(it.epochDay, it.course ?? 'DINNER')));
+      const takenRecipes = new Set(there.flatMap((it) => (it.recipeId === null ? [] : [it.recipeId])));
+      const free: PlanEntry[] = [];
+      for (const e0 of entries) {
+        const e = { ...e0, id: kotlinIsBlank(e0.id) ? newId() : e0.id };
+        const slot = key(e.epochDay, e.course ?? 'DINNER');
+        if (!takenSlots.has(slot) && (e.recipeId === null || !takenRecipes.has(e.recipeId))) {
+          takenSlots.add(slot);
+          if (e.recipeId !== null) takenRecipes.add(e.recipeId);
+          free.push(e);
+        }
+      }
+      if (free.length > 0) this.upsertAll(free);
+      return free;
+    });
+  }
+
+  /** Undo of addWhereFree: removes them, except any moved or changed since. Returns how many went. */
+  removeIfUnchanged(entries: readonly PlanEntry[]): number {
+    if (entries.length === 0) return 0;
+    return this.db.transaction(() => {
+      const days = entries.map((e) => e.epochDay);
+      const there = this.range(Math.min(...days), Math.max(...days));
+      const gone = entries.filter((it) => there.some((t) => planEntryEquals(t, it)));
+      for (const it of gone) this.delete(it.id);
+      return gone.length;
+    });
+  }
+
+  /** "Repeat a week": copies fromDay..+6 onto toDay..+6. */
+  copyWeek(fromDay: number, toDay: number): void {
+    const src = this.range(fromDay, fromDay + 6);
+    this.upsertAll(src.map((it) => ({ ...it, id: newId(), epochDay: it.epochDay - fromDay + toDay })));
+  }
+
+  /** Moves an entry to another meal slot (same day). */
+  setCourse(entry: PlanEntry, slot: MealSlot): void {
+    this.upsert({ ...entry, course: slot });
+  }
+
+  private resolve(rows: readonly PlanEntity[]): PlanEntry[] {
+    const recipes = new Map<string, Recipe | null>();
+    return rows.map((row) => {
+      const entry: PlanEntry = {
+        id: row.id, epochDay: row.epochDay, kind: row.kind, title: row.title, recipeId: row.recipeId, servings: row.servings, note: row.note,
+        makesExtra: row.makesExtra, course: row.course,
+      } as PlanEntry;
+      if (entry.course !== null) return entry;
+      let recipe: Recipe | null = null;
+      const id = entry.recipeId;
+      if (id !== null) {
+        if (!recipes.has(id)) {
+          const e = this.db.recipes.get(id);
+          recipes.set(id, e === null ? null : RecipeJson.decodeRecipe(e.json));
+        }
+        recipe = recipes.get(id) ?? null;
+      }
+      return { ...entry, course: PlanCourses.defaultSlot(recipe) };
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- grocery
+
+export class GroceryRepository {
+  private readonly outbox: SyncOutboxWriter;
+
+  constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
+    this.outbox = outbox ?? SyncOutboxWriter.none(db);
+  }
+
+  observe(onValue: (items: GroceryItem[]) => void): Closeable {
+    return this.db.grocery.observe((rows) => onValue(rows.map((e) => RecipeJson.decodeGrocery(e.json))));
+  }
+
+  all(): GroceryItem[] {
+    return this.db.grocery.all().map((e) => RecipeJson.decodeGrocery(e.json));
+  }
+
+  /** Replaces the whole list (after a merge). Items no longer present are soft-deleted. */
+  replaceAll(items: readonly GroceryItem[]): void {
+    this.db.transaction(() => {
+      const beforeRows = this.db.grocery.all();
+      const now = this.clock();
+      this.db.grocery.upsertAll(items.map((g, i): GroceryEntity => ({ id: g.id, checked: g.checked, sortOrder: i, json: RecipeJson.encodeGrocery(g), updatedAt: now, isDeleted: false, pendingSync: true })));
+      const kept = new Set(items.map((it) => it.id));
+      const gone = beforeRows.map((r) => r.id).filter((id) => !kept.has(id));
+      if (gone.length > 0) this.db.grocery.softDelete(gone, now);
+      if (this.outbox.active) {
+        const old = new Map(beforeRows.map((r) => [r.id, [RecipeJson.decodeGrocery(r.json), r.sortOrder] as const]));
+        items.forEach((it, i) => this.outbox.grocery(old.get(it.id) ?? null, it, i, now));
+        for (const id of gone) this.outbox.deleted('GROCERY', id, now);
+      }
+    });
+  }
+
+  private mutate(change: (list: GroceryItem[]) => GroceryItem[]): void {
+    this.db.transaction(() => this.replaceAll(change(this.all())));
+  }
+
+  /** Merge a recipe's ingredients into the list. */
+  addRecipe(recipe: Recipe, factor = 1.0): void {
+    const incoming = GroceryLists.fromRecipe(recipe, factor);
+    this.mutate((it) => GroceryLists.merge(it, incoming));
+  }
+
+  /** Merge a recipe's ingredients in, tagged with source. False, and nothing changed, when that source is already on
+   * the list, unless force. */
+  addRecipeOnce(recipe: Recipe, factor: number, source: string, force = false): boolean {
+    const incoming = GroceryLists.fromRecipe(recipe, factor, source);
+    return this.db.transaction(() => {
+      const current = this.all();
+      if (!force && GroceryLists.hasSource(current, source)) return false;
+      this.replaceAll(GroceryLists.merge(current, incoming));
+      return true;
+    });
+  }
+
+  /** Marks an item as wanted even though the pantry has it ("Add anyway"). */
+  setManual(id: string): void {
+    this.mutate((list) => list.map((it) => (it.id === id ? { ...it, manual: true } : it)));
+  }
+
+  /** Removes one item (the list row's Remove). */
+  remove(id: string): void {
+    this.mutate((list) => list.filter((it) => it.id !== id));
+  }
+
+  addItems(items: readonly GroceryItem[]): void {
+    this.mutate((it) => GroceryLists.merge(it, items));
+  }
+
+  /** Todd's change (1.0.18): addItems that says what it did, for Undo: [before, after] per line it added (before null)
+   * or merged into. */
+  addItemsForUndo(items: readonly GroceryItem[]): [GroceryItem | null, GroceryItem][] {
+    const changed: [GroceryItem | null, GroceryItem][] = [];
+    this.mutate((list) => {
+      const before = new Map(list.map((it) => [it.id, it] as const));
+      const merged = GroceryLists.merge(list, items);
+      for (const it of merged) {
+        const was = before.get(it.id) ?? null;
+        if (was === null || !groceryItemEquals(was, it)) changed.push([was, it]);
+      }
+      return merged;
+    });
+    return changed;
+  }
+
+  /** Todd's change (1.0.18): Undo of addItemsForUndo. A line changed again since is left alone. */
+  undoAdd(changes: readonly (readonly [GroceryItem | null, GroceryItem])[]): void {
+    const byId = new Map(changes.map((c) => [c[1].id, c] as const));
+    this.mutate((list) =>
+      list.flatMap((item) => {
+        const c = byId.get(item.id);
+        if (c === undefined || !groceryItemEquals(c[1], item)) return [item];
+        return c[0] === null ? [] : [c[0]];
+      }),
+    );
+  }
+
+  /** Todd's change (1.0.8): pushes these items to store's cart (null = back to the master list only). */
+  setStore(ids: readonly string[], store: string | null): void {
+    const want = new Set(ids);
+    this.mutate((list) => list.map((it) => (want.has(it.id) ? { ...it, store } : it)));
+  }
+
+  setChecked(id: string, checked: boolean): void {
+    this.mutate((list) => list.map((it) => (it.id === id ? { ...it, checked } : it)));
+  }
+
+  /** Changes which recipe some items came from. Returns [before, after]. */
+  repointSource(from: string, to: string): [GroceryItem, GroceryItem][] {
+    if (!this.all().some((it) => it.sources.includes(from))) return [];
+    const changed: [GroceryItem, GroceryItem][] = [];
+    this.mutate((list) =>
+      list.map((item) => {
+        if (!item.sources.includes(from)) return item;
+        const after = { ...item, sources: [...new Set(item.sources.map((s) => (s === from ? to : s)))] };
+        changed.push([item, after]);
+        return after;
+      }),
+    );
+    return changed;
+  }
+
+  /** Undo of repointSource, item id -> [sources before, after]: only where the sources are still what it left. */
+  restoreSources(changes: ReadonlyMap<string, readonly [readonly string[], readonly string[]]>): void {
+    this.mutate((list) =>
+      list.map((item) => {
+        const c = changes.get(item.id);
+        return c !== undefined && c[1].length === item.sources.length && c[1].every((s, i) => s === item.sources[i]) ? { ...item, sources: [...c[0]] } : item;
+      }),
+    );
+  }
+
+  clearChecked(): void {
+    this.mutate((list) => list.filter((it) => !it.checked));
+  }
+
+  clearAll(): void {
+    this.replaceAll([]);
+  }
+}
+
+/** The Library box switcher's list: "My box" + one per group. Fed by GroupsRepository.boxes. */
+export class BoxRepository {
+  constructor(readonly boxes: StateFlow<readonly Box[]>) {}
+}
+
