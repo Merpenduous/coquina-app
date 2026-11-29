@@ -63,6 +63,8 @@ export * from './family/familyService';
 export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';
 export * from './feedback/feedback';
+export * from './grocery/barcode';
+export * from './grocery/groceryList';
 export * from './grocery/krogerMatch';
 export * from './grocery/meijerSearch';
 export * from './grocery/aislePath';
