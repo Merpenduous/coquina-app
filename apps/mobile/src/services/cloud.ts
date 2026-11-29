@@ -13,6 +13,7 @@ import {
   TidyEverythingController,
   CookTogetherRepository,
   Safety,
+  type IdeasRemote,
   AdaptConsentStore,
   type ConsentRemote,
   PhotoUpload,
@@ -52,6 +53,7 @@ import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
 import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './mealTrainDelivery';
 import { firestoreCookTogetherRemote } from './cookTogetherRemote';
 import { firestoreSafetyRemote } from './safetyRemote';
+import { firestoreIdeasRemote } from './ideasRemote';
 import { setCloudPhotos } from '../ui/components';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
@@ -80,6 +82,8 @@ export interface Cloud {
   readonly cookTogether: CookTogetherRepository;
   /** Report and block (Play UGC policy); a blocked person's shared recipes are hidden. */
   readonly safety: Safety;
+  /** Todd's change (1.0.10): the ideas board. */
+  readonly ideas: IdeasRemote;
   /** Adapt's one-time disclaimer: users/{uid}/consents/adapt_v1, and the phone's copy. */
   readonly adaptConsent: AdaptConsentStore;
 }
@@ -207,6 +211,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote() };
   return cloud;
 }

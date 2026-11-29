@@ -12,6 +12,7 @@ import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
+import { IdeasScreen } from './IdeasScreen';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { BlockedPeopleSection } from '../safetyUi';
 
@@ -35,6 +36,8 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
   const [password, setPassword] = useState('');
   /** Settings > Family; opened at once by a family invite link. */
   const [familyOpen, setFamilyOpen] = useState(() => cloud?.family.pendingCode.value != null);
+  /** Todd's change (1.0.10): Settings > Ideas board. */
+  const [ideasOpen, setIdeasOpen] = useState(false);
 
   const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
     setBusy(true);
@@ -50,6 +53,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
     }
   };
 
+  if (ideasOpen && cloud !== null) return <IdeasScreen auth={auth} ideas={cloud.ideas} safety={cloud.safety} agreements={cloud.agreements} onBack={() => setIdeasOpen(false)} />;
   if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} onBack={() => setFamilyOpen(false)} />;
 
   return (
@@ -121,6 +125,15 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Family</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.</Text>
+            </View>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+          </Pressable>
+        )}
+        {cloud !== null && (
+          <Pressable onPress={() => setIdeasOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>Ideas board</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>See what others would like Coquina to do, vote, and share your own.</Text>
             </View>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
           </Pressable>
