@@ -30,6 +30,7 @@ import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, Cook
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { PantryScreen } from './src/ui/screens/PantryScreens';
+import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -174,9 +175,12 @@ export default function App() {
     };
     openFile(Intake.takeSharedFile());
     const offFile = Intake.onSharedFile(openFile);
+    // iPhone: the Share Extension's inbox and documents opened with Coquina.
+    const offIos = startIosIntake(open, openFile);
     return () => {
       offText();
       offFile();
+      offIos();
     };
   }, [opened]);
 

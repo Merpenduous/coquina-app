@@ -137,3 +137,4 @@ export * from './billing/packs';
 export * from './billing/demoContent';
 export * from './account/accountDeleter';
 export * from './importer/learned/learnedFormat';
+export * from './importer/shareInbox';

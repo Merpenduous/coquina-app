@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The version must match the app's (VERSION / BUILD in app.config.ts); tools/check-ios-project.js (CI)
+	     fails when they drift. -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Coquina</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1000</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- Phase 7: what the Android manifest's SEND filters take: one web link, text, or one export file
+			     (zip, gzip, json, xml, html, csv, and the export names Info.plist of the app declares). A web page shared
+			     from Safari is a link, as on Android. -->
+			<key>NSExtensionActivationRule</key>
+			<string>SUBQUERY (
+    extensionItems,
+    $extensionItem,
+    SUBQUERY (
+        $extensionItem.attachments,
+        $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.zip-archive"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "org.gnu.gnu-zip-archive"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.json"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.xml"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.html"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.comma-separated-values-text"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.paprikarecipes"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.paprikarecipe"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.mastercook-mxp"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.mastercook-mx2"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.mastercook-mz2"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.mealmaster-mmf"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.livingcookbook-fdx"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "digital.bluegrass.coquina.livingcookbook-fdxz"
+    ).@count &gt;= 1
+).@count &gt;= 1</string>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.share-services</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+	</dict>
+</dict>
+</plist>

@@ -1,6 +1,6 @@
-// The app side of the local CoquinaNotify module (android/.../CoquinaNotifyModule.kt): a NotificationsPort for
-// packages/core notify/notifications.ts. Optional on purpose: on iOS, web or a build without it, the port is null and
-// timers ring in the app only (InProcessTimerAlarms), as Flutter did with no native half.
+// The app side of the local CoquinaNotify module (android/.../CoquinaNotifyModule.kt, ios/CoquinaNotifyModule.swift): a
+// NotificationsPort for packages/core notify/notifications.ts. Optional on purpose: on web or a build without it, the
+// port is null and timers ring in the app only (InProcessTimerAlarms), as Flutter did with no native half.
 import { requireOptionalNativeModule, type EventSubscription } from 'expo';
 import type { NotificationsBridge, NotificationsPort } from '@coquina/core';
 
