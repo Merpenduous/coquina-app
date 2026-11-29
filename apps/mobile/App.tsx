@@ -28,7 +28,8 @@ import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScree
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
-import { GroupsScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { GroupsScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { PantryScreen } from './src/ui/screens/PantryScreens';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -367,7 +368,7 @@ export default function App() {
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />
         ) : tab === 'Pantry' ? (
-          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} onScan={() => setScan('pantry')} />
+          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} onScan={() => setScan('pantry')} onOpenRecipe={setRecipeId} />
         ) : tab === 'List' ? (
           <ListScreen
             data={data}
