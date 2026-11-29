@@ -13,6 +13,7 @@ import { prepareRoomDatabase, type RoomOpenResult } from './roomSchema';
 import { SampleRecipes } from './sampleRecipes';
 import type { SqlPort } from './sqlPort';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
+import { TidyRepository } from './tidyRepository';
 import { TidyStore } from './tidyStore';
 
 /** Where the app's files are (AppPaths): the settings file is `<filesDir>/datastore/settings.preferences_pb`. */
@@ -29,6 +30,8 @@ export class DataContainer {
   readonly plan: PlanRepository;
   readonly grocery: GroceryRepository;
   readonly tidyStore: TidyStore;
+  /** Tidy up's apply / undo (CloudServices.tidy in Flutter). */
+  readonly tidy: TidyRepository;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -52,6 +55,7 @@ export class DataContainer {
     this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
     this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
     this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
+    this.tidy = new TidyRepository(db, this.recipes, this.pantry, this.plan, this.grocery, this.tidyStore, this.clock, () => this.auth.signedInUser.value?.uid ?? null);
   }
 
   private accountPulledForSeeding: ((uid: string) => Promise<boolean>) | null;

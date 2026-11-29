@@ -70,6 +70,7 @@ export * from './data/dataContainer';
 export * from './data/takeover';
 export * from './cloud/firebaseAuthService';
 export * from './data/tidyStore';
+export * from './data/tidyRepository';
 export * from './data/localSyncStore';
 export * from './sync/syncSupport';
 export * from './sync/firestoreSyncService';
