@@ -15,6 +15,7 @@ import { FamilyScreen } from './FamilyScreen';
 import { IdeasScreen } from './IdeasScreen';
 import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
+import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { BlockedPeopleSection } from '../safetyUi';
 
@@ -42,6 +43,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
   const [ideasOpen, setIdeasOpen] = useState(false);
   /** Todd's change (1.0.15): Settings > Export my recipes. */
   const [exportOpen, setExportOpen] = useState(false);
+  const [cookbookOpen, setCookbookOpen] = useState(false);
 
   const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
     setBusy(true);
@@ -141,6 +143,14 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
           <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
         </Pressable>
         {exportOpen && <ExportDialog data={data} onClose={() => setExportOpen(false)} />}
+        <Pressable onPress={() => setCookbookOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>{COOKBOOK_LABEL}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{COOKBOOK_BODY}</Text>
+          </View>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+        </Pressable>
+        {cookbookOpen && <CookbookDialog data={data} onClose={() => setCookbookOpen(false)} />}
         {cloud !== null && (
           <Pressable onPress={() => setIdeasOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>
