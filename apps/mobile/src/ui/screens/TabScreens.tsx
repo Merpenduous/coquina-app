@@ -15,7 +15,7 @@ import {
   type PantryLevel,
   type PlanEntry,
 } from '@coquina/core';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Empty, TabBar } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
@@ -282,12 +282,13 @@ export function ListScreen({ data, family }: { data: DataContainer; family?: Fam
 
 // ---------------------------------------------------------------------------------------------- Groups
 
-export function GroupsScreen() {
+export function GroupsScreen({ footer }: { footer?: ReactNode } = {}) {
   const t = useTheme();
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <TabBar title="Groups" />
       <Empty title="Share recipes with family and friends" body="Groups come with sign-in in the next update of this new app." />
+      {footer !== undefined && <View style={{ paddingHorizontal: space.lg }}>{footer}</View>}
     </View>
   );
 }

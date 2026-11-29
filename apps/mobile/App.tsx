@@ -18,6 +18,7 @@ import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from 
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
+import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -60,6 +61,8 @@ export default function App() {
   const [starter, setStarter] = useState(false);
   /** A group, or one recipe in its shared box. */
   const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null; fromLibrary?: boolean } | null>(null);
+  /** Meal trains (from the Groups tab), with their own back stack. */
+  const [mealTrains, setMealTrains] = useState(false);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -211,6 +214,8 @@ export default function App() {
           <CleanUpScreen vm={cloud.tidyRuns.cleanUp} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
           <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
+        ) : mealTrains ? (
+          <MealTrainsFlow data={data} groups={cloud?.groups ?? null} onClose={() => setMealTrains(false)} />
         ) : groupView !== null && cloud !== null && groupView.recipeId !== null ? (
           <GroupRecipeScreen
             groups={cloud.groups}
@@ -256,13 +261,13 @@ export default function App() {
           <ListScreen data={data} family={cloud?.family ?? null} />
         ) : (
           cloud !== null ? (
-            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} />
+            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           ) : (
-            <GroupsScreen />
+            <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           )
         )}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && groupView === null && (
+      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;

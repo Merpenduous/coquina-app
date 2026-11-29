@@ -20,7 +20,7 @@ import {
   type GroupsRepository,
   type Recipe,
 } from '@coquina/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
@@ -68,7 +68,7 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 // ------------------------------------------------------------------------------------------------ the tab
 
-export function GroupsTab({ groups, auth, onOpen, onAccount }: { groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void }) {
+export function GroupsTab({ groups, auth, onOpen, onAccount, footer }: { groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const list = useStateFlow(groups.groups);
@@ -186,6 +186,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount }: { groups: GroupsR
             {message !== null && <Note text={message} />}
           </>
         )}
+        {footer}
       </ScrollView>
     </View>
   );

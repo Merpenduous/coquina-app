@@ -170,6 +170,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   };
   data.recipes.observe(changed);
   auth.signedInUser.subscribe(changed);
+  // After each sign-in, meal-train rows still waiting to sync are queued again for that account (Flutter cloud_services).
+  sync.setSignedInHook(async (u) => {
+    data.mealTrains.requeuePending(u);
+  });
   cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos };
   return cloud;
 }
