@@ -23,6 +23,7 @@ import { doc, getDoc, getFirestore, serverTimestamp, setDoc } from '@react-nativ
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 import { expoFiles } from '../data/expoFiles';
+import { askAiConsent } from '../ui/aiConsent';
 import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 
@@ -88,6 +89,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     store: Platform.OS === 'ios' ? 'the App Store' : 'Google Play',
   });
   const ai = new AiGate(functions, agreements, uid);
+  ai.askConsent = askAiConsent;
   cloud = { sync, gate, scheduler, ai, agreements };
   return cloud;
 }
