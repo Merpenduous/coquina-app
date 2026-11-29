@@ -1,0 +1,178 @@
+// The family bits on other screens (Flutter features/family/family_screen.dart FamilySwitcher, FamilyWishesStrip,
+// SoundsGoodButton, the family recipe page): the Me | family toggle on Plan and List (Todd's 1.0.43 change), the
+// "Sounds good" wishes to put on a day, "Sounds good" on a recipe of your own, and a family recipe you don't have.
+import {
+  displayFull,
+  FamilyException,
+  FamilyRecipes,
+  IngredientFormatter,
+  LocalDate,
+  MealWishes,
+  type DataContainer,
+  type FamilyService,
+  type MealWish,
+  type Recipe,
+} from '@coquina/core';
+import { useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackBar, Button, Chip, Empty } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+import { planDayLabel } from './AddToDay';
+
+/** Me | family: one tap moves between your own plan and list and the family's (several families: pick which). */
+export function FamilyToggle({ family }: { family: FamilyService }) {
+  const t = useTheme();
+  const choices = useStateFlow(family.choices);
+  const current = useStateFlow(family.family);
+  const [busy, setBusy] = useState(false);
+  if (choices.length === 0) return null;
+  const shown = current !== null ? (choices.find((c) => c.id === current.id) ?? { id: current.id, name: current.name }) : (choices.find((c) => c.id === family.lastFamilyId) ?? choices[0]!);
+  const pick = async (id: string | null): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await family.switchTo(id);
+    } catch (e) {
+      Alert.alert('Family', e instanceof FamilyException ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onFamily = (): void => {
+    if (choices.length <= 1) return void pick(shown.id);
+    Alert.alert('Which family?', undefined, [...choices.slice(0, 3).map((c) => ({ text: c.name, onPress: () => void pick(c.id) })), { text: 'Cancel', style: 'cancel' as const }]);
+  };
+  const segment = (label: string, selected: boolean, onPress: () => void) => (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }} style={[styles.segment, { backgroundColor: selected ? t.primary : 'transparent' }]}>
+      <Text style={{ color: selected ? t.onPrimary : t.primary, fontWeight: '600' }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+  return (
+    <View style={[styles.toggle, { borderColor: t.primary }]}>
+      {segment('Me', current === null, () => void pick(null))}
+      {segment(choices.length > 1 ? `${shown.name} ▾` : shown.name, current !== null, onFamily)}
+    </View>
+  );
+}
+
+/** The family's "Sounds good" wishes not on a day yet, each to put on one (Dinner) or drop. */
+export function FamilyWishes({ family }: { family: FamilyService }) {
+  const t = useTheme();
+  const routed = useStateFlow(family.routed);
+  const wishes = useStateFlow(family.wishes).filter((w) => !MealWishes.planned(w));
+  const [planning, setPlanning] = useState<MealWish | null>(null);
+  if (routed === null || wishes.length === 0) return null;
+  const today = LocalDate.now().toEpochDay();
+  const label = (day: number): string => planDayLabel(day, today).split(',')[0]!;
+  return (
+    <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+      <Text style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>Sounds good</Text>
+      {wishes.map((w) => (
+        <View key={w.id} style={{ gap: space.xs }}>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface }}>{w.title}</Text>
+              {w.wishedByName !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{w.wishedByName}</Text>}
+            </View>
+            <Pressable onPress={() => setPlanning(planning?.id === w.id ? null : w)} accessibilityRole="button" hitSlop={8}>
+              <Text style={{ color: t.primary, fontWeight: '600' }}>Add to a day</Text>
+            </Pressable>
+            <Pressable onPress={() => void family.dropWish(w)} accessibilityRole="button" accessibilityLabel="Not this time" hitSlop={8}>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>✕</Text>
+            </Pressable>
+          </View>
+          {planning?.id === w.id && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+              {Array.from({ length: 7 }, (_, i) => today + i).map((day) => (
+                <Chip
+                  key={day}
+                  label={label(day)}
+                  onPress={() => {
+                    setPlanning(null);
+                    void family.planWish(w, day, 'DINNER');
+                  }}
+                />
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** "Sounds good" on a recipe of your own: it goes on the family's wishes (only while the family shares). */
+export function SoundsGoodButton({ family, recipe }: { family: FamilyService; recipe: Recipe }) {
+  const routed = useStateFlow(family.routed);
+  const f = useStateFlow(family.family);
+  if (routed === null || f === null) return null;
+  return (
+    <Button
+      label="Sounds good"
+      kind="outlined"
+      onPress={() =>
+        void family
+          .wish(recipe)
+          .then((w) => w !== null && Alert.alert('Sounds good', 'Added to Sounds good'))
+          .catch(() => Alert.alert('Sounds good', "That didn't work. Try again."))
+      }
+    />
+  );
+}
+
+/** A recipe on the family's plan that is someone else's: read from the family's snapshot, with Save a copy to My box. */
+export function FamilyRecipeScreen({ data, family, recipeId, onBack, onOpenOwn }: { data: DataContainer; family: FamilyService; recipeId: string; onBack: () => void; onOpenOwn: (id: string) => void }) {
+  const t = useTheme();
+  const units = useStateFlow(data.settings.unitSystem);
+  const snapshots = useStateFlow(family.snapshots);
+  const s = snapshots.get(recipeId);
+  if (s === undefined) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <BackBar title="Family recipe" onBack={onBack} />
+        <Empty title="This recipe is not available." body="" />
+      </View>
+    );
+  }
+  const r = FamilyRecipes.toRecipe(s);
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Family recipe" onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body}>
+        <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
+        <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
+        {r.ingredients.map((ing, i) => (
+          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+            • {displayFull(IngredientFormatter.display(ing, 1, units))}
+          </Text>
+        ))}
+        <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
+        {r.steps.map((x, i) => (
+          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+            {i + 1}. {x.text}
+          </Text>
+        ))}
+        <Button
+          label="Save a copy to My box"
+          onPress={() => {
+            const saved = family.saveToMyBox(recipeId);
+            if (saved !== null) onOpenOwn(saved.id);
+          }}
+        />
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
+  h2: { fontSize: 17, fontWeight: '700', marginTop: space.sm },
+  toggle: { flexDirection: 'row', borderWidth: 1, borderRadius: radius.pill, padding: 2, marginHorizontal: space.lg, marginVertical: space.xs },
+  segment: { flex: 1, minHeight: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm },
+  card: { borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.sm, marginHorizontal: space.lg, marginVertical: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+});

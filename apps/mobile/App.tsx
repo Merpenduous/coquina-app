@@ -16,6 +16,7 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
+import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
@@ -234,16 +235,25 @@ export default function App() {
           />
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
+        ) : recipeId !== null && cloud !== null && data.recipes.get(recipeId) === null && cloud.family.snapshots.value.has(recipeId) ? (
+          <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} extra={(r) => (cloud === null ? null : <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />)} />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} extra={(r) =>
+              cloud === null ? null : (
+                <>
+                  <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />
+                  <SoundsGoodButton family={cloud.family} recipe={r} />
+                </>
+              )
+            } />
         ) : tab === 'Recipes' ? (
           <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} groups={cloud?.groups ?? null} onOpenGroupRecipe={(gid, rid) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true })} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
-          <PlanScreen data={data} onOpen={setRecipeId} />
+          <PlanScreen data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />
         ) : tab === 'Pantry' ? (
           <PantryScreen data={data} onOpenStarter={() => setStarter(true)} />
         ) : tab === 'List' ? (
-          <ListScreen data={data} />
+          <ListScreen data={data} family={cloud?.family ?? null} />
         ) : (
           cloud !== null ? (
             <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} />

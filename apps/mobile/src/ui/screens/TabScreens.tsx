@@ -9,6 +9,7 @@ import {
   LocalDate,
   nextPantryLevel,
   type DataContainer,
+  type FamilyService,
   type GroceryItem,
   type PantryItem,
   type PantryLevel,
@@ -19,6 +20,7 @@ import { FlatList, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInp
 import { Button, Empty, TabBar } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { FillWeek } from './FillWeek';
+import { FamilyToggle, FamilyWishes } from './FamilyParts';
 import { radius, space, useTheme } from '../theme';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -31,7 +33,7 @@ const mondayOf = (epochDay: number): number => epochDay - (((epochDay + 3) % 7) 
 
 // ---------------------------------------------------------------------------------------------- Plan
 
-export function PlanScreen({ data, onOpen }: { data: DataContainer; onOpen: (id: string) => void }) {
+export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOpen: (id: string) => void; family?: FamilyService | null }) {
   const t = useTheme();
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
@@ -53,6 +55,8 @@ export function PlanScreen({ data, onOpen }: { data: DataContainer; onOpen: (id:
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <TabBar title="Plan" />
+      {family != null && <FamilyToggle family={family} />}
+      {family != null && <FamilyWishes family={family} />}
       <View style={styles.weekRow}>
         <Pressable onPress={() => setWeekStart(weekStart - 7)} accessibilityLabel="Previous week" hitSlop={10}>
           <Text style={[styles.arrow, { color: t.primary }]}>‹</Text>
@@ -205,7 +209,7 @@ export function PantryScreen({ data, onOpenStarter }: { data: DataContainer; onO
 const amountOf = (g: GroceryItem): string =>
   g.amount === null ? '' : IngredientFormatter.display(ingredient(g.name, { amount: g.amount, unit: g.unit, unitText: g.unitText, name: g.name })).amountText;
 
-export function ListScreen({ data }: { data: DataContainer }) {
+export function ListScreen({ data, family }: { data: DataContainer; family?: FamilyService | null }) {
   const t = useTheme();
   const items = useObserved<GroceryItem[]>((cb) => data.grocery.observe(cb), [], [data]);
   const [name, setName] = useState('');
@@ -222,6 +226,7 @@ export function ListScreen({ data }: { data: DataContainer }) {
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <TabBar title="List" />
+      {family != null && <FamilyToggle family={family} />}
       <View style={styles.addRow}>
         <TextInput
           value={name}
