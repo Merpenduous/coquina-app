@@ -104,6 +104,7 @@ export * from './sync/firestoreSyncService';
 export * from './sync/firestoreValues';
 export * from './sync/cloudSyncGate';
 export * from './add/recipeEditor';
+export * from './add/browserLogic';
 export * from './importer/httpUrl';
 export * from './importer/charsets';
 export * from './importer/jsoup';

@@ -1,0 +1,291 @@
+// The in-app browser (Flutter features/add/browser/browser_screen.dart and browser_view.dart; Todd's changes 1.0.17
+// "Add a browser where there's an overlay button that says add to recipe box" and "Browser only shows when adding by
+// site"). Opened only from Import a recipe. An address/search bar, back / forward / reload, a progress bar, and a
+// floating "Add to recipe box" button that lights up when the page carries schema.org Recipe data. Tapping it imports
+// the page already loaded (no second fetch), then the usual Check screen, then "Saved" with Open recipe / Keep browsing.
+//
+// Pop-ups: nothing is injected into pages but the one read-only script. setSupportMultipleWindows is off, so a
+// target=_blank link loads in this view and a script's window.open is dropped (as webview_flutter on Android).
+import { BrowserText, READ_PAGE_SCRIPT, addressToUrl, navigationFor, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
+import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
+import { BackHandler, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
+import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
+import { BackBar, Button } from '../components';
+import { radius, space, useTheme } from '../theme';
+
+/** What the screen calls on the web view. */
+interface WebHandle {
+  goBack(): void;
+  goForward(): void;
+  reload(): void;
+  injectJavaScript(script: string): void;
+}
+
+// react-native-webview 14's published type is the iOS, Android and Windows props intersected, which TypeScript reduces
+// to never; the props used here are the shared ones, so the Android set types them.
+const WebView = RNWebView as unknown as ComponentType<AndroidWebViewProps & RefAttributes<WebHandle>>;
+
+type Panel = { kind: 'none' } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string };
+
+export function BrowserScreen({
+  initialUrl,
+  onClose,
+  importHtml,
+  errorMessage,
+  onReview,
+  onOpenRecipe,
+  onWriteOwn,
+  onSnap,
+}: {
+  initialUrl: string | null;
+  onClose: () => void;
+  /** The URL importer on the page already loaded. */
+  importHtml: (html: string, url: string) => ImportResult;
+  errorMessage: (e: ImportError) => string;
+  /** Opens the Check screen on the import; resolves with the saved recipe's id, or null when closed unsaved. */
+  onReview: (result: Extract<ImportResult, { kind: 'success' }>) => Promise<string | null>;
+  onOpenRecipe: (id: string) => void;
+  onWriteOwn: () => void;
+  /** Snap a recipe; offered only while Advanced features are on. */
+  onSnap: (() => void) | null;
+}) {
+  const t = useTheme();
+  const web = useRef<WebHandle>(null);
+  const first = initialUrl === null ? null : addressToUrl(initialUrl);
+  const [source, setSource] = useState<string | null>(first);
+  const [address, setAddress] = useState(first ?? '');
+  const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [url, setUrl] = useState<string | null>(null);
+  const [canBack, setCanBack] = useState(false);
+  const [canForward, setCanForward] = useState(false);
+  const [hasRecipe, setHasRecipe] = useState(false);
+  const [panel, setPanel] = useState<Panel>({ kind: 'none' });
+  const page = useRef(0);
+  const html = useRef<string | null>(null);
+  /** The page asked for, waiting for its HTML (Add tapped before the read came back). */
+  const waiting = useRef<((h: string | null) => void) | null>(null);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!canBack) return false;
+      web.current?.goBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [canBack]);
+
+  const submit = (): void => {
+    const u = addressToUrl(address);
+    if (u === null) return;
+    setEditing(false);
+    if (source === u) web.current?.reload();
+    setSource(u);
+  };
+
+  const onNav = (n: Pick<WebViewNavigation, 'url' | 'canGoBack' | 'canGoForward'>): void => {
+    setCanBack(n.canGoBack);
+    setCanForward(n.canGoForward);
+    setUrl(n.url);
+    if (!editing) setAddress(n.url);
+  };
+
+  const readPage = (): void => web.current?.injectJavaScript(READ_PAGE_SCRIPT);
+
+  const pageHtml = (): Promise<string | null> =>
+    html.current !== null
+      ? Promise.resolve(html.current)
+      : new Promise((resolve) => {
+          waiting.current = resolve;
+          readPage();
+          setTimeout(() => {
+            if (waiting.current === resolve) {
+              waiting.current = null;
+              resolve(null);
+            }
+          }, 5000);
+        });
+
+  const add = async (): Promise<void> => {
+    if (url === null || panel.kind === 'importing') return;
+    const mine = page.current;
+    setPanel({ kind: 'importing' });
+    await new Promise((r) => setTimeout(r, 0)); // let "Reading the page…" show
+    const h = await pageHtml();
+    let result: ImportResult;
+    try {
+      result = h === null ? { kind: 'failure', error: 'UNKNOWN', detail: null } : importHtml(h, url);
+    } catch {
+      result = { kind: 'failure', error: 'UNKNOWN', detail: null };
+    }
+    if (mine !== page.current) {
+      setPanel({ kind: 'none' });
+      return;
+    }
+    if (result.kind === 'failure') {
+      setPanel(result.error === 'NO_RECIPE' ? { kind: 'noRecipe' } : { kind: 'failed', message: errorMessage(result.error) });
+      return;
+    }
+    setPanel({ kind: 'none' });
+    const saved = await onReview(result);
+    if (saved !== null) setPanel({ kind: 'saved', id: saved });
+  };
+
+  const keepBrowsing = (): void => setPanel({ kind: 'none' });
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={BrowserText.title} onBack={onClose} />
+      <View style={styles.bar}>
+        <Pressable onPress={() => web.current?.goBack()} disabled={!canBack} accessibilityRole="button" accessibilityLabel="Back" style={styles.icon}>
+          <Text style={{ fontSize: 20, color: canBack ? t.onSurface : t.outlineVariant }}>←</Text>
+        </Pressable>
+        <Pressable onPress={() => web.current?.goForward()} disabled={!canForward} accessibilityRole="button" accessibilityLabel="Forward" style={styles.icon}>
+          <Text style={{ fontSize: 20, color: canForward ? t.onSurface : t.outlineVariant }}>→</Text>
+        </Pressable>
+        <TextInput
+          value={address}
+          onChangeText={setAddress}
+          onFocus={() => setEditing(true)}
+          onBlur={() => setEditing(false)}
+          selectTextOnFocus
+          autoFocus={initialUrl === null}
+          keyboardType="url"
+          returnKeyType="go"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onSubmitEditing={submit}
+          placeholder={BrowserText.addressHint}
+          placeholderTextColor={t.onSurfaceVariant}
+          accessibilityLabel={BrowserText.addressHint}
+          style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+        />
+        <Pressable onPress={() => web.current?.reload()} disabled={source === null} accessibilityRole="button" accessibilityLabel="Reload" style={styles.icon}>
+          <Text style={{ fontSize: 20, color: source !== null ? t.onSurface : t.outlineVariant }}>⟳</Text>
+        </Pressable>
+      </View>
+      <View style={{ height: 3, backgroundColor: 'transparent' }}>
+        {loading && <View style={{ height: 3, width: `${Math.max(progress, 0.05) * 100}%`, backgroundColor: t.primary }} />}
+      </View>
+      <View style={styles.fill}>
+        {source === null ? (
+          <View style={[styles.fill, { justifyContent: 'center', padding: space.xl }]}>
+            <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', fontSize: 16 }}>{BrowserText.start}</Text>
+          </View>
+        ) : (
+          <WebView
+            ref={web}
+            source={{ uri: source }}
+            javaScriptEnabled
+            setSupportMultipleWindows={false}
+            originWhitelist={['http://*', 'https://*', 'about:*']}
+            onShouldStartLoadWithRequest={(r) => {
+              const n = navigationFor(r.url);
+              if (n === 'openOutside') {
+                if (r.isTopFrame !== false) void Linking.openURL(r.url).catch(() => {});
+                return false;
+              }
+              return n === 'allow';
+            }}
+            onLoadStart={(e) => {
+              page.current++;
+              html.current = null;
+              setHasRecipe(false);
+              setLoading(true);
+              setProgress(0);
+              setPanel((p) => (p.kind === 'importing' ? p : { kind: 'none' }));
+              onNav(e.nativeEvent);
+            }}
+            onLoadProgress={(e) => setProgress(e.nativeEvent.progress)}
+            onLoadEnd={(e) => {
+              setLoading(false);
+              setProgress(1);
+              onNav(e.nativeEvent);
+              readPage();
+            }}
+            onNavigationStateChange={onNav}
+            onMessage={(e) => {
+              const h = e.nativeEvent.data;
+              const mine = page.current;
+              html.current = h;
+              const w = waiting.current;
+              waiting.current = null;
+              w?.(h);
+              // The check runs after this frame so a long page does not hold up the tap.
+              setTimeout(() => {
+                let found = false;
+                try {
+                  found = pageHasRecipe(h, e.nativeEvent.url);
+                } catch {
+                  found = false;
+                }
+                if (mine === page.current) setHasRecipe(found);
+              }, 0);
+            }}
+          />
+        )}
+        {source !== null && (
+          <View style={styles.overlay} pointerEvents="box-none">
+            {panel.kind === 'none' ? (
+              <Pressable
+                onPress={() => void add()}
+                disabled={url === null}
+                accessibilityRole="button"
+                style={[styles.add, { backgroundColor: hasRecipe ? t.primary : t.surfaceContainerHigh, elevation: hasRecipe ? 6 : 2 }]}
+              >
+                <Text style={{ color: hasRecipe ? t.onPrimary : t.onSurfaceVariant, fontWeight: '700', fontSize: 15 }}>＋ {BrowserText.add}</Text>
+              </Pressable>
+            ) : (
+              <View style={[styles.card, { backgroundColor: t.surface }]} accessibilityLiveRegion="polite">
+                {panel.kind === 'importing' && <Text style={{ color: t.onSurface }}>{BrowserText.reading}</Text>}
+                {panel.kind === 'noRecipe' && (
+                  <>
+                    <Text style={{ color: t.onSurface, fontWeight: '700' }}>{BrowserText.noRecipe}</Text>
+                    <Button label={BrowserText.writeIt} kind="outlined" onPress={onWriteOwn} />
+                    {onSnap !== null && <Button label={BrowserText.snapIt} kind="outlined" onPress={onSnap} />}
+                    <Button label={BrowserText.keepBrowsing} kind="outlined" onPress={keepBrowsing} />
+                  </>
+                )}
+                {panel.kind === 'failed' && (
+                  <>
+                    <Text style={{ color: t.onSurface }}>{panel.message}</Text>
+                    <Button label={BrowserText.writeIt} kind="outlined" onPress={onWriteOwn} />
+                    <Button label={BrowserText.keepBrowsing} kind="outlined" onPress={keepBrowsing} />
+                  </>
+                )}
+                {panel.kind === 'saved' && (
+                  <>
+                    <Text style={{ color: t.onSurface, fontWeight: '700' }}>
+                      {BrowserText.saved} <Text style={{ fontWeight: '400' }}>{BrowserText.savedText}</Text>
+                    </Text>
+                    <Button
+                      label={BrowserText.openRecipe}
+                      onPress={() => {
+                        const id = panel.id;
+                        keepBrowsing();
+                        onOpenRecipe(id);
+                      }}
+                    />
+                    <Button label={BrowserText.keepBrowsing} kind="outlined" onPress={keepBrowsing} />
+                  </>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, gap: 2 },
+  icon: { padding: space.sm },
+  input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, fontSize: 15 },
+  overlay: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg, alignItems: 'center' },
+  add: { borderRadius: 999, paddingHorizontal: 24, minHeight: 48, justifyContent: 'center' },
+  card: { alignSelf: 'stretch', borderRadius: 16, padding: space.md, gap: space.sm, elevation: 6 },
+});
