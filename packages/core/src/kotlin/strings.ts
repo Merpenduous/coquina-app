@@ -285,3 +285,10 @@ export function containsIgnoreCase(s: string, other: string): boolean {
   for (let i = 0; i + other.length <= s.length; i++) if (kotlinEqualsIgnoreCase(s.substring(i, i + other.length), other)) return true;
   return false;
 }
+
+/** Java `String.hashCode()` (31 * h + char, Int32), stable across runs. `javaStringHash('hello') === 99162322`. */
+export function javaStringHash(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return h;
+}

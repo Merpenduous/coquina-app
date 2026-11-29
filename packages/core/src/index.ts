@@ -40,3 +40,8 @@ export * from './safety/contentFilter';
 export * from './cooking/voiceCommands';
 export * from './kotlin/jsonElement';
 export * from './sync/fieldMerge';
+export * from './kotlin/kxDecode';
+export * from './groups/groups';
+export * from './groups/fakeGroupsRemote';
+export * from './family/family';
+export * from './family/fakeFamilyRemote';

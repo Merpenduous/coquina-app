@@ -1,0 +1,313 @@
+// Port of coquina_flutter lib/domain/family/family.dart (Flutter-only: Todd, 2026-11-27 15:45Z "Invite to family").
+// Each person keeps their own account and recipe box; the family shares ONE meal plan, ONE grocery list and a meal
+// wishes list, under families/{fid}/ on Firestore (the same per-field _ts / isDeleted format as personal sync). Flat on
+// purpose: no roles, any member invites, edits and removes; anyone leaves. Membership changes only through the
+// callables in Claude/firebase/functions/families.js.
+import type { Closeable } from '../cooktogether/cookTogether';
+import { InviteCodes } from '../groups/groups';
+import { kotlinIsBlank } from '../kotlin/strings';
+import { recipe, type Recipe } from '../model/models';
+import { step } from '../model/units';
+import { IngredientParser } from '../parse/parsing';
+
+/** The Family switch. On since 1.0.31. False hides every way in, and nothing family-related runs. */
+export const FAMILY_ENABLED = true;
+
+/** "One pack covers the family". The ONE switch for who makes a family sync; the server's FAMILY_SYNC_POLICY in
+ * functions/families.js must say the same. */
+export type FamilySyncPolicy = 'anyMemberEntitled' | 'always';
+
+export const FamilySync = {
+  policy: 'anyMemberEntitled' as FamilySyncPolicy,
+  /** Does the family sync, given what the server last said (families/{fid}.entitled)? */
+  syncs: (serverEntitled: boolean): boolean => FamilySync.policy === 'always' || serverEntitled,
+};
+
+export interface FamilyMember {
+  readonly uid: string;
+  readonly name: string;
+  readonly photoUrl: string | null;
+}
+export const familyMember = (uid: string, name: string, photoUrl: string | null = null): FamilyMember => ({ uid, name, photoUrl });
+
+export interface Family {
+  readonly id: string;
+  readonly name: string;
+  /** Sorted by name. */
+  readonly members: readonly FamilyMember[];
+  /** families/{fid}.entitled, kept by the familyStatus callable. */
+  readonly entitled: boolean;
+  /** Todd's change (1.0.39): families/{fid}.advancedOff, advanced features off in every member's app. */
+  readonly advancedOff: boolean;
+}
+
+export const family = (
+  id: string,
+  name: string,
+  members: readonly FamilyMember[],
+  f: { entitled?: boolean; advancedOff?: boolean } = {},
+): Family => ({ id, name, members, entitled: f.entitled ?? false, advancedOff: f.advancedOff ?? false });
+
+export const copyFamily = (fam: Family, f: Partial<Omit<Family, 'id'>>): Family => ({ ...fam, ...f });
+export const familySyncs = (f: Family): boolean => FamilySync.syncs(f.entitled);
+
+const memberEquals = (a: FamilyMember, b: FamilyMember): boolean => a.uid === b.uid && a.name === b.name && a.photoUrl === b.photoUrl;
+
+export const familyEquals = (a: Family | null, b: Family | null): boolean =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.id === b.id &&
+    a.name === b.name &&
+    a.entitled === b.entitled &&
+    a.advancedOff === b.advancedOff &&
+    a.members.length === b.members.length &&
+    a.members.every((m, i) => memberEquals(m, b.members[i]!)));
+
+/** A fresh invite from the familyInvite callable. */
+export interface FamilyInvite {
+  readonly code: string;
+  readonly expiresAt: number;
+  readonly link: string;
+}
+export const familyInvite = (code: string, expiresAt: number, link: string): FamilyInvite => ({ code, expiresAt, link });
+export const familyInviteShareText = (i: FamilyInvite, familyName: string): string =>
+  `Join our family "${familyName}" on Coquina: one meal plan and one grocery list for all of us. Open ${i.link} on your ` +
+  `phone, or enter the code ${InviteCodes.display(i.code)} in Coquina (Settings > Family). Get Coquina: ${InviteCodes.PLAY_URL}`;
+
+/** Links that open a family invite: https://coquina.classical.coffee/family/CODE, the old web.app one, or
+ * coquina://family/CODE. */
+export const FamilyLinks = {
+  /** Todd's change (1.0.33): what familyInvite hands out now; OLD_LINK_BASE links keep working. */
+  LINK_BASE: 'https://coquina.classical.coffee/family/',
+  OLD_LINK_BASE: 'https://recipe-14bb2.web.app/family/',
+  APP_LINK_BASE: 'coquina://family/',
+  /** The code inside a family invite link, or null when link is not one. */
+  codeFrom(link: string | null | undefined): string | null {
+    if (link == null) return null;
+    const t = link.trim();
+    for (const base of [FamilyLinks.LINK_BASE, FamilyLinks.OLD_LINK_BASE, FamilyLinks.APP_LINK_BASE]) {
+      if (t.toLowerCase().startsWith(base)) {
+        let rest = t.substring(base.length);
+        for (const stop of ['?', '#', '/']) {
+          const i = rest.indexOf(stop);
+          if (i >= 0) rest = rest.substring(0, i);
+        }
+        return InviteCodes.normalize(rest);
+      }
+    }
+    return null;
+  },
+};
+
+type Doc = Readonly<Record<string, unknown>>;
+
+/** Dart `v is int ? v : (v is num ? v.toInt() : null)`. */
+const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null);
+const s = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((e): e is string => typeof e === 'string') : []);
+
+/** A recipe as the family sees it: families/{fid}/recipes/{recipeId}, written when a plan entry or a wish uses one, so
+ * members who don't have the recipe in their own box can open it, cook it, or save it to their box. */
+export interface FamilyRecipe {
+  readonly id: string;
+  readonly title: string;
+  readonly ingredients: readonly string[];
+  readonly steps: readonly string[];
+  readonly photoUrl: string | null;
+  readonly servings: number | null;
+  readonly sourceUrl: string | null;
+  readonly prepMinutes: number | null;
+  readonly cookMinutes: number | null;
+  readonly totalMinutes: number | null;
+  readonly sharedBy: string | null;
+  readonly sharedAt: number;
+}
+
+export const familyRecipe = (id: string, title: string, f: Partial<Omit<FamilyRecipe, 'id' | 'title'>> = {}): FamilyRecipe => ({
+  id,
+  title,
+  ingredients: f.ingredients ?? [],
+  steps: f.steps ?? [],
+  photoUrl: f.photoUrl ?? null,
+  servings: f.servings ?? null,
+  sourceUrl: f.sourceUrl ?? null,
+  prepMinutes: f.prepMinutes ?? null,
+  cookMinutes: f.cookMinutes ?? null,
+  totalMinutes: f.totalMinutes ?? null,
+  sharedBy: f.sharedBy ?? null,
+  sharedAt: f.sharedAt ?? 0,
+});
+
+const webPhoto = (photo: string | null): string | null =>
+  photo !== null && (photo.startsWith('https://') || photo.startsWith('http://')) ? photo : null;
+
+export const FamilyRecipes = {
+  /** From the adder's own recipe. A photo goes along only when it is a web address (a phone's file can't be shared). */
+  of: (r: Recipe, sharedBy: string, at: number): FamilyRecipe =>
+    familyRecipe(r.id, r.title, {
+      ingredients: r.ingredients.map((i) => i.raw),
+      steps: r.steps.map((x) => x.text),
+      photoUrl: webPhoto(r.photo),
+      servings: r.servings,
+      sourceUrl: r.sourceUrl,
+      prepMinutes: r.prepMinutes,
+      cookMinutes: r.cookMinutes,
+      totalMinutes: r.totalMinutes,
+      sharedBy,
+      sharedAt: at,
+    }),
+
+  /** The Firestore doc (absent fields left out). */
+  toDoc(r: FamilyRecipe): Record<string, unknown> {
+    const out: Record<string, unknown> = { id: r.id, title: r.title, ingredients: [...r.ingredients], steps: [...r.steps] };
+    if (r.photoUrl !== null) out['photoUrl'] = r.photoUrl;
+    if (r.servings !== null) out['servings'] = r.servings;
+    if (r.sourceUrl !== null) out['sourceUrl'] = r.sourceUrl;
+    if (r.prepMinutes !== null) out['prepMinutes'] = r.prepMinutes;
+    if (r.cookMinutes !== null) out['cookMinutes'] = r.cookMinutes;
+    if (r.totalMinutes !== null) out['totalMinutes'] = r.totalMinutes;
+    if (r.sharedBy !== null) out['sharedBy'] = r.sharedBy;
+    out['sharedAt'] = r.sharedAt;
+    return out;
+  },
+
+  /** Null when it is not a usable snapshot. */
+  fromDoc(id: string, d: Doc): FamilyRecipe | null {
+    const title = d['title'];
+    if (typeof title !== 'string' || kotlinIsBlank(title)) return null;
+    return familyRecipe(id, title, {
+      ingredients: strings(d['ingredients']),
+      steps: strings(d['steps']),
+      photoUrl: s(d['photoUrl']),
+      servings: n(d['servings']),
+      sourceUrl: s(d['sourceUrl']),
+      prepMinutes: n(d['prepMinutes']),
+      cookMinutes: n(d['cookMinutes']),
+      totalMinutes: n(d['totalMinutes']),
+      sharedBy: s(d['sharedBy']),
+      sharedAt: n(d['sharedAt']) ?? 0,
+    });
+  },
+
+  /** A recipe to show or cook (id kept, so the plan entry still points at it). "Save to my box" gives it a new id. */
+  toRecipe: (r: FamilyRecipe): Recipe =>
+    recipe(r.id, r.title, {
+      photo: r.photoUrl,
+      servings: r.servings,
+      sourceUrl: r.sourceUrl,
+      prepMinutes: r.prepMinutes,
+      cookMinutes: r.cookMinutes,
+      totalMinutes: r.totalMinutes,
+      ingredients: r.ingredients.map((t) => IngredientParser.parse(t)),
+      steps: r.steps.map((t) => step(t)),
+    }),
+};
+
+/** "Sounds good": families/{fid}/mealWishes/{id}. plannedFor is the epoch day it was put on (null = still a wish). */
+export interface MealWish {
+  readonly id: string;
+  readonly recipeId: string;
+  readonly title: string;
+  readonly wishedBy: string;
+  readonly wishedByName: string;
+  readonly wishedAt: number;
+  readonly plannedFor: number | null;
+  readonly planEntryId: string | null;
+}
+
+export const mealWish = (
+  id: string,
+  recipeId: string,
+  title: string,
+  wishedBy: string,
+  f: { wishedByName?: string; wishedAt?: number; plannedFor?: number | null; planEntryId?: string | null } = {},
+): MealWish => ({
+  id,
+  recipeId,
+  title,
+  wishedBy,
+  wishedByName: f.wishedByName ?? '',
+  wishedAt: f.wishedAt ?? 0,
+  plannedFor: f.plannedFor ?? null,
+  planEntryId: f.planEntryId ?? null,
+});
+
+export const MealWishes = {
+  planned: (w: MealWish): boolean => w.plannedFor !== null,
+  /** Every field (the per-field _ts and isDeleted are added by the remote). */
+  fields: (w: MealWish): Record<string, unknown> => ({
+    id: w.id,
+    recipeId: w.recipeId,
+    title: w.title,
+    wishedBy: w.wishedBy,
+    wishedByName: w.wishedByName,
+    wishedAt: w.wishedAt,
+    plannedFor: w.plannedFor,
+    planEntryId: w.planEntryId,
+  }),
+  fromDoc(id: string, d: Doc): MealWish | null {
+    if (d['isDeleted'] === true) return null;
+    const recipeId = d['recipeId'];
+    const title = d['title'];
+    const by = d['wishedBy'];
+    if (typeof recipeId !== 'string' || typeof title !== 'string' || typeof by !== 'string') return null;
+    const entry = d['planEntryId'];
+    const name = d['wishedByName'];
+    return mealWish(id, recipeId, title, by, {
+      wishedByName: typeof name === 'string' ? name : '',
+      wishedAt: n(d['wishedAt']) ?? 0,
+      plannedFor: n(d['plannedFor']),
+      planEntryId: typeof entry === 'string' ? entry : null,
+    });
+  },
+};
+
+/** Errors from the family callables, with the wording to show. */
+export class FamilyException extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null = null,
+  ) {
+    super(message);
+    this.name = 'FamilyException';
+  }
+  override toString(): string {
+    return this.message;
+  }
+}
+
+/** Todd's change (1.0.41, family switcher): one of the families a person is in, for the picker. */
+export interface FamilyChoice {
+  readonly id: string;
+  readonly name: string;
+}
+export const familyChoice = (id: string, name: string): FamilyChoice => ({ id, name });
+
+/** Firestore + the callables (FirestoreFamilyRemote), or FakeFamilyRemote in tests. */
+export interface FamilyRemote {
+  /** uid's family (null = in none), called again on every change. Close to stop. */
+  listenFamily(uid: string, onFamily: (f: Family | null) => void, onError: (e: Error) => void): Closeable;
+  /** The family's recipe snapshots, by recipe id. */
+  listenRecipes(familyId: string, onRecipes: (r: ReadonlyMap<string, FamilyRecipe>) => void): Closeable;
+  /** The family's wishes (deleted ones left out), newest first. */
+  listenWishes(familyId: string, onWishes: (w: MealWish[]) => void): Closeable;
+  create(name: string): Promise<string>;
+  invite(): Promise<FamilyInvite>;
+  /** Returns the family's name. */
+  join(code: string): Promise<string>;
+  /** uid omitted = leave yourself. Todd's change (1.0.41): familyId = which family (default the current one). */
+  leave(f?: { uid?: string | null; familyId?: string | null }): Promise<void>;
+  /** Todd's change (1.0.41): every family uid is in (familyMembers/{uid}.familyIds), with names, on every change. */
+  listenChoices(uid: string, onChoices: (c: FamilyChoice[]) => void): Closeable;
+  /** Todd's change (1.0.41): which family is current on this account (null = "Just me"). */
+  switchTo(familyId: string | null): Promise<void>;
+  /** Recomputes and returns whether the family syncs (families/{fid}.entitled). */
+  refreshEntitlement(): Promise<boolean>;
+  rename(familyId: string, name: string): Promise<void>;
+  /** Todd's change (1.0.39): the family-wide Advanced features switch (families/{fid}.advancedOff). */
+  setAdvancedOff(familyId: string, off: boolean): Promise<void>;
+  putRecipe(familyId: string, r: FamilyRecipe): Promise<void>;
+  /** Writes the changed wish fields with their per-field stamps (deleted = soft delete). */
+  putWish(familyId: string, w: MealWish, deleted?: boolean): Promise<void>;
+}

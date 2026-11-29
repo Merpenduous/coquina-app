@@ -31,6 +31,18 @@ export abstract class KotlinRandom {
     }
   })();
 
+  /** Security review (1.0.38): a cryptographically secure source (Web Crypto getRandomValues), for anything that is a
+   * secret (invite codes, ids that act as one). React Native needs a getRandomValues polyfill (expo-crypto). */
+  static readonly secureRandom: KotlinRandom = new (class extends KotlinRandom {
+    nextBits(bitCount: number): number {
+      if (bitCount <= 0) return 0;
+      const c = (globalThis as { crypto?: { getRandomValues(a: Uint32Array): Uint32Array } }).crypto;
+      if (c === undefined) throw new Error('No secure random source (crypto.getRandomValues)');
+      const bits32 = c.getRandomValues(new Uint32Array(1))[0]!;
+      return bitCount >= 32 ? bits32 | 0 : bits32 >>> (32 - bitCount);
+    }
+  })();
+
   /** `nextInt()`, `nextInt(until)` or `nextInt(from, until)`, as in Kotlin: nextInt(10) is 0..9. */
   nextInt(fromOrUntil?: number, until?: number): number {
     if (fromOrUntil === undefined) return this.nextInt32();

@@ -18,15 +18,11 @@ import {
   type MeasureUnit,
   type Step,
 } from './units';
+import { bool, boolLike, dbl, enumOf, int, int32, list, long, nul, obj, opt, req, SerializationError, str, type Json } from '../kotlin/kxDecode';
+
+export { SerializationError };
 
 export const MY_BOX = 'my-box';
-
-export class SerializationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SerializationError';
-  }
-}
 
 // ------------------------------------------------------------------------------------------------ Kotlin toString
 
@@ -297,48 +293,6 @@ export const recipeEquals = (a: Recipe, b: Recipe): boolean =>
 
 // ------------------------------------------------------------------------------------------------ JSON (kotlinx)
 
-type Json = Record<string, unknown>;
-
-function req<T>(json: Json, key: string, decode: (v: unknown, path: string) => T): T {
-  if (!(key in json)) throw new SerializationError(`Field '${key}' is required`);
-  return decode(json[key], key);
-}
-function opt<T>(json: Json, key: string, decode: (v: unknown, path: string) => T, dflt: () => T): T {
-  return key in json ? decode(json[key], key) : dflt();
-}
-function nul<T>(json: Json, key: string, decode: (v: unknown, path: string) => T): T | null {
-  return !(key in json) || json[key] === null ? null : decode(json[key], key);
-}
-const str = (v: unknown, p: string): string => {
-  if (typeof v !== 'string') throw new SerializationError(`${p}: expected a string`);
-  return v;
-};
-const bool = (v: unknown, p: string): boolean => {
-  if (typeof v !== 'boolean') throw new SerializationError(`${p}: expected a boolean`);
-  return v;
-};
-const dbl = (v: unknown, p: string): number => {
-  if (typeof v !== 'number') throw new SerializationError(`${p}: expected a number`);
-  return v;
-};
-const int = (v: unknown, p: string): number => {
-  if (typeof v !== 'number' || !Number.isInteger(v)) throw new SerializationError(`${p}: expected an integer`);
-  return v;
-};
-const list = <T>(item: (v: unknown, p: string) => T) => (v: unknown, p: string): T[] => {
-  if (!Array.isArray(v)) throw new SerializationError(`${p}: expected an array`);
-  return v.map((x, i) => item(x, `${p}[${i}]`));
-};
-const enumOf = <T extends string>(ok: (s: string) => boolean) => (v: unknown, p: string): T => {
-  const s = str(v, p);
-  if (!ok(s)) throw new SerializationError(`${p}: unknown name ${s}`);
-  return s as T;
-};
-const obj = (v: unknown, p: string): Json => {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new SerializationError(`${p}: expected an object`);
-  return v as Json;
-};
-
 export function amountFromJson(v: unknown, p = 'amount'): Amount {
   const j = obj(v, p);
   return mkAmount(req(j, 'min', dbl), nul(j, 'max', dbl));
@@ -407,31 +361,6 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = p.fraction;
   return out;
 }
-
-/** Kotlin Long: an integer, or a quoted one ("4"). */
-const long = (v: unknown, p: string): number => {
-  if (typeof v === 'number' && Number.isInteger(v)) return v;
-  if (typeof v === 'string' && /^-?[0-9]+$/.test(v)) {
-    const n = Number(v);
-    if (Number.isSafeInteger(n)) return n;
-  }
-  throw new SerializationError(`${p}: expected an integer`);
-};
-/** Kotlin Int: a Long that fits 32 bits. */
-const int32 = (v: unknown, p: string): number => {
-  const n = long(v, p);
-  if (n !== (n | 0)) throw new SerializationError(`${p}: expected a 32-bit integer`);
-  return n;
-};
-/** Kotlin Boolean: true/false, or a quoted one in any ASCII case. */
-const boolLike = (v: unknown, p: string): boolean => {
-  if (typeof v === 'boolean') return v;
-  if (typeof v === 'string') {
-    if (/^[Tt][Rr][Uu][Ee]$/.test(v)) return true;
-    if (/^[Ff][Aa][Ll][Ss][Ee]$/.test(v)) return false;
-  }
-  throw new SerializationError(`${p}: expected a boolean`);
-};
 
 export function ingredientFromJson(v: unknown, p = 'ingredient'): Ingredient {
   const j = obj(v, p);
@@ -556,3 +485,17 @@ export function recipeToJson(r: Recipe, encodeDefaults = false): Json {
 }
 
 export { ktInt };
+
+/** A recipe box: yours (MY_BOX) or a group's. No defaults, so both JSON forms are the same. */
+export interface Box {
+  readonly id: string;
+  readonly name: string;
+  readonly isGroup: boolean;
+}
+export const box = (id: string, name: string, isGroup: boolean): Box => ({ id, name, isGroup });
+export const boxToString = (b: Box): string => `Box(id=${b.id}, name=${b.name}, isGroup=${b.isGroup})`;
+export const boxToJson = (b: Box): Json => ({ id: b.id, name: b.name, isGroup: b.isGroup });
+export function boxFromJson(v: unknown, p = 'box'): Box {
+  const j = obj(v, p);
+  return box(req(j, 'id', str), req(j, 'name', str), req(j, 'isGroup', boolLike));
+}
