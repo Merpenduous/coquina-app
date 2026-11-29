@@ -4,6 +4,7 @@ import { displayFull, IngredientFormatter, SamplePhotos, type DataContainer, typ
 import { useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BackBar, Button, photoSource } from '../components';
+import { CookScreen } from './CookScreen';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -14,6 +15,7 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
   const [servings, setServings] = useState<number | null>(null);
   const [simplified, setSimplified] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [cooking, setCooking] = useState(false);
 
   if (recipe === null) {
     return (
@@ -30,6 +32,20 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
   const src = photoSource(recipe.photo);
   const credit = SamplePhotos.creditFor(recipe.photo);
+
+  if (cooking) {
+    return (
+      <CookScreen
+        data={data}
+        recipe={recipe}
+        factor={factor}
+        onDone={(made) => {
+          setCooking(false);
+          if (made) setNote('Logged. Enjoy!');
+        }}
+      />
+    );
+  }
 
   const addToList = (): void => {
     const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
@@ -134,7 +150,8 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
           )}
 
           <View style={styles.actions}>
-            <Button label="Add to grocery list" onPress={addToList} />
+            {steps.length > 0 && <Button label="Start cooking" onPress={() => setCooking(true)} />}
+            <Button label="Add to grocery list" kind="outlined" onPress={addToList} />
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
