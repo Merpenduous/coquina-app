@@ -1,0 +1,155 @@
+# Coquina (Expo) releases. FULL AUTO on every push to main (Todd, 2026-11-29: no manual press), after CI passes:
+#
+#   1. Over-the-air update to the PREVIEW channel (the internal .dev builds), every push.
+#   2. Only when the repo variable STORE_RELEASES is "on":
+#      - over-the-air update to the PRODUCTION channel, every push;
+#      - when apps/mobile/app.config.ts's BUILD number changed (a release bump): EAS builds Android + iPhone and
+#        submits them itself: Android to Play INTERNAL testing, iPhone to TESTFLIGHT. Never Play production, never App
+#        Store review (those stay by hand: beta tracks first, staged rollout).
+#
+# STORE_RELEASES stays off until the Expo app reaches parity with Flutter. The Expo app uses the SAME package and bundle
+# id as the Flutter app with a higher build number (1000+), so the first store upload replaces Flutter for testers.
+#
+# Credentials (names only; values live in GitHub and on expo.dev, never in the repo):
+#   secrets.EXPO_TOKEN                   Expo robot token for the bluegrass-digital-strategies organization
+#   secrets.GOOGLE_SERVICES_JSON_BASE64  android google-services.json, base64 (the OTA needs its Google web client id)
+#   vars.STORE_RELEASES                  "on" to turn on production updates and store builds
+#   vars.ASC_APP_ID                      App Store Connect Apple ID of Coquina (a number), for the TestFlight submit
+#   expo.dev project credentials         Android upload keystore, Play service account key, App Store Connect API key,
+#                                        and the GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_PLIST file variables
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  # Until the one-time setup is done (EXPO_TOKEN missing), the release jobs are skipped with a notice instead of
+  # failing every push.
+  ready:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.c.outputs.ok }}
+    steps:
+      - id: c
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN is not set yet: no update or store build."; fi
+
+  ota:
+    name: Over-the-air update
+    needs: [ci, ready]
+    if: needs.ready.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci --no-audit --no-fund
+        working-directory: .
+      - name: Write google-services.json (never printed, removed at the end)
+        env:
+          GSERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GSERVICES_B64" ]; then echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not set."; exit 1; fi
+          echo "$GSERVICES_B64" | base64 -d > google-services.json
+      # Google sign-in reads extra.webClientId from the update's config: an update without it would break sign-in.
+      - name: The config carries the Google web client id
+        run: |
+          set -euo pipefail
+          id=$(npx expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).extra?.webClientId||''))")
+          if [ -z "$id" ]; then echo "::error::webClientId is empty: google-services.json has no web client."; exit 1; fi
+      - name: Update the preview channel (.dev builds)
+        env:
+          APP_VARIANT: development
+        run: |
+          set -euo pipefail
+          msg=$(git log -1 --format=%s)
+          eas update --channel preview --environment preview --message "$msg" --non-interactive
+      - name: Update the production channel
+        if: vars.STORE_RELEASES == 'on'
+        run: |
+          set -euo pipefail
+          msg=$(git log -1 --format=%s)
+          eas update --channel production --environment production --message "$msg" --non-interactive
+      - name: Remove google-services.json
+        if: always()
+        run: rm -f google-services.json
+
+  store:
+    name: Store builds (Play internal + TestFlight) on a release bump
+    needs: [ci, ready]
+    if: needs.ready.outputs.ok == 'true' && vars.STORE_RELEASES == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Did this push change the build number?
+        id: bump
+        run: |
+          now=$(grep -E '^const BUILD = ' app.config.ts | tr -dc '0-9')
+          before=$(git show HEAD~1:apps/mobile/app.config.ts 2>/dev/null | grep -E '^const BUILD = ' | tr -dc '0-9' || true)
+          echo "BUILD $before -> $now"
+          if [ "$now" != "$before" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::BUILD unchanged ($now): no store build."
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.bump.outputs.go == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        if: steps.bump.outputs.go == 'true'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci --no-audit --no-fund
+        if: steps.bump.outputs.go == 'true'
+        working-directory: .
+      - name: Point the TestFlight submit at the App Store Connect app
+        if: steps.bump.outputs.go == 'true'
+        env:
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ASC_APP_ID" ]; then echo "::error::Set the repo variable ASC_APP_ID (App Store Connect > Coquina > App Information > Apple ID)."; exit 1; fi
+          node -e "const f='eas.json',j=JSON.parse(require('fs').readFileSync(f,'utf8'));j.submit.production.ios={...(j.submit.production.ios||{}),ascAppId:process.env.ASC_APP_ID};require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+      # --no-wait: EAS builds and submits on its own machines, so GitHub minutes are not spent waiting in the queue.
+      # Follow it on expo.dev > coquina > Builds / Submissions.
+      - name: Build both apps on EAS and submit them (internal / TestFlight)
+        if: steps.bump.outputs.go == 'true'
+        run: eas build --platform all --profile production --auto-submit --non-interactive --no-wait

@@ -1,0 +1,31 @@
+# Coquina (Expo) CI: on every push and pull request. Nothing here builds for a store or ships an update.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+concurrency:
+  # Per calling workflow (release.yml runs this file through workflow_call, where github.workflow is ITS name), so the
+  # push run and the release run never cancel each other. Never cancel on main.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Core tests + typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
