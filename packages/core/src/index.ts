@@ -60,3 +60,4 @@ export * from './cloud/advancedFeature';
 export * from './photo/photoPath';
 export * from './snap/snap';
 export * from './cloud/cloudFakes';
+export * from './data/recipeDatabase';
