@@ -13,6 +13,7 @@ import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
+import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { space, useTheme } from './src/ui/theme';
@@ -31,6 +32,8 @@ export default function App() {
   const auth = useMemo(() => authService(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
+  /** Tidy up: its home, or one of its tools. */
+  const [tidy, setTidy] = useState<'HOME' | 'DUPLICATES' | 'PANTRY' | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
   const [editor, setEditor] = useState<{ id: string | null; url?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
@@ -79,6 +82,7 @@ export default function App() {
       const url = SharedText.firstUrl(text);
       if (url === null) return;
       setAccount(false);
+      setTidy(null);
       setRecipeId(null);
       setEditor({ id: null, url });
     };
@@ -90,6 +94,10 @@ export default function App() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (editor !== null) {
         setEditor(null);
+        return true;
+      }
+      if (tidy !== null) {
+        setTidy(tidy === 'HOME' ? null : 'HOME');
         return true;
       }
       if (account) {
@@ -107,7 +115,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, account, recipeId, tab]);
+  }, [editor, tidy, account, recipeId, tab]);
 
   if ('error' in opened) {
     return (
@@ -122,7 +130,7 @@ export default function App() {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <StatusBar style={recipeId !== null || account || editor !== null ? 'auto' : 'light'} />
+      <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen
@@ -135,12 +143,18 @@ export default function App() {
               if (saved !== null) setRecipeId(saved);
             }}
           />
+        ) : tidy === 'DUPLICATES' ? (
+          <DuplicatesScreen data={data} onBack={() => setTidy('HOME')} />
+        ) : tidy === 'PANTRY' ? (
+          <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
+        ) : tidy === 'HOME' ? (
+          <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} />
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
           <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} />
         ) : tab === 'Recipes' ? (
-          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} signedInName={user === null ? null : signedInUserName(auth)} />
+          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} />
         ) : tab === 'Pantry' ? (
@@ -151,7 +165,7 @@ export default function App() {
           <GroupsScreen />
         )}
       </View>
-      {recipeId === null && !account && editor === null && (
+      {recipeId === null && !account && editor === null && tidy === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;

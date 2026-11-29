@@ -21,7 +21,21 @@ const minutes = (r: Recipe): string | null => {
   return m === null || m <= 0 ? null : m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`;
 };
 
-export function LibraryScreen({ data, onOpen, onAdd, onAccount, signedInName }: { data: DataContainer; onOpen: (id: string) => void; onAdd: () => void; onAccount: () => void; signedInName: string | null }) {
+export function LibraryScreen({
+  data,
+  onOpen,
+  onAdd,
+  onAccount,
+  onTidyUp,
+  signedInName,
+}: {
+  data: DataContainer;
+  onOpen: (id: string) => void;
+  onAdd: () => void;
+  onAccount: () => void;
+  onTidyUp: () => void;
+  signedInName: string | null;
+}) {
   const t = useTheme();
   const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const sort = useStateFlow(data.settings.librarySort);
@@ -61,11 +75,16 @@ export function LibraryScreen({ data, onOpen, onAdd, onAccount, signedInName }: 
           <Chip key={c.label} label={c.label} selected={c.selected} onPress={() => setQuery(RecipeSearchQueries.toggle(query, c.filter))} />
         ))}
       </ScrollView>
-      <Pressable onPress={nextSort} accessibilityRole="button" style={styles.sortRow}>
-        <Text style={{ color: t.onSurfaceVariant }}>
-          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'} · {LibrarySorts.label(sort)}
-        </Text>
-      </Pressable>
+      <View style={styles.sortRow}>
+        <Pressable onPress={nextSort} accessibilityRole="button" style={{ flex: 1 }}>
+          <Text style={{ color: t.onSurfaceVariant }}>
+            {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'} · {LibrarySorts.label(sort)}
+          </Text>
+        </Pressable>
+        <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: t.primary, fontWeight: '600' }}>✨ Tidy up</Text>
+        </Pressable>
+      </View>
       {recipes !== null && recipes.length === 0 ? (
         <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
       ) : (
@@ -110,7 +129,7 @@ const styles = StyleSheet.create({
   searchRow: { paddingHorizontal: space.lg, paddingTop: space.md },
   search: { borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   rowText: { flex: 1, gap: 2 },
   title: { fontSize: 17, fontWeight: '600' },
