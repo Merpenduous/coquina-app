@@ -8,6 +8,9 @@
 import {
   COURSE_LABELS,
   FileImports,
+  LearnedFormat,
+  readLearnedBounded,
+  type AiGate,
   ImportDuplicates,
   ImportFormats,
   newId,
@@ -36,6 +39,8 @@ import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
 import { Intake, type SharedFile } from '../../../modules/coquina-intake';
 import { applyCoquinaExtras, fileImportsFor, importCopiesDir } from '../../services/fileImports';
+import { learnedFormats } from '../../services/learnedFormats';
+import { useStateFlow } from '../hooks';
 import { BackBar, Button } from '../components';
 import { radius, space, useTheme } from '../theme';
 
@@ -115,7 +120,7 @@ interface Preview {
 type State =
   | { readonly kind: 'Start'; readonly message: string | null }
   | { readonly kind: 'Reading' }
-  | { readonly kind: 'Refused'; readonly message: string; readonly detail: string | null; readonly canTreatAsText: boolean; readonly chosen: boolean }
+  | { readonly kind: 'Refused'; readonly message: string; readonly detail: string | null; readonly canTreatAsText: boolean; readonly chosen: boolean; readonly canLearn?: boolean }
   | Preview
   | { readonly kind: 'HandedOver' };
 
@@ -185,7 +190,7 @@ function sweep(keep: Copy | null): void {
   }
 }
 
-function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[]): Preview {
+function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[], learnedName: string | null = null): Preview {
   const dups = ImportDuplicates.find(s.recipes, box);
   const rows: Row[] = s.recipes.map((r) => ({
     recipe: r,
@@ -207,8 +212,9 @@ function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[]): P
   }
   return {
     kind: 'Preview',
-    headline: s.headline,
-    unsure: s.certainty === 'UNSURE',
+    // Todd's change (1.0.11): "Recognized as <format> (learned)".
+    headline: learnedName !== null ? `Recognized as ${learnedName} (learned), ${s.recipes.length === 1 ? '1 recipe' : `${s.recipes.length} recipes`}` : s.headline,
+    unsure: learnedName === null && s.certainty === 'UNSURE',
     testedNote: tested,
     format: s.format,
     rows,
@@ -217,7 +223,7 @@ function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[]): P
     open: new Set(rows.filter((it) => it.recipe.needsReview).map((it) => it.recipe.key)),
     warnings: s.warnings,
     skipped: s.skipped,
-    alternatives,
+    alternatives: learnedName !== null ? [] : alternatives,
     chosen,
     inBox: rows.filter((it) => it.duplicate?.kind === 'IN_BOX').length,
     inFile: rows.filter((it) => it.duplicate?.kind === 'IN_FILE').length,
@@ -231,7 +237,25 @@ function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[]): P
   };
 }
 
-export function ImportFileScreen({ data, onClose, shared }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null }) {
+/** Learned formats read files up to this size (they read the whole text at once). */
+const LEARNED_MAX_BYTES = 8 << 20;
+const LEARN_FAILED = "Couldn't work out this file's layout. Try exporting it another way (JSON or CSV), or read it as plain text.";
+
+/** The file's text, or null when it is too big or can't be read. */
+function textOf(path: string): string | null {
+  try {
+    const bytes = expoFiles.read(path);
+    if (bytes === null || bytes.length > LEARNED_MAX_BYTES) return null;
+    const t = new TextDecoder().decode(bytes);
+    return t.startsWith('\uFEFF') ? t.substring(1) : t;
+  } catch {
+    return null;
+  }
+}
+
+export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null; ai?: AiGate | null }) {
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const canAsk = ai !== null && advancedOn;
   const t = useTheme();
   const imports = fileImportsFor(data);
   const [state, setState] = useState<State>({ kind: 'Start', message: null });
@@ -288,13 +312,81 @@ export function ImportFileScreen({ data, onClose, shared }: { data: DataContaine
       }
       if (outcome.kind === 'Cancelled') return;
       if (outcome.kind === 'Refused') {
-        setState({ kind: 'Refused', message: REFUSAL_MESSAGES[outcome.reason], detail: outcome.detail, canTreatAsText: outcome.canTreatAsText, chosen: format !== null });
+        // Todd's change (1.0.11): before saying no, a format learned before may read it.
+        const learnable = outcome.canTreatAsText && (outcome.reason === 'UNKNOWN' || outcome.reason === 'NO_RECIPES');
+        const learned = format === null && learnable ? await tryLearned(c, me, null) : null;
+        if (job.current !== me) {
+          learned?.session.close();
+          return;
+        }
+        if (learned !== null) {
+          session.current = learned.session;
+          setState(previewOf(learned.session, false, data.recipes.all(), learned.name));
+          return;
+        }
+        setState({ kind: 'Refused', message: REFUSAL_MESSAGES[outcome.reason], detail: outcome.detail, canTreatAsText: outcome.canTreatAsText, chosen: format !== null, canLearn: format === null && learnable });
         return;
       }
       session.current = outcome.session;
       setState(previewOf(outcome.session, format !== null, data.recipes.all()));
     } catch {
       if (job.current === me) setState({ kind: 'Start', message: GONE });
+    }
+  };
+
+  /** A learned format (or fresh, just learned) reads the file; its recipes go through the built-in schema.org reader,
+   * so the preview, duplicates and import are the usual ones. Null = no learned format reads it. */
+  const tryLearned = async (c: Copy, me: number, fresh: LearnedFormat | null): Promise<{ session: ImportSession; name: string } | null> => {
+    const t = textOf(c.path);
+    if (t === null || job.current !== me) return null;
+    const m = fresh ?? (await learnedFormats().match(c.name, t));
+    if (m === null || job.current !== me) return null;
+    const got = readLearnedBounded(m, t);
+    if (got.length === 0) return null;
+    const json = `${c.workDir}/learned-${Date.now()}.json`;
+    expoFiles.mkdirs(c.workDir);
+    expoFiles.write(json, new TextEncoder().encode(LearnedFormat.schemaOrgFile(got)));
+    const again = new RecipeFileImporter(expoFiles).open(json, `${c.name}.json`, c.workDir, { treatAs: 'SCHEMA_ORG', cancelled: () => job.current !== me });
+    return again.kind === 'Ready' ? { session: again.session, name: m.formatName } : null;
+  };
+
+  /** Todd's change (1.0.11): "Learn this layout". The answer is a mapping, checked here against the recipes advanced
+   * features found; kept (on this phone and for everyone) only when it reads them the same way. */
+  const learn = async (): Promise<void> => {
+    const c = copy.current;
+    if (state.kind !== 'Refused' || c === null || ai === null) return;
+    const was = state;
+    const refuse = (message: string, canLearn = false): void => setState({ kind: 'Refused', message, detail: null, canTreatAsText: was.canTreatAsText, chosen: false, canLearn });
+    setState({ kind: 'Reading' });
+    const me = ++job.current;
+    await yieldUi();
+    try {
+      const t = textOf(c.path);
+      if (t === null) return refuse(LEARN_FAILED);
+      const r = await ai.ask('LEARN_FORMAT', JSON.stringify({ fileName: c.name, sample: t.length > 30000 ? t.substring(0, 30000) : t }));
+      if (job.current !== me) return;
+      if (r.kind === 'LimitReached') return refuse(r.message);
+      if (r.kind === 'Error') return refuse(r.message, true);
+      let answer: unknown = null;
+      try {
+        answer = JSON.parse(r.text);
+      } catch {
+        answer = null;
+      }
+      const m = LearnedFormat.fromJson(answer);
+      const read = m === null ? [] : readLearnedBounded(m, t);
+      if (m === null || !LearnedFormat.agrees(read, LearnedFormat.answerRecipes(answer))) return refuse(LEARN_FAILED);
+      await learnedFormats().keep(m);
+      const got = await tryLearned(c, me, m);
+      if (job.current !== me) {
+        got?.session.close();
+        return;
+      }
+      if (got === null) return refuse(LEARN_FAILED);
+      session.current = got.session;
+      setState(previewOf(got.session, false, data.recipes.all(), got.name));
+    } catch {
+      if (job.current === me) refuse(LEARN_FAILED);
     }
   };
 
@@ -502,6 +594,14 @@ export function ImportFileScreen({ data, onClose, shared }: { data: DataContaine
       body = (
         <ScrollView contentContainerStyle={styles.pad}>
           <Note bold="Can't import this." text={state.message} warn />
+          {state.canLearn === true && canAsk && (
+            <>
+              <Button label="✨ Learn this layout" onPress={() => void learn()} />
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                Advanced features work out how this file is laid out (1 use, once). Coquina remembers it, so files like this one are read on your phone after that, for everyone.
+              </Text>
+            </>
+          )}
           {state.canTreatAsText && <Button label="Read it as plain text" kind="outlined" onPress={() => void read('PLAIN_TEXT')} />}
           {state.chosen && <Button label="Work it out again" kind="outlined" onPress={() => void read(null)} />}
           <Button label="Choose another file" onPress={() => void choose()} />
