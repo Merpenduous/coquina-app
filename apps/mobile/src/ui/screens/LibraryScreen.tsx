@@ -1,0 +1,105 @@
+// The Recipes tab (Flutter features/library): the recipe box, searched and filtered with the core's RecipeFinder and
+// sorted as the settings say.
+import {
+  LibrarySorts,
+  RecipeFinder,
+  RecipeSearchIndex,
+  RecipeSearchQueries,
+  sortRecipes,
+  type DataContainer,
+  type Recipe,
+  type RecipeSearchQuery,
+} from '@coquina/core';
+import { useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Chip, Empty, RecipeTile, TabBar } from '../components';
+import { useObserved, useStateFlow } from '../hooks';
+import { space, useTheme } from '../theme';
+
+const minutes = (r: Recipe): string | null => {
+  const m = r.totalMinutes ?? (r.prepMinutes !== null || r.cookMinutes !== null ? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) : null);
+  return m === null || m <= 0 ? null : m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`;
+};
+
+export function LibraryScreen({ data, onOpen }: { data: DataContainer; onOpen: (id: string) => void }) {
+  const t = useTheme();
+  const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
+  const sort = useStateFlow(data.settings.librarySort);
+  const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
+  const finder = useMemo(() => new RecipeFinder(new RecipeSearchIndex()), []);
+  const result = useMemo(() => finder.find(recipes, query), [finder, recipes, query]);
+  const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
+
+  const nextSort = (): void => {
+    const all = ['recent', 'alphabetical', 'stars', 'cookTime'] as const;
+    data.settings.setLibrarySort(all[(all.indexOf(sort) + 1) % all.length]!);
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <TabBar title="Recipes" />
+      <View style={styles.searchRow}>
+        <TextInput
+          value={query.text}
+          onChangeText={(text) => setQuery({ ...query, text })}
+          placeholder="Search recipes"
+          placeholderTextColor={t.onSurfaceVariant}
+          accessibilityLabel="Search recipes"
+          style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+          returnKeyType="search"
+        />
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {[...result.chips, ...result.courseChips].map((c) => (
+          <Chip key={c.label} label={c.label} selected={c.selected} onPress={() => setQuery(RecipeSearchQueries.toggle(query, c.filter))} />
+        ))}
+      </ScrollView>
+      <Pressable onPress={nextSort} accessibilityRole="button" style={styles.sortRow}>
+        <Text style={{ color: t.onSurfaceVariant }}>
+          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'} · {LibrarySorts.label(sort)}
+        </Text>
+      </Pressable>
+      {recipes !== null && recipes.length === 0 ? (
+        <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
+      ) : (
+        <FlatList
+          data={shown as Recipe[]}
+          keyExtractor={(r) => r.id}
+          contentContainerStyle={{ paddingBottom: space.xl }}
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => onOpen(item.id)}
+              accessibilityRole="button"
+              accessibilityLabel={item.title}
+              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.surfaceContainerLow : 'transparent' }]}
+            >
+              <RecipeTile recipe={item} size={64} />
+              <View style={styles.rowText}>
+                <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
+                  {item.favorite ? '♥ ' : ''}
+                  {item.title}
+                </Text>
+                <Text style={{ color: t.onSurfaceVariant }} numberOfLines={1}>
+                  {[minutes(item), item.rating !== null ? '★'.repeat(item.rating) : null, item.tags.slice(0, 2).join(', ') || null]
+                    .filter((x) => x !== null)
+                    .join(' · ')}
+                </Text>
+              </View>
+            </Pressable>
+          )}
+        />
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  searchRow: { paddingHorizontal: space.lg, paddingTop: space.md },
+  search: { borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
+  chips: { paddingHorizontal: space.lg, paddingVertical: space.sm },
+  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
+  rowText: { flex: 1, gap: 2 },
+  title: { fontSize: 17, fontWeight: '600' },
+});

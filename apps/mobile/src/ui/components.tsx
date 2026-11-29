@@ -1,0 +1,116 @@
+// Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
+import { RecipePhotos, SamplePhotos, type Recipe } from '@coquina/core';
+import type { ReactNode } from 'react';
+import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { BRAND, ON_BRAND, radius, space, useTheme } from './theme';
+
+const SAMPLE_ASSETS: Record<string, ImageSourcePropType> = {
+  sample_tomato_soup: require('../../assets/samples/sample_tomato_soup.webp'),
+  sample_shakshuka: require('../../assets/samples/sample_shakshuka.webp'),
+  sample_banana_bread: require('../../assets/samples/sample_banana_bread.webp'),
+};
+
+/** What an image loads for a photo: the bundled asset for a sample, a file or web uri, or null (the letter tile). */
+export function photoSource(photo: string | null): ImageSourcePropType | null {
+  const sample = SamplePhotos.nameOf(photo);
+  if (sample !== null) return SAMPLE_ASSETS[sample] ?? null;
+  const usable = RecipePhotos.usable(photo);
+  if (usable === null) return null;
+  const p = usable.trim();
+  return { uri: p.startsWith('/') ? `file://${p}` : p };
+}
+
+export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 48;
+
+export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
+  return (
+    <View style={[styles.bar, { paddingTop: topInset + space.sm }]}>
+      <Text style={styles.barTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      {right}
+    </View>
+  );
+}
+
+export function BackBar({ title, onBack, right }: { title: string; onBack: () => void; right?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.backBar, { paddingTop: topInset + space.sm, backgroundColor: t.surface, borderBottomColor: t.outlineVariant }]}>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={styles.backButton}>
+        <Text style={[styles.backArrow, { color: t.onSurface }]}>‹</Text>
+      </Pressable>
+      <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {right}
+    </View>
+  );
+}
+
+export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
+  const t = useTheme();
+  const src = photoSource(recipe.photo);
+  if (src !== null) return <Image source={src} style={{ width: size, height: size, borderRadius: radius.md }} accessibilityIgnoresInvertColors />;
+  const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
+  return (
+    <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>
+      <Text style={{ color: t.onPrimaryContainer, fontSize: size * 0.42, fontWeight: '700' }}>{letter}</Text>
+    </View>
+  );
+}
+
+export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress?: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: selected ?? false }}
+      style={[styles.chip, { borderColor: selected ? t.primary : t.outlineVariant, backgroundColor: selected ? t.primaryContainer : t.surface }]}
+    >
+      <Text style={{ color: selected ? t.onPrimaryContainer : t.onSurface, fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Button({ label, onPress, kind = 'filled' }: { label: string; onPress: () => void; kind?: 'filled' | 'outlined' }) {
+  const t = useTheme();
+  const filled = kind === 'filled';
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: filled ? t.primary : 'transparent', borderColor: t.primary, opacity: pressed ? 0.8 : 1 },
+      ]}
+    >
+      <Text style={{ color: filled ? t.onPrimary : t.primary, fontWeight: '600', fontSize: 15 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Empty({ title, body }: { title: string; body: string }) {
+  const t = useTheme();
+  return (
+    <View style={styles.empty}>
+      <Text style={[styles.emptyTitle, { color: t.onSurface }]}>{title}</Text>
+      <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', fontSize: 15 }}>{body}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: { backgroundColor: BRAND, paddingHorizontal: space.lg, paddingBottom: space.md, flexDirection: 'row', alignItems: 'center' },
+  barTitle: { color: ON_BRAND, fontSize: 22, fontWeight: '700', flex: 1 },
+  backBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, paddingBottom: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
+  backButton: { paddingHorizontal: space.sm },
+  backArrow: { fontSize: 34, lineHeight: 34 },
+  backTitle: { flex: 1, fontSize: 18, fontWeight: '600' },
+  tile: { borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginRight: space.sm },
+  button: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: 10, alignItems: 'center' },
+  empty: { padding: space.xl, alignItems: 'center', gap: space.sm },
+  emptyTitle: { fontSize: 18, fontWeight: '600' },
+});

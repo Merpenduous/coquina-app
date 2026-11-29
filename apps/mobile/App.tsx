@@ -1,52 +1,115 @@
-// Phase 0 spike screen: shows what the Expo build finds of the Flutter app's data on this phone, and which update
-// it is running (to see an EAS Update land). Replaced by the real app shell in Phase 5.
+// The app shell (Flutter features/shell): the five tabs (Recipes, Plan, Pantry, List, Groups) and the recipe page
+// over them, on the phone's own recipe.db and settings file, opened in place. Android's back button closes the recipe
+// page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
-import * as Updates from 'expo-updates';
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { runTakeoverProbe, type ProbeReport } from './src/data/takeoverProbe';
+import { useEffect, useMemo, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { DataContainer } from '@coquina/core';
+import { openData } from './src/data/openData';
+import { RecipeScreen } from './src/ui/screens/RecipeScreen';
+import { LibraryScreen } from './src/ui/screens/LibraryScreen';
+import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { space, useTheme } from './src/ui/theme';
+
+type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
+const TABS: readonly { tab: Tab; icon: string }[] = [
+  { tab: 'Recipes', icon: '📖' },
+  { tab: 'Plan', icon: '📅' },
+  { tab: 'Pantry', icon: '🫙' },
+  { tab: 'List', icon: '🧺' },
+  { tab: 'Groups', icon: '👥' },
+];
 
 export default function App() {
-  const [report, setReport] = useState<ProbeReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const t = useTheme();
+  const opened = useMemo((): { data: DataContainer } | { error: string } => {
+    try {
+      return { data: openData() };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }, []);
+  const [tab, setTab] = useState<Tab>('Recipes');
+  const [recipeId, setRecipeId] = useState<string | null>(null);
 
   useEffect(() => {
-    runTakeoverProbe().then(setReport, (e: unknown) => setError(String(e)));
-  }, []);
+    if (!('data' in opened)) return;
+    // First launch: the starter samples (the Welcome flow comes later; until then the first open seeds and is done).
+    if (!opened.data.settings.firstRunDone.value) {
+      void opened.data.seedFirstRunSamples().then(() => opened.data.settings.setFirstRunDone(true));
+    } else {
+      void opened.data.seedIfNeeded();
+    }
+  }, [opened]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (recipeId !== null) {
+        setRecipeId(null);
+        return true;
+      }
+      if (tab !== 'Recipes') {
+        setTab('Recipes');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [recipeId, tab]);
+
+  if ('error' in opened) {
+    return (
+      <View style={[styles.fill, styles.center, { backgroundColor: t.background }]}>
+        <Text style={[styles.errorTitle, { color: t.onSurface }]}>Coquina could not open your recipes</Text>
+        <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>{opened.error}</Text>
+        <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', marginTop: space.md }}>Nothing was changed. Your recipes are still on this phone.</Text>
+      </View>
+    );
+  }
+  const data = opened.data;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Coquina 2 (Expo) takeover check</Text>
-      <Text style={styles.line}>Update: {Updates.updateId ?? 'embedded'} ({Updates.channel ?? 'no channel'})</Text>
-      {error && <Text style={styles.bad}>{error}</Text>}
-      {!report && !error && <Text style={styles.line}>Checking...</Text>}
-      {report && (
-        <>
-          <Text style={styles.line}>Files: {report.filesDir}</Text>
-          <Text style={styles.line}>Database: {report.recipeDb}</Text>
-          <Text style={styles.line}>Flutter data here: {report.flutterTookOver ? 'yes' : 'no'}</Text>
-          {report.room && <Text style={styles.line}>recipe.db: {JSON.stringify(report.room)}</Text>}
-          {report.roomError && <Text style={styles.bad}>recipe.db: {report.roomError}</Text>}
-          {report.counts && <Text style={styles.line}>Rows: {JSON.stringify(report.counts)}</Text>}
-          {report.settingsError && <Text style={styles.bad}>Settings: {report.settingsError}</Text>}
-          {report.settings && (
-            <Text style={styles.line}>
-              Settings ({Object.keys(report.settings).length}):{'\n'}
-              {Object.entries(report.settings)
-                .map(([k, v]) => `${k} = ${k.includes('uid') ? '(set)' : v}`)
-                .join('\n')}
-            </Text>
-          )}
-        </>
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <StatusBar style={recipeId !== null ? 'auto' : 'light'} />
+      <View style={styles.fill}>
+        {recipeId !== null ? (
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} />
+        ) : tab === 'Recipes' ? (
+          <LibraryScreen data={data} onOpen={setRecipeId} />
+        ) : tab === 'Plan' ? (
+          <PlanScreen data={data} onOpen={setRecipeId} />
+        ) : tab === 'Pantry' ? (
+          <PantryScreen data={data} />
+        ) : tab === 'List' ? (
+          <ListScreen data={data} />
+        ) : (
+          <GroupsScreen />
+        )}
+      </View>
+      {recipeId === null && (
+        <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
+          {TABS.map(({ tab: name, icon }) => {
+            const selected = name === tab;
+            return (
+              <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityState={{ selected }} style={styles.tab}>
+                <View style={[styles.pill, { backgroundColor: selected ? t.primaryContainer : 'transparent' }]}>
+                  <Text style={{ fontSize: 20 }}>{icon}</Text>
+                </View>
+                <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 12, fontWeight: selected ? '700' : '400' }}>{name}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       )}
-      <StatusBar style="auto" />
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 24, paddingTop: 64, gap: 8 },
-  title: { fontSize: 20, fontWeight: '700' },
-  line: { fontSize: 14 },
-  bad: { fontSize: 14, color: '#b00020' },
+  fill: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm },
+  errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
+  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.sm, paddingBottom: space.lg },
+  tab: { flex: 1, alignItems: 'center', gap: 2 },
+  pill: { borderRadius: 16, paddingHorizontal: 18, paddingVertical: 2 },
 });

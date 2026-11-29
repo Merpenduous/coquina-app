@@ -1,0 +1,74 @@
+// Colour, spacing and type tokens, from coquina_flutter lib/design (colors.dart copied Color.kt, which copied the
+// approved mockup). Screens go through useTheme(), so light and dark stay in step.
+import { useColorScheme } from 'react-native';
+
+/** Tomato red: top bars on tab screens and big fills. Same in both themes; text on it is white. */
+export const BRAND = '#F0493E';
+export const ON_BRAND = '#FFFFFF';
+
+export interface Palette {
+  readonly primary: string;
+  readonly onPrimary: string;
+  readonly primaryContainer: string;
+  readonly onPrimaryContainer: string;
+  readonly tertiary: string;
+  readonly tertiaryContainer: string;
+  readonly background: string;
+  readonly onBackground: string;
+  readonly surface: string;
+  readonly onSurface: string;
+  readonly onSurfaceVariant: string;
+  readonly surfaceContainerLow: string;
+  readonly surfaceContainer: string;
+  readonly surfaceContainerHigh: string;
+  readonly outline: string;
+  readonly outlineVariant: string;
+  readonly error: string;
+}
+
+const light: Palette = {
+  primary: '#D7382D',
+  onPrimary: '#FFFFFF',
+  primaryContainer: '#FDE4E1',
+  onPrimaryContainer: '#7E1D15',
+  tertiary: '#8A5A00',
+  tertiaryContainer: '#F7E9CC',
+  background: '#FFFFFF',
+  onBackground: '#1E1E1E',
+  surface: '#FFFFFF',
+  onSurface: '#1E1E1E',
+  onSurfaceVariant: '#575757',
+  surfaceContainerLow: '#F8F6F4',
+  surfaceContainer: '#F2EFEC',
+  surfaceContainerHigh: '#EEEAE6',
+  outline: '#86817C',
+  outlineVariant: '#E3DED9',
+  error: '#A23B2E',
+};
+
+const dark: Palette = {
+  primary: '#FF8A7F',
+  onPrimary: '#3A0905',
+  primaryContainer: '#4A2420',
+  onPrimaryContainer: '#FFD9D4',
+  tertiary: '#E8C27A',
+  tertiaryContainer: '#3A2C10',
+  background: '#141211',
+  onBackground: '#ECE7E3',
+  surface: '#141211',
+  onSurface: '#ECE7E3',
+  onSurfaceVariant: '#C4BDB7',
+  surfaceContainerLow: '#1C1A18',
+  surfaceContainer: '#211E1C',
+  surfaceContainerHigh: '#2B2826',
+  outline: '#958F8A',
+  outlineVariant: '#3A3633',
+  error: '#FFB4A8',
+};
+
+export function useTheme(): Palette {
+  return useColorScheme() === 'dark' ? dark : light;
+}
+
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
+export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;

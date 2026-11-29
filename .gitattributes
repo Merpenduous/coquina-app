@@ -2,3 +2,4 @@
 *.preferences_pb binary
 *.db binary
 *.png binary
+*.webp binary
