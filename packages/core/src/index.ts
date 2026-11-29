@@ -63,3 +63,5 @@ export * from './cloud/cloudFakes';
 export * from './data/recipeDatabase';
 export * from './data/syncOutboxWriter';
 export * from './data/repositories';
+export * from './data/filePort';
+export * from './settings/settingsStore';
