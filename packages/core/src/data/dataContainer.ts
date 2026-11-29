@@ -13,6 +13,7 @@ import { prepareRoomDatabase, type RoomOpenResult } from './roomSchema';
 import { SampleRecipes } from './sampleRecipes';
 import type { SqlPort } from './sqlPort';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
+import { FamilyRoute } from './familyRoute';
 import { TidyRepository } from './tidyRepository';
 import { TidyStore } from './tidyStore';
 
@@ -32,6 +33,8 @@ export class DataContainer {
   readonly tidyStore: TidyStore;
   /** Tidy up's apply / undo (CloudServices.tidy in Flutter). */
   readonly tidy: TidyRepository;
+  /** Family (2026-11-27): whose plan and grocery list the tables hold (files/family_state.json; loaded by open). */
+  readonly familyRoute: FamilyRoute;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -44,13 +47,16 @@ export class DataContainer {
       accountPulledForSeeding?: (uid: string) => Promise<boolean>;
       /** Tidy up's undo list; memory only when not given. */
       tidyStore?: TidyStore;
+      /** The family routing; memory only when not given. */
+      familyRoute?: FamilyRoute;
     } = {},
   ) {
     this.tidyStore = o.tidyStore ?? new TidyStore(null, null);
+    this.familyRoute = o.familyRoute ?? new FamilyRoute();
     this.clock = o.clock ?? (() => Date.now());
     this.auth = o.auth ?? new FakeAuthService();
     this.accountPulledForSeeding = o.accountPulledForSeeding ?? null;
-    this.syncOutbox = new SyncOutboxWriter(db, () => this.auth.signedInUser.value?.uid ?? null, this.clock);
+    this.syncOutbox = new SyncOutboxWriter(db, () => this.auth.signedInUser.value?.uid ?? null, this.clock, () => this.familyRoute.active.value);
     this.recipes = new RecipeRepository(db, this.clock, this.syncOutbox);
     this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
     this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
@@ -76,7 +82,10 @@ export class DataContainer {
     const room = prepareRoomDatabase(sql, scratch);
     const settings = new SettingsStore(new PreferencesFile(files, `${paths.filesDir}/datastore/settings.preferences_pb`));
     const tidyStore = new TidyStore(files, `${paths.filesDir}/tidy-up.json`);
-    return { container: new DataContainer(new RecipeDatabase(sql), settings, { ...o, tidyStore }), room };
+    // Before anything syncs: a phone that was in a family keeps its tables known as the family's.
+    const familyRoute = new FamilyRoute(files, FamilyRoute.fileIn(paths.filesDir));
+    familyRoute.load();
+    return { container: new DataContainer(new RecipeDatabase(sql), settings, { ...o, tidyStore, familyRoute }), room };
   }
 
   /** Kotlin AppContainer.inMemory: a fresh database and memory-only settings, fakes for every cloud seam. */

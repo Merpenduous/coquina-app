@@ -95,6 +95,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     scheduler,
     photoMemory: new LocalPhotoMemory(expoFiles, paths.photoMemoryFile),
     syncUser: gate.effectiveUid,
+    // Family (2026-11-27): the tables may hold the family's plan and list (files/family_state.json), and only the
+    // family's sync for someone without a pack of their own.
+    family: data.familyRoute.active,
+    personal: gate.personalAllowed,
   });
   gate.start();
   const uid = (): string | null => auth.signedInUser.value?.uid ?? null;
