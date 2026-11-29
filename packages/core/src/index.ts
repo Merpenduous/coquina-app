@@ -48,6 +48,8 @@ export * from './kotlin/jsonElement';
 export * from './sync/fieldMerge';
 export * from './kotlin/kxDecode';
 export * from './groups/groups';
+export * from './groups/groupDocs';
+export * from './groups/groupsRepository';
 export * from './groups/fakeGroupsRemote';
 export * from './family/family';
 export * from './family/fakeFamilyRemote';
