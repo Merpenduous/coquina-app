@@ -1,6 +1,6 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety } from '@coquina/core';
+import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
@@ -30,6 +30,7 @@ export function RecipeScreen({
   advanced,
   extra,
   safety = null,
+  onAdapt = null,
 }: {
   data: DataContainer;
   id: string;
@@ -43,10 +44,13 @@ export function RecipeScreen({
   extra?: (r: Recipe) => React.ReactNode;
   /** "Report this answer" under the simplified steps (App Store 5.1.2). */
   safety?: Safety | null;
+  /** "Adapt to my preferences" (Todd's change 1.0.21), beside Simplify; null = not offered. */
+  onAdapt?: (() => void) | null;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
+  const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
   const [servings, setServings] = useState<number | null>(null);
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
   const [simplified, setSimplified] = useState(false);
@@ -170,6 +174,14 @@ export function RecipeScreen({
         {src !== null && <Image source={src} style={styles.hero} accessibilityIgnoresInvertColors />}
         {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
         <View style={styles.body}>
+          {AdaptLogic.hasBanner(recipe.notes) && (
+            <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: t.tertiaryContainer }}>
+              <Text style={{ color: t.onSurface }}>
+                <Text style={{ fontWeight: '700' }}>{AdaptLogic.bannerBold} </Text>
+                {AdaptLogic.bannerRest}
+              </Text>
+            </View>
+          )}
           <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
           {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
           <Text style={{ color: t.onSurfaceVariant }}>
@@ -237,6 +249,7 @@ export function RecipeScreen({
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
+          {advanced && onAdapt !== null && !adaptOff && <Button label="Adapt to my preferences" kind="outlined" onPress={onAdapt} />}
           {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
           {steps.map((s, i) => (
             <View key={i} style={styles.step}>

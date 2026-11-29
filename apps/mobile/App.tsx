@@ -19,6 +19,7 @@ import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
+import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
@@ -64,6 +65,8 @@ export default function App() {
   const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null; fromLibrary?: boolean } | null>(null);
   /** Meal trains (from the Groups tab), with their own back stack. */
   const [mealTrains, setMealTrains] = useState(false);
+  /** Adapt to my preferences, for this recipe. */
+  const [adaptId, setAdaptId] = useState<string | null>(null);
   /** Cook Together: the host's view or cooking along, over the group screen. */
   const [cooking, setCooking] = useState<{ groupId: string; sessionId: string; host: boolean; along?: boolean } | null>(null);
 
@@ -221,6 +224,8 @@ export default function App() {
           <CookTogetherCookScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onClose={() => setCooking(cooking.host ? { ...cooking, along: false } : null)} />
         ) : cooking !== null && cloud !== null ? (
           <CookTogetherHostScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onBack={() => setCooking(null)} onCookAlong={() => setCooking({ ...cooking, along: true })} />
+        ) : adaptId !== null && cloud !== null ? (
+          <AdaptScreen data={data} ai={cloud.ai} consent={cloud.adaptConsent} safety={cloud.safety} recipeId={adaptId} onBack={() => setAdaptId(null)} onSaved={(id) => { setAdaptId(null); setRecipeId(id); }} />
         ) : mealTrains ? (
           <MealTrainsFlow data={data} groups={cloud?.groups ?? null} delivery={cloud?.mealTrainDelivery ?? null} onClose={() => setMealTrains(false)} />
         ) : groupView !== null && cloud !== null && groupView.recipeId !== null ? (
@@ -261,7 +266,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && data.recipes.get(recipeId) === null && cloud.family.snapshots.value.has(recipeId) ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} extra={(r) =>
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} extra={(r) =>
               cloud === null ? null : (
                 <>
                   <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />
@@ -285,7 +290,7 @@ export default function App() {
           )
         )}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && (
+      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;

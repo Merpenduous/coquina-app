@@ -12,6 +12,8 @@ import {
   CloudPhotos,
   CookTogetherRepository,
   Safety,
+  AdaptConsentStore,
+  type ConsentRemote,
   PhotoUpload,
   fromFirestore,
   CloudSyncGate,
@@ -34,7 +36,8 @@ import {
   type DataContainer,
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { collection, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
+import { collection, doc, getDoc, getDocFromServer, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 import { expoFiles } from '../data/expoFiles';
@@ -76,6 +79,8 @@ export interface Cloud {
   readonly cookTogether: CookTogetherRepository;
   /** Report and block (Play UGC policy); a blocked person's shared recipes are hidden. */
   readonly safety: Safety;
+  /** Adapt's one-time disclaimer: users/{uid}/consents/adapt_v1, and the phone's copy. */
+  readonly adaptConsent: AdaptConsentStore;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -183,12 +188,17 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   auth.signedInUser.subscribe(changed);
   const cookRemote = firestoreCookTogetherRemote(data.clock);
   const safetyRemote = firestoreSafetyRemote();
+  const consentRemote: ConsentRemote = {
+    exists: async (u, id) => (await getDocFromServer(doc(getFirestore(), `users/${u}/consents/${id}`))).exists(),
+    create: (u, id, fields) => setDoc(doc(getFirestore(), `users/${u}/consents/${id}`), { ...fields, acceptedAt: serverTimestamp() }),
+  };
+  const adaptConsent = new AdaptConsentStore(expoFiles, AdaptConsentStore.fileIn(paths.filesDir), consentRemote, () => Platform.OS, () => `${Constants.expoConfig?.version ?? ''}`);
   const safety = new Safety(auth, () => safetyRemote);
   safety.blocked.subscribe((m) => groups.setBlocked(new Set(m.keys())));
   // After each sign-in, meal-train rows still waiting to sync are queued again for that account (Flutter cloud_services).
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent };
   return cloud;
 }
