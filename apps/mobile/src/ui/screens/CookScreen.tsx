@@ -3,9 +3,10 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
 import { notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
@@ -37,6 +38,24 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   const [ease, setEase] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const cookId = useRef(newId()).current;
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const addPhoto = async (): Promise<void> => {
+    if (photoBusy || saving) return;
+    setPhotoBusy(true);
+    const uri = await pickCookPhoto(cookId);
+    if (uri !== null) {
+      dropPickedPhoto(photo);
+      setPhoto(uri);
+    }
+    setPhotoBusy(false);
+  };
+  /** Leaving without a saved cook: a picked photo's file goes with it. */
+  const leave = (): void => {
+    dropPickedPhoto(photo);
+    onDone(false);
+  };
   const [madeItAt, setMadeItAt] = useState<number | null>(null);
   const timers = useStateFlow(timerManager.timers);
   const pending = useStateFlow(timerManager.pending);
@@ -92,11 +111,11 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   /** Save on the "You made it!" page: log the cook (ease on the recipe, this cook's time), draw the pantry down, and
    * say what it used with an Undo (Flutter saveCook + PantryUsedContent). */
   const finish = (): void => {
-    if (saving) return;
+    if (saving || photoBusy) return;
     setSaving(true);
     const trimmed = note.trim();
     data.recipes.logCook(
-      { id: '', recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo: null },
+      { id: cookId, recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo },
       { ease, makeSeconds: MakeTime.secondsBetween(started, madeItAt ?? Date.now()) },
     );
     rateLater.ask(recipe); // the stars are asked for half an hour on, once it has been eaten
@@ -139,7 +158,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title={recipe.title} onBack={() => onDone(false)} />
+      <BackBar title={recipe.title} onBack={leave} />
       {together?.banner != null && (
         <View style={[styles.banner, { backgroundColor: t.surfaceContainerHigh }]}>
           <Text style={{ color: t.onSurface }}>👥 {together.banner}</Text>
@@ -179,6 +198,24 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
             accessibilityLabel="Note to self"
             style={[styles.note, { color: t.onSurface, borderColor: t.outline }]}
           />
+          {photo !== null ? (
+            <View>
+              <Image source={{ uri: photo }} style={styles.cookPhoto} accessibilityLabel="Your photo" />
+              <Pressable
+                onPress={() => {
+                  dropPickedPhoto(photo);
+                  setPhoto(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Remove photo"
+                style={[styles.removePhoto, { backgroundColor: t.surfaceContainerHigh }]}
+              >
+                <Text style={{ color: t.onSurface, fontSize: 18 }}>✕</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Button label={photoBusy ? 'Adding photo…' : '📷 Add a photo'} kind="outlined" onPress={() => void addPhoto()} />
+          )}
           <View style={{ flexDirection: 'row', gap: space.md }}>
             <View style={{ flex: 1 }}>
               <Button label="Last step" kind="outlined" onPress={() => !saving && setIndex(Math.max(0, steps.length - 1))} />
@@ -187,7 +224,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
               <Button label={saving ? 'Saving…' : 'Save'} onPress={finish} />
             </View>
           </View>
-          <Pressable onPress={() => !saving && onDone(false)} accessibilityRole="button" style={{ alignSelf: 'center', padding: space.md }}>
+          <Pressable onPress={() => !saving && leave()} accessibilityRole="button" style={{ alignSelf: 'center', padding: space.md }}>
             <Text style={{ color: t.primary, fontWeight: '600' }}>Finish without saving</Text>
           </Pressable>
         </ScrollView>
@@ -323,6 +360,8 @@ function TimerCard({ timer, now, highlighted }: { timer: KitchenTimer; now: numb
 }
 
 const styles = StyleSheet.create({
+  cookPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md },
+  removePhoto: { position: 'absolute', top: space.sm, right: space.sm, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   easeRow: { flexDirection: 'row', justifyContent: 'center', gap: space.sm },
   ease: { alignItems: 'center', borderWidth: 2, borderRadius: radius.lg, paddingHorizontal: space.sm, paddingVertical: space.xs },
   note: { borderWidth: 1, borderRadius: radius.md, minHeight: 80, padding: space.md, textAlignVertical: 'top', fontSize: 16 },
