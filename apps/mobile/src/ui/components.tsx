@@ -2,6 +2,7 @@
 import { FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { FeedbackButton } from './feedback';
 import { BRAND, ON_BRAND, radius, space, useTheme } from './theme';
 
 const SAMPLE_ASSETS: Record<string, ImageSourcePropType> = {
@@ -58,6 +59,7 @@ export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
         {title}
       </Text>
       {right}
+      <FeedbackButton screen={title} color={ON_BRAND} />
     </View>
   );
 }
@@ -73,6 +75,7 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
         {title}
       </Text>
       {right}
+      <FeedbackButton screen={title} color={t.onSurface} />
     </View>
   );
 }

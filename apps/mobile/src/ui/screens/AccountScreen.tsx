@@ -13,6 +13,7 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
 import { IdeasScreen } from './IdeasScreen';
+import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { BlockedPeopleSection } from '../safetyUi';
@@ -148,6 +149,13 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
             </View>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
           </Pressable>
+        )}
+        {user !== null && cloud !== null && (
+          <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <YourFeedbackSection uid={user.uid} />
+            </View>
+          </View>
         )}
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Metric units</Text>

@@ -1,0 +1,63 @@
+// Flutter services/feedback/firestore_feedback_sender.dart + firestore_feedback_status.dart over React Native
+// Firebase. The send writes one feedback/{autoId} doc and does NOT wait: Firestore's cache holds it as a pending write
+// and sends it when the phone is online, so the sheet says "Thanks, sent" at once. Works signed out (the rules allow
+// create with uid/email null). "Your feedback" reads uid == mine (no orderBy, so no index; sorted here) and answers
+// null, never an error.
+import { addDoc, collection, getDocs, getFirestore, limit, query, serverTimestamp, where } from '@react-native-firebase/firestore';
+import {
+  deviceInfo,
+  FeedbackLimits,
+  FeedbackPayloads,
+  FeedbackSendResults,
+  MyFeedbacks,
+  type DeviceInfo,
+  type FeedbackSender,
+  type FeedbackStatusReader,
+  type MyFeedback,
+} from '@coquina/core';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+export const feedbackSender: FeedbackSender = {
+  async send(payload) {
+    try {
+      const fields = { ...FeedbackPayloads.toFields(payload), createdAt: serverTimestamp() };
+      addDoc(collection(getFirestore(), FeedbackLimits.COLLECTION), fields).catch(() => {});
+      return FeedbackSendResults.sent;
+    } catch {
+      return FeedbackSendResults.failed();
+    }
+  },
+};
+
+const STATUS_LIMIT = 50;
+
+export const feedbackStatus: FeedbackStatusReader = {
+  async mine(uid: string): Promise<readonly MyFeedback[] | null> {
+    if (uid === '') return null;
+    try {
+      const read = getDocs(query(collection(getFirestore(), FeedbackLimits.COLLECTION), where('uid', '==', uid), limit(STATUS_LIMIT)));
+      const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 10_000));
+      const snap = await Promise.race([read, timeout]);
+      return MyFeedbacks.newestFirst(
+        snap.docs.map((d) => {
+          const f = d.data() as Record<string, unknown>;
+          const at = f.createdAt as { toMillis?: () => number } | number | null | undefined;
+          const millis = typeof at === 'number' ? at : typeof at?.toMillis === 'function' ? at.toMillis() : null;
+          return MyFeedbacks.fromFields(d.id, f, millis);
+        }),
+      );
+    } catch {
+      return null;
+    }
+  },
+};
+
+/** What the phone says about itself (auto-filled into feedback, never typed). */
+export function currentDeviceInfo(): DeviceInfo {
+  const c = Platform.constants as { Model?: string; Manufacturer?: string; Release?: string };
+  // As Flutter's DiagnosticsChannel: "<manufacturer> <model>" (distinct, blanks dropped), "Android 16 (API 36)".
+  const device = [...new Set([c.Manufacturer, c.Model].filter((s): s is string => s !== undefined && s.trim() !== ''))].join(' ');
+  const os = Platform.OS === 'android' ? `Android ${c.Release ?? ''} (API ${String(Platform.Version)})` : `iOS ${String(Platform.Version)}`;
+  return deviceInfo(Constants.expoConfig?.version ?? '2.0.0', device === '' ? 'unknown' : device, os);
+}

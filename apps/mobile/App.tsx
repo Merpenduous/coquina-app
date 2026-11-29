@@ -11,6 +11,7 @@ import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
 import { startNotifications } from './src/services/notifications';
 import { useStateFlow } from './src/ui/hooks';
+import { FeedbackHost } from './src/ui/feedback';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
@@ -219,6 +220,7 @@ export default function App() {
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
+      <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen
