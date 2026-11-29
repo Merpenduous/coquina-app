@@ -47,4 +47,14 @@ export const expoFiles: FilePort = {
     const d = new Directory(uri(path));
     return d.exists ? d.list().map((e) => e.name) : [];
   },
+  size(path) {
+    const f = new File(uri(path));
+    return f.exists ? (f.size ?? 0) : 0;
+  },
+  modified(path) {
+    const f = new File(uri(path));
+    return f.exists ? (f.modificationTime ?? 0) : 0;
+  },
+  // expo-file-system cannot set a file's time: the photo cache then forgets the oldest download first.
+  touch: () => {},
 };

@@ -3,7 +3,7 @@
 import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi } from '@coquina/core';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { BackBar, Button, photoSource } from '../components';
+import { BackBar, Button, useRecipePhoto } from '../components';
 import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
 import { useObserved, useStateFlow } from '../hooks';
@@ -15,6 +15,7 @@ export function simplifiedStepsLine(simplified: number, original: number): strin
   return `${head} · Original is one tap away`;
 }
 /** A simplification an older version saved with as many steps as the original is redone once. */
+const NO_PHOTO = { photo: null, photoRef: null };
 const isStaleSimplification = (simplified: number, original: number): boolean => original >= 4 && simplified >= original;
 /** Todd's change (1.0.26): up to two bolder "Go further" passes per visit. */
 const MAX_FURTHER_PASSES = 2;
@@ -43,6 +44,7 @@ export function RecipeScreen({
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
   const [servings, setServings] = useState<number | null>(null);
+  const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
   const [furtherPasses, setFurtherPasses] = useState(0);
@@ -108,7 +110,7 @@ export function RecipeScreen({
       .catch(asSimpleAsItGets)
       .finally(() => setSimplifying(false));
   };
-  const src = photoSource(recipe.photo);
+  const src = heroSrc;
   const credit = SamplePhotos.creditFor(recipe.photo);
 
   if (cooking) {

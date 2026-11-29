@@ -1,6 +1,6 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
-import { RecipePhotos, SamplePhotos, type Recipe } from '@coquina/core';
-import type { ReactNode } from 'react';
+import { FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type Recipe } from '@coquina/core';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { BRAND, ON_BRAND, radius, space, useTheme } from './theme';
 
@@ -18,6 +18,35 @@ export function photoSource(photo: string | null): ImageSourcePropType | null {
   if (usable === null) return null;
   const p = usable.trim();
   return { uri: p.startsWith('/') ? `file://${p}` : p };
+}
+
+/** Backed-up photos that are not on this phone (set once the cloud exists; null = only local photos). */
+let cloudPhotos: CloudPhotos | null = null;
+export function setCloudPhotos(c: CloudPhotos | null): void {
+  cloudPhotos = c;
+}
+
+/** A recipe's photo: its own (file, web, sample), else the backed-up copy of a photo another phone took
+ * (CloudPhotos: downloaded while shown, kept in the cache), else null for the letter tile. */
+export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): ImageSourcePropType | null {
+  const own = photoSource(recipe.photo);
+  const ref = own === null ? recipe.photoRef : null;
+  const [fetched, setFetched] = useState<string | null>(() => (ref === null || cloudPhotos === null ? null : cloudPhotos.cached(ref)));
+  useEffect(() => {
+    if (ref === null || cloudPhotos === null) return setFetched(null);
+    const here = cloudPhotos.cached(ref);
+    if (here !== null) return setFetched(here);
+    setFetched(null);
+    const ticket = new FetchTicket();
+    let live = true;
+    void cloudPhotos.fetch(ref, ticket).then((f) => live && setFetched(f));
+    return () => {
+      live = false;
+      ticket.cancel();
+    };
+  }, [ref]);
+  if (own !== null) return own;
+  return fetched === null ? null : { uri: `file://${fetched}` };
 }
 
 export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 48;
@@ -50,7 +79,7 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
 
 export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
-  const src = photoSource(recipe.photo);
+  const src = useRecipePhoto(recipe);
   if (src !== null) return <Image source={src} style={{ width: size, height: size, borderRadius: radius.md }} accessibilityIgnoresInvertColors />;
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
   return (

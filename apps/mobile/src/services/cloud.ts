@@ -9,6 +9,7 @@ import {
   AiBackedRecipeAi,
   AiGate,
   CleanUpController,
+  CloudPhotos,
   CloudSyncGate,
   FamilyService,
   FamilyTables,
@@ -38,6 +39,8 @@ import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
+import { firebasePhotoStore } from './photoStore';
+import { setCloudPhotos } from '../ui/components';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
 const FUNCTIONS_REGION = 'us-central1';
@@ -139,6 +142,9 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.
+  const photoStore = firebasePhotoStore(expoFiles, paths.cacheDir);
+  setCloudPhotos(new CloudPhotos(expoFiles, `${paths.cacheDir}/${CloudPhotos.dirName}`, () => photoStore, uid));
   cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family };
   return cloud;
 }

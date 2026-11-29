@@ -15,6 +15,12 @@ export interface FilePort {
   mkdirs(path: string): void;
   /** Names (not paths) in a folder; [] when it is not there. */
   list(path: string): string[];
+  /** Bytes in the file (0 when there is none). Optional: only the photo cache asks. */
+  size?(path: string): number;
+  /** Last modified, epoch millis (0 when unknown). Optional, as size. */
+  modified?(path: string): number;
+  /** Sets the last-modified time where the platform allows it (a no-op elsewhere). Optional, as size. */
+  touch?(path: string, ms: number): void;
 }
 
 const utf8 = new TextEncoder();
@@ -37,6 +43,7 @@ export const FileText = {
 export function memoryFiles(): FilePort & { readonly files: Map<string, Uint8Array> } {
   const files = new Map<string, Uint8Array>();
   const dirs = new Set<string>();
+  const times = new Map<string, number>();
   const parent = (p: string): string => p.replace(/[\\/][^\\/]*$/, '');
   return {
     files,
@@ -61,5 +68,8 @@ export function memoryFiles(): FilePort & { readonly files: Map<string, Uint8Arr
     delete: (p) => void files.delete(p),
     mkdirs: (p) => void dirs.add(p),
     list: (p) => [...files.keys()].filter((f) => parent(f) === p).map((f) => f.substring(p.length + 1)),
+    size: (p) => files.get(p)?.length ?? 0,
+    modified: (p) => times.get(p) ?? 0,
+    touch: (p, ms) => void times.set(p, ms),
   };
 }
