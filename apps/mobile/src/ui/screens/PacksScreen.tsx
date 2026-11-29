@@ -1,12 +1,12 @@
 // Advanced features: the balance and the packs (Flutter features/plus/plus_screen.dart, app 1.0.13). The app is free;
 // advanced features run on actions, sold as consumable packs through the store in services/packStore.ts. The balance is
-// the server's (getQuota); the app never writes it. Not here yet: "See an example" (the ready-made demo recipe).
-import { ACTION_PACKS, PacksController, PacksUi, PackWords, type AuthService, type PacksUiState } from '@coquina/core';
+// the server's (getQuota); the app never writes it. "See an example" shows the made-ahead demo (DemoScreen below).
+import { ACTION_PACKS, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import type { Cloud } from '../../services/cloud';
 import { packStore } from '../../services/packStore';
-import { BackBar } from '../components';
+import { BackBar, Button, photoSource } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -49,6 +49,7 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
   const on = PacksUi.family(s) || (balance ?? 0) > 0;
   const whyNot = PacksUi.whyNot(s);
   const offers = s.offers ?? [];
+  const [demo, setDemo] = useState(false);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.surface }}>
@@ -62,6 +63,7 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Actions never expire and follow your account to every phone.</Text>
         </View>
         <Text style={{ color: t.onSurface }}>{PackWords.why}</Text>
+        <Button label={DemoWords.seeExample} kind="outlined" onPress={() => setDemo(true)} />
         <Text style={{ color: t.onSurfaceVariant }}>{PackWords.backup}</Text>
 
         {!s.offersChecked && <ActivityIndicator color={t.primary} />}
@@ -110,6 +112,90 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
           </Pressable>
         </View>
       </ScrollView>
+      <Modal visible={demo} animationType="slide" onRequestClose={() => setDemo(false)}>
+        {demo && <DemoScreen onBack={() => setDemo(false)} />}
+      </Modal>
+    </View>
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const DEMO_JSON = require('../../../assets/demo/advanced_features_demo.json') as object;
+
+/** The made-ahead example (Flutter AdvancedDemoScreen): one sample recipe before and after Clean up, Simplify and
+ * Organize. Nothing is sent and no action is used. Deviation: the packs are on the screen this opens from. */
+function DemoScreen({ onBack }: { onBack: () => void }) {
+  const t = useTheme();
+  const d = useMemo<DemoContent | null>(() => {
+    try {
+      return DemoContents.parse(DEMO_JSON);
+    } catch {
+      return null;
+    }
+  }, []);
+  const card = { backgroundColor: t.surfaceContainerLow, borderRadius: radius.lg, padding: space.md, gap: space.sm } as const;
+  const head = (label: string) => (
+    <Text style={{ color: t.onSurface, fontWeight: '700', letterSpacing: 0.5, marginTop: space.sm }} accessibilityRole="header">
+      {label.toUpperCase()}
+    </Text>
+  );
+  const chips = (label: string, items: readonly string[]) => (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{label}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+        {items.map((i) => (
+          <View key={i} style={{ borderWidth: 1, borderColor: t.outlineVariant, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 }}>
+            <Text style={{ color: t.onSurface, fontSize: 13 }}>{i}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: t.surface }}>
+      <BackBar title={DemoWords.title} onBack={onBack} />
+      {d === null ? (
+        <Text style={{ color: t.onSurface, padding: space.xl }}>Couldn't open the example.</Text>
+      ) : (
+        <ScrollView contentContainerStyle={styles.body}>
+          <View style={[styles.balance, { backgroundColor: t.tertiaryContainer }]}>
+            <Text style={{ color: t.onSurface, fontWeight: '700' }}>{DemoWords.banner}</Text>
+            <Text style={{ color: t.onSurface }}>{DemoWords.bannerDetail(PackWords.why)}</Text>
+          </View>
+          {photoSource(d.photo) !== null && <Image source={photoSource(d.photo)!} style={{ width: '100%', aspectRatio: 1.8, borderRadius: radius.lg }} accessibilityLabel={d.cleaned.title} />}
+          {head('Clean up')}
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.cleanUpNote}</Text>
+          <View style={card}>
+            {demoCleanUpRows(d).map(([before, after], i) => (
+              <View key={i} style={{ gap: 2 }}>
+                <Text style={{ color: t.onSurfaceVariant, textDecorationLine: 'line-through' }}>{before}</Text>
+                <Text style={{ color: t.onSurface }}>{after}</Text>
+              </View>
+            ))}
+            {d.changes.map((c) => (
+              <Text key={c} style={{ color: t.onSurfaceVariant, fontSize: 13 }}>• {c}</Text>
+            ))}
+          </View>
+          {head('Simplify')}
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.simplifyNote(d.cleaned.steps.length, d.simplified.length)}</Text>
+          <View style={card}>
+            {d.simplified.map((step, i) => (
+              <View key={i} style={{ flexDirection: 'row', gap: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '700', width: 20 }}>{i + 1}</Text>
+                <Text style={{ color: t.onSurface, flex: 1 }}>{step}</Text>
+              </View>
+            ))}
+          </View>
+          {head('Organize')}
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.organizeNote}</Text>
+          <View style={card}>
+            {chips('Courses', d.courses.filter((c) => Object.values(COURSE_LABELS).includes(c)))}
+            {chips('Tags', d.tags)}
+            {chips('Cuisine', [d.cuisine])}
+          </View>
+          <Button label="Back to your actions" onPress={onBack} />
+        </ScrollView>
+      )}
     </View>
   );
 }

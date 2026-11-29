@@ -133,5 +133,6 @@ export * from './ideas/ideas';
 export * from './importer/file/coquinaBoxWriter';
 export * from './export/cookbook';
 export * from './billing/packs';
+export * from './billing/demoContent';
 export * from './account/accountDeleter';
 export * from './importer/learned/learnedFormat';
