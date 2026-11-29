@@ -14,6 +14,7 @@ import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
 import { IdeasScreen } from './IdeasScreen';
 import { DeleteSection } from './DeleteSection';
+import { PacksScreen } from './PacksScreen';
 import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
@@ -45,6 +46,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   /** Todd's change (1.0.15): Settings > Export my recipes. */
   const [exportOpen, setExportOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
+  const [packsOpen, setPacksOpen] = useState(false);
 
   const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
     setBusy(true);
@@ -61,6 +63,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   };
 
   if (ideasOpen && cloud !== null) return <IdeasScreen auth={auth} ideas={cloud.ideas} safety={cloud.safety} agreements={cloud.agreements} onBack={() => setIdeasOpen(false)} />;
+  if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
   if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} onBack={() => setFamilyOpen(false)} />;
 
   return (
@@ -179,6 +182,15 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
           </View>
           <Switch value={advanced} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
         </View>
+        {cloud !== null && advanced && (
+          <Pressable onPress={() => setPacksOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>Your actions</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>How many advanced feature actions you have, and the packs.</Text>
+            </View>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+          </Pressable>
+        )}
         <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
         <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>Coquina 2.0.0 (1000)</Text>
       </ScrollView>
