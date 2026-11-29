@@ -31,7 +31,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const takeover = (): Takeover =>
+const takeover = (cancel?: () => boolean): Takeover =>
   new Takeover(
     paths,
     nodeFiles,
@@ -46,6 +46,7 @@ const takeover = (): Takeover =>
       return s;
     },
     () => 42,
+    cancel,
   );
 
 /** A Flutter phone: a version-6 recipe.db with a row, the Flutter marker, settings. */
@@ -113,4 +114,25 @@ test('a newer app\'s recipe.db is refused unchanged: no marker, the backup is ke
   writeFileSync(`${paths.flutterBackupDir}/recipe.db-shm`, 'marker');
   expect(() => takeover().run()).toThrow(/version 7/);
   expect(readFileSync(`${paths.flutterBackupDir}/recipe.db-shm`, 'utf8')).toBe('marker');
+});
+
+test("the old app's background jobs are cancelled only where an old app left data, and a failure is not fatal", () => {
+  let calls = 0;
+  expect(takeover(() => (calls++, true)).run().legacyWorkCancelled).toBe(false); // fresh install: nothing to cancel
+  expect(calls).toBe(0);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(paths.databasesDir, { recursive: true });
+  mkdirSync(paths.filesDir, { recursive: true });
+  flutterPhone();
+  expect(
+    takeover(() => {
+      throw new Error('no WorkManager');
+    }).run().legacyWorkCancelled,
+  ).toBe(false);
+  expect(JSON.parse(readFileSync(paths.expoTakeoverMarker, 'utf8')).legacyWorkCancelled).toBe(false);
+  rmSync(paths.expoTakeoverMarker);
+  expect(takeover(() => (calls++, true)).run().legacyWorkCancelled).toBe(true);
+  expect(calls).toBe(1);
+  expect(takeover(() => (calls++, true)).run().alreadyDone).toBe(true); // marked: never again
+  expect(calls).toBe(1);
 });

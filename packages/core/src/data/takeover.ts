@@ -51,6 +51,17 @@ const DONE: TakeoverReport = {
 
 export const EXPO_TAKEOVER_MARKER_VERSION = 1;
 
+/** The old apps' WorkManager jobs: Flutter LegacyWorkCanceller's unique names and Kotlin MealTrainReminders.TAG. */
+export const LEGACY_WORK = { names: ['coquina-sync-outbox', 'coquina-photo-backup'], tags: ['meal-train-reminder'] } as const;
+
+function safely(f: () => boolean): boolean {
+  try {
+    return f();
+  } catch {
+    return false;
+  }
+}
+
 const relative = (paths: AppPaths, path: string): string => path.substring(paths.dataDir.length + 1).replace(/\\/g, '/');
 
 export class Takeover {
@@ -61,6 +72,8 @@ export class Takeover {
     private readonly openDb: () => SqlPort & { close?(): void },
     private readonly scratch: () => SqlPort,
     private readonly clock: () => number = () => Date.now(),
+    /** Cancels the old app's WorkManager jobs (their worker classes are gone from this APK); true when done. */
+    private readonly cancelLegacyWork: () => boolean = () => false,
   ) {}
 
   run(): TakeoverReport {
@@ -122,7 +135,8 @@ export class Takeover {
       rowCounts: counts,
       settingsKeys,
       settingsWereCorrupt: settings.replacedCorruptFile,
-      legacyWorkCancelled: false,
+      // Only where an older app left data (and so maybe jobs). A failure is reported, never fatal.
+      legacyWorkCancelled: from === 'flutter' || from === 'kotlin' ? safely(this.cancelLegacyWork) : false,
     };
 
     // 6. Marker, last.

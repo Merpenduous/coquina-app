@@ -1,8 +1,9 @@
 // Opens the phone's data in place: recipe.db (created, upgraded or checked as Room would) and the settings file, the
 // same files the Flutter (and before it the Kotlin) app used, after the one-time takeover (a backup first). Photos tell
 // RecipePhotos whether their files are here.
-import { DataContainer, RecipePhotos, Takeover, type AuthService, type TakeoverReport } from '@coquina/core';
+import { DataContainer, LEGACY_WORK, RecipePhotos, Takeover, type AuthService, type TakeoverReport } from '@coquina/core';
 import { File } from 'expo-file-system';
+import { Intake } from '../../modules/coquina-intake';
 import { expoFiles } from './expoFiles';
 import { expoSql, openRecipeDb, openScratch } from './expoSql';
 import { phonePaths } from './phonePaths';
@@ -27,7 +28,9 @@ export function openData(auth?: AuthService): DataContainer {
   const paths = phonePaths();
   // First launch over the Flutter (or Kotlin) app's data: back it up, then open it in place. Throws, changing
   // nothing, for a file Room would refuse.
-  takeoverReport = new Takeover(paths, expoFiles, () => expoSql(openRecipeDb(paths.databasesDir)), openScratch).run();
+  takeoverReport = new Takeover(paths, expoFiles, () => expoSql(openRecipeDb(paths.databasesDir)), openScratch, undefined, () =>
+    Intake.cancelLegacyWork([...LEGACY_WORK.names], [...LEGACY_WORK.tags]),
+  ).run();
   const sql = expoSql(openRecipeDb(paths.databasesDir));
   const { container } = DataContainer.open(sql, openScratch(), expoFiles, { filesDir: paths.filesDir }, { auth });
   opened = container;

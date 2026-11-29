@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["digital.bluegrass.coquina.intake.CoquinaIntakeModule"]
+  }
+}

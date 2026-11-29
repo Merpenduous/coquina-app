@@ -4,7 +4,8 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { signedInUserName, type DataContainer } from '@coquina/core';
+import { SharedText, signedInUserName, type DataContainer } from '@coquina/core';
+import { Intake } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
@@ -30,8 +31,8 @@ export default function App() {
   const auth = useMemo(() => authService(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
-  /** The add / edit screen: null id = a new recipe. */
-  const [editor, setEditor] = useState<{ id: string | null } | null>(null);
+  /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
+  const [editor, setEditor] = useState<{ id: string | null; url?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -69,6 +70,20 @@ export default function App() {
     } else {
       void opened.data.seedIfNeeded();
     }
+  }, [opened]);
+
+  // Share -> Coquina from Chrome or any app that shares a link as text (Flutter app.dart: SharedText.firstUrl).
+  useEffect(() => {
+    if (!('data' in opened)) return;
+    const open = (text: string | null): void => {
+      const url = SharedText.firstUrl(text);
+      if (url === null) return;
+      setAccount(false);
+      setRecipeId(null);
+      setEditor({ id: null, url });
+    };
+    open(Intake.takeSharedText());
+    return Intake.onSharedText(open);
   }, [opened]);
 
   useEffect(() => {
@@ -111,8 +126,10 @@ export default function App() {
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen
+            key={`${editor.id ?? 'new'}|${editor.url ?? ''}`}
             data={data}
             editingId={editor.id}
+            initialUrl={editor.url ?? null}
             onDone={(saved) => {
               setEditor(null);
               if (saved !== null) setRecipeId(saved);

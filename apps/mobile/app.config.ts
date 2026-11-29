@@ -64,6 +64,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    // Share -> Coquina from Chrome or any app that shares a link as text (Flutter AndroidManifest; the module in
+    // modules/coquina-intake reads it). The file imports (zip, Open with) come with the file importer.
+    intentFilters: [{ action: 'SEND', category: ['DEFAULT'], data: [{ mimeType: 'text/plain' }] }],
   },
   plugins: [
     '@react-native-firebase/app',
