@@ -24,7 +24,8 @@ import {
 } from '@coquina/core';
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { BackBar, Button, Chip } from '../components';
+import { BackBar, Button, Chip, RecipeTile } from '../components';
+import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 
 type Mode = 'paste' | 'type';
@@ -297,7 +298,23 @@ function Check({
   const [f, setF] = useState<CheckFields>(() => checkFieldsOf(base));
   const [tag, setTag] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** Photos picked on this screen (copied into recipe-photos at once): the ones not kept are removed. */
+  const picked = useRef<string[]>([]);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const set = (patch: Partial<CheckFields>): void => setF({ ...f, ...patch });
+  const dropPickedExcept = (keep: string | null): void => {
+    for (const u of picked.current) if (u !== keep) dropPickedPhoto(u);
+    picked.current = [];
+  };
+  const changePhoto = async (): Promise<void> => {
+    if (photoBusy) return;
+    setPhotoBusy(true);
+    const uri = await pickRecipePhoto();
+    setPhotoBusy(false);
+    if (uri === null) return;
+    picked.current.push(uri);
+    setF((now) => ({ ...now, photo: uri, photoRef: null }));
+  };
   const duplicate = useMemo(() => (editingId !== null ? null : DuplicateChecker.find(base, data.recipes.all())), [base, data, editingId]);
 
   const save = (): void => {
@@ -305,6 +322,7 @@ function Check({
     if (lineItems(f.ingredients).length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
     try {
       const saved = data.recipes.save(checkedRecipe(base, f, editingId));
+      dropPickedExcept(f.photo);
       onDone(saved.id);
     } catch {
       setError("Couldn't save that. Try again.");
@@ -313,7 +331,13 @@ function Check({
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title={editingId === null ? 'Check the recipe' : 'Edit recipe'} onBack={() => onDone(null)} />
+      <BackBar
+        title={editingId === null ? 'Check the recipe' : 'Edit recipe'}
+        onBack={() => {
+          dropPickedExcept(null);
+          onDone(null);
+        }}
+      />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {note !== null && (
           <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh }]}>
@@ -327,6 +351,15 @@ function Check({
             </Text>
           </View>
         )}
+        <View style={styles.row}>
+          <RecipeTile recipe={{ ...base, title: f.title, photo: f.photo, photoRef: f.photoRef }} size={72} />
+          <View style={{ flex: 1, gap: space.xs }}>
+            <Button label={photoBusy ? 'Adding photo…' : f.photo !== null || f.photoRef !== null ? 'Change photo' : 'Add a photo'} kind="outlined" onPress={() => void changePhoto()} />
+            {(f.photo !== null || f.photoRef !== null) && (
+              <Button label="Remove photo" kind="outlined" onPress={() => set({ photo: null, photoRef: null })} />
+            )}
+          </View>
+        </View>
         <Field label="Title" value={f.title} onChange={(title) => set({ title })} />
         <View style={styles.row}>
           <Field label="Prep" value={f.prep} onChange={(prep) => set({ prep })} numeric />

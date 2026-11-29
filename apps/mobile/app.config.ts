@@ -78,5 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // not compile against React Native 0.88's default Kotlin 2.2.
     ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
+    // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
+    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: false, microphonePermission: false }],
   ],
 });
