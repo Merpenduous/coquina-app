@@ -1,0 +1,181 @@
+// Twin of coquina_flutter test/services/ai/functions_ai_gateway_test.dart (Kotlin FunctionsAiGatewayTest): mapping of
+// callable answers and failures, with a fake callable. Answers arrive as a Functions SDK gives them: numbers, strings,
+// objects.
+import { expect, test } from 'vitest';
+import { AI_KINDS, AiResults, aiQuota, AiQuotas, type AiResult } from '../../src/cloud/cloudContracts';
+import { AiCallErrors, AiCallException, AiResponses, FunctionsAiGateway, type AiCallError } from '../../src/ai/functionsAiGateway';
+import { LocalDate } from '../../src/kotlin/time';
+
+type Answer = (name: string, data: Record<string, unknown> | null) => unknown;
+
+function gateway(answer: Answer, o: { signedIn?: boolean; retryDelays?: number[] } = {}) {
+  const calls: [string, Record<string, unknown> | null][] = [];
+  const gw = new FunctionsAiGateway(
+    async (name, data) => {
+      calls.push([name, data]);
+      return answer(name, data);
+    },
+    () => o.signedIn ?? true,
+    { retryDelays: o.retryDelays ?? [] },
+  );
+  return { calls, gw };
+}
+const fail = (e: AiCallError): Answer => () => {
+  throw new AiCallException(e);
+};
+
+test('ok answer maps text and remaining', async () => {
+  const { calls, gw } = gateway(() => ({ ok: true, text: '{"steps":[]}', remaining: 18, resetsOn: '2026-12-01' }));
+  expect(await gw.ask('SIMPLIFY', '{"title":"Soup"}')).toEqual(AiResults.ok('{"steps":[]}', 18));
+  expect(calls).toEqual([[FunctionsAiGateway.aiRequest, { kind: 'simplify', payload: '{"title":"Soup"}' }]]);
+});
+
+test('limit answer keeps the server message and reset date', async () => {
+  const msg = "You've used all 30 advanced feature uses for November. They reset on December 1.";
+  const { gw } = gateway(() => ({ ok: false, reason: 'limit', message: msg, remaining: 0, resetsOn: '2026-12-01' }));
+  expect(await gw.ask('ASK', '{}')).toEqual(AiResults.limitReached(msg, LocalDate.of(2026, 12, 1)));
+});
+
+test('global cap is a limit too; the daily cap has no monthly reset date', async () => {
+  expect(await gateway(() => ({ ok: false, reason: 'global', message: 'Resting', resetsOn: 'bad-date' })).gw.ask('ASK', '{}')).toEqual(
+    AiResults.limitReached('Resting', null),
+  );
+  const msg = "That's all 15 advanced feature uses for today. More tomorrow.";
+  expect(await gateway(() => ({ ok: false, reason: 'daily', message: msg, remaining: 10, resetsOn: '2026-12-01' })).gw.ask('ASK', '{}')).toEqual(
+    AiResults.limitReached(msg, null),
+  );
+  expect(AiResponses.toResult({ ok: false, reason: 'daily' })).toEqual(AiResults.limitReached(FunctionsAiGateway.limitFallbackMessage, null));
+});
+
+test('signed out never calls the server', async () => {
+  const { calls, gw } = gateway(() => {
+    throw new Error('must not be called');
+  }, { signedIn: false });
+  expect(await gw.ask('SIMPLIFY', '{}')).toEqual(AiResults.error(FunctionsAiGateway.signInMessage));
+  expect(await gw.remaining()).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+test('errors become friendly messages', async () => {
+  const cases: [AiCallError, AiResult][] = [
+    ['UNAUTHENTICATED', AiResults.error(FunctionsAiGateway.signInMessage)],
+    ['UNAVAILABLE', AiResults.error(FunctionsAiGateway.offlineMessage)],
+    ['PERMISSION_DENIED', AiResults.error(FunctionsAiGateway.verifyMessage())],
+    ['RESOURCE_EXHAUSTED', AiResults.limitReached(FunctionsAiGateway.limitFallbackMessage, null)],
+    ['INVALID_ARGUMENT', AiResults.error(FunctionsAiGateway.genericMessage)],
+    ['OTHER', AiResults.error(FunctionsAiGateway.genericMessage)],
+  ];
+  for (const [e, want] of cases) expect(await gateway(fail(e)).gw.ask('ASK', '{}')).toEqual(want);
+  const crash = gateway(() => {
+    throw new Error('token=secret');
+  });
+  expect(await crash.gw.ask('ASK', '{}')).toEqual(AiResults.error(FunctionsAiGateway.genericMessage));
+  expect(FunctionsAiGateway.verifyMessage('the App Store')).toContain('from the App Store and');
+});
+
+test('unavailable details tell refused from model down from offline; codes map like the Android SDK', () => {
+  expect(AiCallErrors.withDetails('UNAVAILABLE', { reason: 'refused' })).toBe('REFUSED');
+  expect(AiCallErrors.withDetails('UNAVAILABLE', { reason: 'model' })).toBe('MODEL_DOWN');
+  expect(AiCallErrors.withDetails('UNAVAILABLE', null)).toBe('UNAVAILABLE');
+  expect(AiCallErrors.withDetails('UNAVAILABLE', 'refused')).toBe('UNAVAILABLE');
+  expect(AiCallErrors.withDetails('TIMEOUT', { reason: 'refused' })).toBe('TIMEOUT');
+  expect(AiResponses.fromError('REFUSED')).toEqual(AiResults.error(FunctionsAiGateway.refusedMessage));
+  expect(AiResponses.fromError('MODEL_DOWN')).toEqual(AiResults.error(FunctionsAiGateway.modelDownMessage));
+  expect(AiCallErrors.mapCode('functions/not-found')).toBe('NOT_DEPLOYED');
+  expect(AiCallErrors.mapCode('unimplemented')).toBe('NOT_DEPLOYED');
+  expect(AiCallErrors.mapCode('deadline-exceeded')).toBe('TIMEOUT');
+  expect(AiCallErrors.mapCode('internal')).toBe('UNAVAILABLE');
+  expect(AiCallErrors.mapCode('weird')).toBe('OTHER');
+});
+
+test('a passing blip is tried again; a refused answer or a timeout never', async () => {
+  for (const blip of ['UNAVAILABLE', 'MODEL_DOWN'] as const) {
+    let n = 0;
+    const { calls, gw } = gateway(() => {
+      if (++n < 3) throw new AiCallException(blip);
+      return { ok: true, text: 'x', remaining: 3 };
+    }, { retryDelays: [0, 0] });
+    expect(await gw.ask('TIDY', '{}')).toEqual(AiResults.ok('x', 3));
+    expect(calls.length).toBe(3);
+  }
+  for (const once of ['REFUSED', 'TIMEOUT', 'RESOURCE_EXHAUSTED'] as const) {
+    const { calls, gw } = gateway(fail(once), { retryDelays: [0, 0] });
+    await gw.ask('TIDY', '{}');
+    expect(calls.length).toBe(1);
+  }
+  const down = gateway(fail('MODEL_DOWN'), { retryDelays: [0, 0] });
+  expect(await down.gw.ask('TIDY', '{}')).toEqual(AiResults.error(FunctionsAiGateway.modelDownMessage));
+  expect(down.calls.length).toBe(3);
+  expect(FunctionsAiGateway.appRetryDelays.length).toBeGreaterThan(0);
+});
+
+test('functions not deployed says not ready, and the next success clears it', async () => {
+  let deployed = false;
+  const { gw } = gateway((name) => {
+    if (!deployed) throw new AiCallException('NOT_DEPLOYED');
+    if (name === FunctionsAiGateway.getQuota) return { used: 1, limit: 30, plus: false };
+    return { ok: true, text: '{"stub":true}' };
+  });
+  expect(await gw.remaining()).toBeNull();
+  expect(gw.serverMissing).toBe(true);
+  expect(await gw.ask('SIMPLIFY', '{}')).toEqual(AiResults.error(FunctionsAiGateway.notReadyMessage));
+  deployed = true;
+  expect((await gw.remaining())?.limit).toBe(30);
+  expect(gw.serverMissing).toBe(false);
+});
+
+test('malformed answers are generic errors', async () => {
+  for (const bad of [null, 'text', { ok: true }, { ok: 'yes' }, { ok: false, reason: 'weird' }, [1]]) {
+    expect((await gateway(() => bad).gw.ask('ASK', '{}')).kind).toBe('Error');
+  }
+});
+
+test('quota maps numbers of any type, the daily cap when both are present, and Plus source', async () => {
+  const { calls, gw } = gateway(() => ({ used: 12, limit: 30, remaining: 18.0, plus: false, resetsOn: '2026-12-01' }));
+  const q = await gw.remaining();
+  expect(q).toEqual(aiQuota(12, 30, LocalDate.of(2026, 12, 1), false, { plusSource: 'NONE' }));
+  expect(AiQuotas.remaining(q!)).toBe(18);
+  expect(calls[0]![0]).toBe(FunctionsAiGateway.getQuota);
+
+  const d = AiResponses.toQuota({ used: 4, limit: 30, plus: false, usedToday: 4, dailyLimit: 15.0 })!;
+  expect([d.usedToday, d.dailyLimit, AiQuotas.remainingToday(d)]).toEqual([4, 15, 11]);
+  const old = AiResponses.toQuota({ used: 4, limit: 30, plus: false })!;
+  expect([old.usedToday, old.dailyLimit]).toEqual([null, null]);
+  const half = AiResponses.toQuota({ used: 4, limit: 30, plus: false, usedToday: 4 })!;
+  expect([half.usedToday, half.dailyLimit]).toEqual([null, null]);
+
+  const p = (plus: boolean, source: unknown) => AiResponses.toQuota({ used: 1, limit: plus ? 300 : 30, plus, source })!;
+  expect(p(true, 'family').plusSource).toBe('FAMILY');
+  expect(p(true, 'Play').plusSource).toBe('PLAY');
+  expect(p(true, null).plusSource).toBeNull();
+  expect(p(false, null).plusSource).toBe('NONE');
+  expect(AiResponses.toQuota({ used: 2.9, limit: 30, plus: false })!.used).toBe(2);
+});
+
+test('quota unknown on failure', async () => {
+  expect(await gateway(fail('UNAVAILABLE')).gw.remaining()).toBeNull();
+  expect(await gateway(() => ({ limit: 30 })).gw.remaining()).toBeNull();
+});
+
+test('adapt is sent as adapt, and an older server says not switched on yet', async () => {
+  const { calls, gw } = gateway(() => ({ ok: true, text: '{}', remaining: 4 }));
+  expect(await gw.ask('ADAPT', '{"title":"Soup"}')).toEqual(AiResults.ok('{}', 4));
+  expect(calls[0]![1]).toEqual({ kind: 'adapt', payload: '{"title":"Soup"}' });
+  for (const e of ['INVALID_ARGUMENT', 'NOT_DEPLOYED'] as const) {
+    expect(await gateway(fail(e)).gw.ask('ADAPT', '{}')).toEqual(AiResults.error(FunctionsAiGateway.notOnYetMessage));
+  }
+});
+
+test('every app kind has a server kind', () => {
+  const server = new Set(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', 'scan', 'learnformat', 'adapt', 'tidybatch', 'adaptsave']);
+  for (const k of AI_KINDS) expect(server.has(FunctionsAiGateway.serverKind(k))).toBe(true);
+});
+
+test('adapt refusals keep the server reason and why; counted and givenBack come through', async () => {
+  const { gw } = gateway(() => ({ ok: false, reason: 'notAdaptable', message: "This recipe can't be adapted for that. X. No use was counted.", why: ' X. ', counted: false, balance: 3 }));
+  expect(await gw.ask('ADAPT', '{}')).toEqual(AiResults.error("This recipe can't be adapted for that. X. No use was counted.", { reason: 'notAdaptable', detail: 'X.' }));
+  expect(AiResponses.toResult({ ok: false, reason: 'consent', message: 'Read it first.' })).toEqual(AiResults.error('Read it first.', { reason: 'consent' }));
+  expect(AiResponses.toResult({ ok: false, message: 'x' })).toEqual(AiResults.error('x'));
+  expect(AiResponses.toResult({ ok: true, text: 't', counted: false, givenBack: -2 })).toEqual(AiResults.ok('t', null, { counted: false, givenBack: 0 }));
+  expect(AiResponses.toResult({ ok: false, reason: 'balance', message: 'Buy one' })).toEqual(AiResults.limitReached('Buy one', null, true));
+});
