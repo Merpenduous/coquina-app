@@ -1,6 +1,6 @@
 // Twin of the upload cases of coquina_flutter test/services/photos/photo_backup_test.dart (Kotlin PhotoBackupTest),
 // against an in-memory Storage (FakePhotoStore) and Firestore (FakeSyncRemote); the encoder is a stub that hands back
-// the file's bytes ("bad" = not a picture). The delete sweep is not ported (see photoUpload.ts), nor are its tests.
+// the file's bytes ("bad" = not a picture). The delete sweep's cases are at the end.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,9 @@ import { DataContainer } from '../../src/data/dataContainer';
 import { kx } from '../../src/kotlin/jsonElement';
 import { copyRecipe, recipe, type Recipe } from '../../src/model/models';
 import { FakePhotoStore, PhotoRefs, PhotoStoreResults, type PhotoRefsKind } from '../../src/photo/photoBackup';
-import { PHOTO_HOLD_MS, PhotoUpload } from '../../src/photo/photoUpload';
+import { PHOTO_GRACE_MS, PHOTO_HOLD_MS, PhotoUpload } from '../../src/photo/photoUpload';
+import { StampedDocs } from '../../src/sync/fieldMerge';
+import type { RemoteDoc } from '../../src/sync/syncSupport';
 import { photoHashOf } from '../../src/photo/sha256';
 import { FirestoreSyncService } from '../../src/sync/firestoreSyncService';
 import { nodeFiles } from '../data/nodeFiles';
@@ -31,6 +33,8 @@ let remote: FakeSyncRemote;
 let sync: FirestoreSyncService;
 let store: FakePhotoStore;
 let encodes = 0;
+let pulls = 0;
+let cookDocs: RemoteDoc[] | null = null;
 const asked: [boolean, boolean][] = [];
 
 beforeEach(() => {
@@ -39,6 +43,8 @@ beforeEach(() => {
   mkdirSync(files, { recursive: true });
   now = 1000000;
   encodes = 0;
+  pulls = 0;
+  cookDocs = null;
   asked.length = 0;
   auth = new FakeAuthService();
   c = DataContainer.inMemory(nodeSql(), nodeSql(), { clock: () => now, auth });
@@ -52,7 +58,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const backup = (o: { noStore?: boolean } = {}): PhotoUpload =>
+const backup = (o: { noStore?: boolean; withCooks?: boolean } = {}): PhotoUpload =>
   new PhotoUpload(
     c.db,
     c.recipes,
@@ -68,7 +74,14 @@ const backup = (o: { noStore?: boolean } = {}): PhotoUpload =>
       const b = nodeFiles.read(p);
       return b === null || new TextDecoder().decode(b) === 'bad' ? null : b;
     },
-    { scheduler: { schedule: (any, replace) => void asked.push([any, replace]), cancel: () => {} } },
+    {
+      scheduler: { schedule: (any, replace) => void asked.push([any, replace]), cancel: () => {} },
+      ...(o.withCooks === true ? { cookDocs: async () => cookDocs } : {}),
+      pulled: async (uid) => {
+        pulls++;
+        return sync.pullFresh(uid);
+      },
+    },
   );
 
 async function signIn(u: AuthUser = ann): Promise<void> {
@@ -274,4 +287,131 @@ test('cook photos are backed up with their cook', async () => {
   const doc = remote.doc('users/ann/cooks', 'c1')!;
   expect(kx.toString(doc.fields.get('photoRef')!)).toBe(JSON.stringify(ref));
   expect(kx.toString(doc.fields.get('note')!)).toBe('"good"');
+});
+
+// ---- the delete sweep (twins of the Dart sweep cases) ----------------------------------------------------------------
+
+test('a replaced photo is deleted after the grace time, only when nothing uses it; offline just waits', async () => {
+  await signIn();
+  add('a');
+  const b = backup();
+  await b.runOnce();
+  const old = refOf('a');
+  now++;
+  c.recipes.update('a', (it) => copyRecipe(it, { photo: file('a2') }));
+  await b.runOnce();
+  expect(new Set(store.objects.keys())).toEqual(new Set([old, refOf('a', { content: 'a2' })]));
+  // A merged copy still shows it: kept, however old.
+  c.recipes.save(recipe('b', 'Merged', { photoRef: old }));
+  now += PHOTO_GRACE_MS + 1;
+  await b.runOnce();
+  expect(store.objects.has(old)).toBe(true);
+  expect(store.deletes).toEqual([]);
+  now++;
+  c.recipes.update('b', (it) => copyRecipe(it, { photoRef: null, photo: 'https://example.com/x.jpg' }));
+  now += PHOTO_GRACE_MS + 1;
+  store.failWith = PhotoStoreResults.tryLater; // offline
+  await b.runOnce();
+  expect(store.objects.has(old)).toBe(true);
+  store.failWith = null;
+  await b.runOnce();
+  expect(new Set(store.objects.keys())).toEqual(new Set([refOf('a', { content: 'a2' })]));
+  const n = store.deletes.length;
+  await b.runOnce();
+  expect(store.deletes.length).toBe(n);
+});
+
+test('a deleted recipe loses its photo after the grace time, and Undo uploads it again', async () => {
+  await signIn();
+  add('a', file('a'));
+  const b = backup();
+  await b.runOnce();
+  const kept = c.recipes.get('a')!;
+  c.recipes.delete('a');
+  await b.runOnce();
+  now += PHOTO_GRACE_MS - 1;
+  await b.runOnce();
+  expect(store.objects.size).toBe(1);
+  now += 2;
+  await b.runOnce();
+  expect(store.objects.size).toBe(0);
+  c.recipes.save(kept); // undone much later: the file is still on this phone
+  await b.runOnce();
+  expect(new Set(store.objects.keys())).toEqual(new Set([refOf('a')]));
+  expect([b.status.value.done, b.status.value.total]).toEqual([1, 1]);
+});
+
+test('cooks of a deleted recipe go with it', async () => {
+  await signIn();
+  add('a');
+  c.db.cookLog.upsert({ id: 'c1', recipeId: 'a', cookedAt: 77, rating: 4, note: null, photo: file('c1', { dir: 'cook-photos' }), photoRef: null, ownerUid: 'ann' });
+  const b = backup({ withCooks: true });
+  await b.runOnce();
+  expect(store.objects.size).toBe(2);
+  await sync.drainOnce();
+  cookDocs = [{ id: 'c1', doc: remote.doc('users/ann/cooks', 'c1')! }];
+  now += 10;
+  c.recipes.delete('a');
+  await b.runOnce();
+  now += PHOTO_GRACE_MS + 1;
+  await b.runOnce();
+  expect(store.objects.size).toBe(0);
+  expect(c.db.cookLog.withPhotos()[0]!.photoRef).toBeNull();
+  await sync.drainOnce();
+  expect(StampedDocs.isDeleted(remote.doc('users/ann/cooks', 'c1')!)).toBe(true);
+});
+
+test('undo stops the clock; deleting again starts it anew', async () => {
+  await signIn();
+  add('a');
+  const b = backup();
+  await b.runOnce();
+  const kept = c.recipes.get('a')!;
+  c.recipes.delete('a');
+  b.refresh();
+  now += 1000;
+  c.recipes.save(kept);
+  b.refresh();
+  now += PHOTO_GRACE_MS - 2000;
+  c.recipes.delete('a');
+  b.refresh();
+  now += 5000;
+  await b.runOnce();
+  expect(store.objects.size).toBe(1);
+});
+
+test('nothing is deleted before the server was asked, and what it says counts', async () => {
+  await signIn();
+  add('a');
+  const b = backup();
+  await b.runOnce();
+  await sync.drainOnce();
+  now += 10;
+  c.recipes.delete('a');
+  b.refresh();
+  await sync.drainOnce();
+  now += PHOTO_GRACE_MS + 1;
+  remote.serverUnreachable = true;
+  await b.runOnce();
+  expect(store.objects.size).toBe(1);
+  // Another phone had brought it back.
+  remote.serverUnreachable = false;
+  remote.remoteWrite(path, 'a', StampedDocs.stamped({ isDeleted: kx.bool(false) }, now));
+  await b.runOnce();
+  expect(store.objects.size).toBe(1);
+  expect(store.deletes).toEqual([]);
+  expect(pulls).toBe(2);
+});
+
+test('without a pulled answer nothing is ever deleted', async () => {
+  await signIn();
+  add('a');
+  const b = new PhotoUpload(c.db, c.recipes, c.settings, auth, c.syncOutbox, nodeFiles, files, () => store, () => now, async (p) => nodeFiles.read(p));
+  await b.runOnce();
+  c.recipes.delete('a');
+  b.refresh();
+  now += PHOTO_GRACE_MS + 1;
+  await b.runOnce();
+  expect(store.objects.size).toBe(1);
+  expect(store.deletes).toEqual([]);
 });

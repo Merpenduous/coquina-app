@@ -188,6 +188,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
         return null;
       }
     },
+    // The delete sweep asks for the server's latest first (Flutter cloud_services: cloudSync.pullFresh).
+    pulled: (u) => sync.pullFresh(u),
   });
   photos.scheduler = new ForegroundPhotoRunner(() => photos);
   // A recipe or a photo changed: worked out again a moment later (Flutter's 5 s settle).

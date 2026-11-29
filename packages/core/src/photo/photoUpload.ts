@@ -7,13 +7,16 @@
 // so a killed app simply carries on. Paths are content-hashed (the first 16 bytes of SHA-256 of the JPEG), so a photo
 // uploaded just before a crash is recognised.
 //
-// NOT ported on purpose (yet): the delete sweep (photos of deleted recipes go from Storage after 30 days). It is the
-// only part that removes data, the Flutter phones on the same account still run it, and leaving it out only keeps
-// unused photos longer. The 30-day clock itself is the sweep's, so it is not started here either.
+// The delete sweep (photos of deleted recipes and their cooks go from Storage 30 days after the recipe was deleted) is
+// Flutter's _sweep: the 30 days start when a recipe is deleted (refresh notes it), a photo in use again (Undo) stops
+// the clock, nothing is deleted before the server's latest has been pulled (pulled), and at most 50 deletes go in one
+// pass. Without a pulled answer (tests, a build with no sync) nothing is ever deleted: Flutter defaults to true there.
 import type { AuthService } from '../cloud/cloudContracts';
 import { PhotoNoteKinds, SYNC_OWNED_NEVER_SENT, type CookLogEntity, type PhotoNoteEntity, type RecipeDatabase } from '../data/recipeDatabase';
 import type { FilePort } from '../data/filePort';
-import type { RecipeRepository } from '../data/repositories';
+import { RecipeJson, type RecipeRepository } from '../data/repositories';
+import type { Recipe } from '../model/models';
+import { FieldMerge } from '../sync/fieldMerge';
 import { SyncMappers, type SyncOutboxWriter } from '../data/syncOutboxWriter';
 import { kx, KxLiteral, type JsonElement } from '../kotlin/jsonElement';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
@@ -51,6 +54,9 @@ interface Plan {
 const WRITE_BATCH = 20;
 const GIVE_UP_AFTER = 3;
 export const PHOTO_HOLD_MS = 6 * 60 * 60 * 1000;
+/** How long a photo nothing points at waits before the sweep deletes it from Storage. */
+export const PHOTO_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+const SWEEP_MAX = 50;
 const COOKS_EVERY_MS = 24 * 60 * 60 * 1000;
 const COOKS_RETRY_MS = 60 * 60 * 1000;
 const UNREADABLE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -86,6 +92,8 @@ export class PhotoUpload {
       scheduler?: PhotoBackupScheduler | null;
       /** The account's cook docs (users/{uid}/cooks), or null when they can't be read now. */
       cookDocs?: (uid: string) => Promise<RemoteDoc[] | null>;
+      /** The server's latest is on this phone (sync's pullFresh): the sweep deletes only after a true answer. */
+      pulled?: (uid: string) => Promise<boolean>;
     } = {},
   ) {}
 
@@ -114,6 +122,8 @@ export class PhotoUpload {
       this.statusFlow.value = photoBackupStatus({ state: 'NOT_AVAILABLE' });
       return false;
     }
+    // Here, not only in a run: the 30 days start when a recipe is deleted, whether or not there is anything to upload.
+    this.noteUnused(u, this.usage(u));
     const notes = this.db.photoNotes.of(u);
     const plan = this.plan(u, notes);
     const held = this.held(notes);
@@ -223,7 +233,10 @@ export class PhotoUpload {
           const notes = this.db.photoNotes.of(u);
           if (!this.held(notes)) {
             outcome = this.settings.photoBackupOn.value && this.settings.photoBackupTold.value ? await this.upload(u, s, notes, until, cancelled) : 'DONE';
-            if (outcome === 'DONE' && this.uid() === u && this.pauses === 0 && !cancelled() && this.cooksDue(u, notes)) await this.readCooks(u);
+            if (outcome === 'DONE' && this.uid() === u && this.pauses === 0 && !cancelled() && !this.held(this.db.photoNotes.of(u))) {
+              if (this.cooksDue(u, notes)) await this.readCooks(u);
+              await this.sweep(u, s);
+            }
           }
         }
       }
@@ -349,6 +362,77 @@ export class PhotoUpload {
     }
     this.db.photoNotes.put({ key: cooksKey(u), uid: u, kind: PhotoNoteKinds.COOKS_READ, at: this.clock() });
     return true;
+  }
+
+  /** used = photos something still shows; unused = those of deleted recipes and their cooks (goneCooks). */
+  private usage(u: string): { used: Set<string>; unused: Set<string>; goneCooks: CookLogEntity[] } {
+    const box = this.recipes.all();
+    const here = new Set(box.map((it) => it.id));
+    const cooks = this.db.cookLog.withPhotos().filter((it) => it.ownerUid === u);
+    const used = new Set<string>();
+    for (const r of box) if (r.photoRef !== null) used.add(r.photoRef);
+    for (const c of cooks) if (here.has(c.recipeId) && c.photoRef !== null) used.add(c.photoRef);
+    const deleted: Recipe[] = [];
+    for (const json of this.db.recipes.deletedWithPhotoRef()) {
+      try {
+        deleted.push(RecipeJson.decodeRecipe(json));
+      } catch {
+        // Kotlin runCatching: an unreadable row is skipped.
+      }
+    }
+    const deletedIds = new Set(this.db.recipes.deletedIds());
+    // Cooks of a deleted recipe go with it. (A recipe that is merely not here, say before sync, is not deleted.)
+    const goneCooks = cooks.filter((it) => deletedIds.has(it.recipeId) && it.photoRef !== null);
+    const unused = new Set<string>();
+    for (const ref of [...deleted.map((r) => r.photoRef), ...goneCooks.map((c) => c.photoRef)]) {
+      if (ref !== null && PhotoRefs.isOwn(ref, u) && !used.has(ref)) unused.add(ref);
+    }
+    return { used, unused, goneCooks };
+  }
+
+  /** Starts the clock for photos nothing shows any more, and stops it for those in use again (Undo). */
+  private noteUnused(u: string, usage: { used: Set<string>; unused: Set<string> }): void {
+    const notes = this.db.photoNotes.of(u);
+    const known = new Set(notes.map((it) => it.key));
+    for (const it of usage.unused) if (!known.has(it)) this.db.photoNotes.addIfNew({ key: it, uid: u, kind: PhotoNoteKinds.DELETE, at: this.clock() });
+    for (const it of notes) if (it.kind === PhotoNoteKinds.DELETE && usage.used.has(it.key)) this.db.photoNotes.remove(it.key);
+  }
+
+  /** Deletes photos nothing points at, after PHOTO_GRACE_MS, and only after asking the server for the latest. */
+  private async sweep(u: string, s: PhotoStore): Promise<void> {
+    this.noteUnused(u, this.usage(u));
+    const due = this.db.photoNotes.of(u).filter((it) => it.kind === PhotoNoteKinds.DELETE && it.at + PHOTO_GRACE_MS <= this.clock());
+    if (due.length === 0 || this.o.pulled === undefined || !(await this.o.pulled(u))) return;
+    const cooksKnown = !due.some((it) => PhotoRefs.parse(it.key)?.kind === 'COOK') || (await this.readCooks(u));
+    const now = this.usage(u);
+    this.noteUnused(u, now);
+    let asked = 0;
+    for (const note of due) {
+      if (this.uid() !== u || asked >= SWEEP_MAX || this.pauses > 0) return;
+      if (now.used.has(note.key)) continue;
+      if (!PhotoRefs.isOwn(note.key, u)) {
+        this.db.photoNotes.remove(note.key);
+        continue;
+      }
+      if (!cooksKnown && PhotoRefs.parse(note.key)?.kind === 'COOK') continue;
+      asked++;
+      const r = await s.delete(note.key);
+      switch (r.kind) {
+        case 'Ok':
+        case 'NotFound':
+          this.db.photoNotes.put({ ...note, kind: PhotoNoteKinds.GONE, at: this.clock() });
+          for (const c of now.goneCooks.filter((it) => it.photoRef === note.key)) {
+            this.db.cookLog.setPhotoRef(c.id, null);
+            this.outbox.enqueue(cooksPath(u), c.id, new Map<string, JsonElement>([['photoRef', kx.NULL], [FieldMerge.deleted, kx.bool(true)]]), this.clock());
+          }
+          break;
+        case 'NotAvailable':
+          if (this.uid() === u) this.db.photoNotes.put({ key: holdKey(u), uid: u, kind: PhotoNoteKinds.HOLD, at: this.clock() + PHOTO_HOLD_MS });
+          return;
+        default:
+          return;
+      }
+    }
   }
 
   /** Deleting the account did not answer "done": nothing uploads for a while. */
