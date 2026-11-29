@@ -3,7 +3,7 @@
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
@@ -88,7 +88,12 @@ export default function App() {
         cloud.sync.stop();
       }
     });
-    return () => sub.remove();
+    // Todd's change (1.0.37): a family grocery notification that arrives while the app is open shows on screen.
+    const stopPush = cloud.familyNotify.onForeground((title, body) => ToastAndroid.show(body === '' ? title : `${title}: ${body}`, ToastAndroid.LONG));
+    return () => {
+      sub.remove();
+      stopPush();
+    };
   }, [opened, auth]);
 
   useEffect(() => {

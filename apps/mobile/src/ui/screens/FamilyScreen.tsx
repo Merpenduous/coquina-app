@@ -9,7 +9,9 @@ import {
   InviteCodes,
   type AuthService,
   type FamilyInvite,
+  type FamilyNotifyDevices,
   type FamilyService,
+  type SettingsStore,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -19,7 +21,8 @@ import { radius, space, useTheme } from '../theme';
 
 const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
-export function FamilyScreen({ family, auth, onBack }: { family: FamilyService; auth: AuthService; onBack: () => void }) {
+export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; onBack: () => void }) {
+  const [notifyOn, setNotifyOn] = useState(() => notify?.settings.familyNotifyOn() ?? true);
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const f = useStateFlow(family.family);
@@ -131,6 +134,22 @@ export function FamilyScreen({ family, auth, onBack }: { family: FamilyService; 
                     )}
                   </View>
                 ))}
+
+                {notify !== undefined && (
+                  <View style={styles.memberRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: t.onSurface, fontWeight: '600' }}>Tell me when someone adds to the list</Text>
+                      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One notification per shopping-list update</Text>
+                    </View>
+                    <Switch
+                      value={notifyOn}
+                      onValueChange={(on) => {
+                        setNotifyOn(on);
+                        void notify.devices.setOn(on);
+                      }}
+                    />
+                  </View>
+                )}
 
                 <View style={styles.memberRow}>
                   <View style={{ flex: 1 }}>

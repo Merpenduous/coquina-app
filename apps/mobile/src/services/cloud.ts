@@ -19,6 +19,7 @@ import {
   PhotoUpload,
   fromFirestore,
   CloudSyncGate,
+  FamilyNotifyDevices,
   FamilyService,
   FamilyTables,
   FileGroupsCache,
@@ -48,6 +49,7 @@ import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
+import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
 import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './mealTrainDelivery';
@@ -74,6 +76,8 @@ export interface Cloud {
   readonly groups: GroupsRepository;
   /** Family: one plan and one grocery list for a household (follows the signed-in account). */
   readonly family: FamilyService;
+  /** Todd's change (1.0.37): this phone's push address for family grocery notifications. */
+  readonly familyNotify: FamilyNotifyDevices;
   /** Photo backup: this phone's own photos up to the person's private Storage folder. */
   readonly photos: PhotoUpload;
   /** Meal trains' "When and where", read and written straight on Firestore. */
@@ -175,6 +179,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
+  familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.
   const photoStore = firebasePhotoStore(expoFiles, paths.cacheDir);
   setCloudPhotos(new CloudPhotos(expoFiles, `${paths.cacheDir}/${CloudPhotos.dirName}`, () => photoStore, uid));
@@ -213,6 +219,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote() };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote() };
   return cloud;
 }

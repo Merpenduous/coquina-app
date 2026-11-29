@@ -57,7 +57,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
   };
 
   if (ideasOpen && cloud !== null) return <IdeasScreen auth={auth} ideas={cloud.ideas} safety={cloud.safety} agreements={cloud.agreements} onBack={() => setIdeasOpen(false)} />;
-  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} onBack={() => setFamilyOpen(false)} />;
+  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} onBack={() => setFamilyOpen(false)} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -80,7 +80,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
                 {cloud !== null && syncStatus.kind !== 'SignedOut' && <Button label="Sync now" kind="outlined" onPress={() => void cloud.sync.syncNow()} />}
               </View>
             )}
-            <Button label="Sign out" kind="outlined" onPress={() => void auth.signOut()} />
+            <Button label="Sign out" kind="outlined" onPress={() => void (cloud?.familyNotify.forget() ?? Promise.resolve()).then(() => auth.signOut())} />
           </View>
         ) : (
           <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
