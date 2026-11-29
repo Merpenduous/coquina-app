@@ -19,6 +19,7 @@ import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
+import { VoiceSettings } from './VoiceSettings';
 import { BlockedPeopleSection } from '../safetyUi';
 
 const SYNC_TEXT = (s: SyncStatus): string =>
@@ -128,6 +129,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
         )}
 
         {cloud !== null && <PhotoBackupSection data={data} photos={cloud.photos} />}
+        <VoiceSettings data={data} natural={cloud?.naturalVoice ?? null} />
         {cloud !== null && user !== null && <BlockedPeopleSection safety={cloud.safety} blocked={blocked} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
         {cloud !== null && (

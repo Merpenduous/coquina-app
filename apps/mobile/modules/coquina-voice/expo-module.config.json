@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoquinaVoiceModule"],
+    "podspecPath": ["ios/CoquinaVoice.podspec"]
+  },
+  "android": {
+    "modules": ["digital.bluegrass.coquina.voice.CoquinaVoiceModule"]
+  }
+}

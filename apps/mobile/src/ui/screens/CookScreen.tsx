@@ -8,7 +8,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
 import { notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
+import { naturalVoiceNow } from '../../services/cloud';
 import { BackBar, Button } from '../components';
+import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -108,6 +110,26 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
     setIndex(steps.length);
   };
 
+  // Hands-free (Flutter _toggleHandsFree / _obey): the mic in the top bar; spoken commands move, read and time.
+  const voice = useHandsFree(data, recipe.id, naturalVoiceNow(), {
+    page: index,
+    steps: steps.length,
+    goTo: (p) => (p >= steps.length ? toMadeIt() : setIndex(Math.max(0, p))),
+    textOf: (i) => {
+      const s = steps[i];
+      return s === undefined ? '' : InlineAmounts.build(s.text, recipe.ingredients, factor, units, s.section).text;
+    },
+    ingredients: recipe.ingredients.filter((i) => i.raw.trim() !== '' || i.name.trim() !== '').map((i) => (i.raw.trim() === '' ? i.name : i.raw)),
+    startTimer: () => {
+      const f = found[0];
+      if (f === undefined) return null;
+      startTimer(f, keyOf(f));
+      return f.label;
+    },
+    timers,
+    cancelTimer: (id) => timerManager.cancel(id),
+  });
+
   /** Save on the "You made it!" page: log the cook (ease on the recipe, this cook's time), draw the pantry down, and
    * say what it used with an Undo (Flutter saveCook + PantryUsedContent). */
   const finish = (): void => {
@@ -158,7 +180,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title={recipe.title} onBack={leave} />
+      <BackBar title={recipe.title} onBack={leave} right={<HandsFreeButton on={voice.on} onPress={() => void voice.toggle()} color={t.onSurface} />} />
       {together?.banner != null && (
         <View style={[styles.banner, { backgroundColor: t.surfaceContainerHigh }]}>
           <Text style={{ color: t.onSurface }}>👥 {together.banner}</Text>

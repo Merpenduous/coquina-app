@@ -58,6 +58,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: false,
     appleTeamId: 'M8QF559MUV',
     googleServicesFile: process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
+    // Hands-free Cook mode (modules/coquina-voice): the Flutter app's own words.
+    infoPlist: {
+      NSMicrophoneUsageDescription: 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.',
+      NSSpeechRecognitionUsageDescription: 'Hands-free Cook mode turns what you say into "next step" or "read step 2", on your iPhone where it can.',
+    },
   },
   android: {
     package: id,

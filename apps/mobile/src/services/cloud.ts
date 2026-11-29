@@ -37,6 +37,8 @@ import {
   LocalPhotoMemory,
   type AuthService,
   type DataContainer,
+  callableSpeak,
+  NaturalVoice,
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, doc, getDoc, getDocFromServer, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
@@ -57,6 +59,7 @@ import { firestoreCookTogetherRemote } from './cookTogetherRemote';
 import { firestoreSafetyRemote } from './safetyRemote';
 import { firestoreIdeasRemote } from './ideasRemote';
 import { setCloudPhotos } from '../ui/components';
+import { audioOut } from '../../modules/coquina-voice';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
 const FUNCTIONS_REGION = 'us-central1';
@@ -90,6 +93,8 @@ export interface Cloud {
   readonly ideas: IdeasRemote;
   /** Adapt's one-time disclaimer: users/{uid}/consents/adapt_v1, and the phone's copy. */
   readonly adaptConsent: AdaptConsentStore;
+  /** Todd's change (1.0.39): natural voices in Cook mode (null where this build cannot play them). */
+  readonly naturalVoice: NaturalVoice | null;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -111,6 +116,9 @@ const agreementsRemote: AgreementsRemote = {
 };
 
 let cloud: Cloud | null = null;
+
+/** Cook mode's natural voice, once the cloud is up (null before, or in a build without Firebase). */
+export const naturalVoiceNow = (): NaturalVoice | null => cloud?.naturalVoice ?? null;
 
 export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   if (cloud !== null) return cloud;
@@ -219,6 +227,20 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote() };
+  // Natural voices: the speak callable's MP3, a copy of each line kept in the cache folder (Flutter cloud_services).
+  const naturalVoice =
+    audioOut === null
+      ? null
+      : new NaturalVoice(
+          callableSpeak(callable, (e) => {
+            const err = e instanceof AiCallException ? e.error : null;
+            return err === 'NOT_DEPLOYED' || err === 'INVALID_ARGUMENT' ? 'old' : err === 'UNAUTHENTICATED' ? 'signedOut' : 'offline';
+          }),
+          audioOut,
+          expoFiles,
+          paths.cacheDir,
+          paths.cacheDir,
+        );
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }
