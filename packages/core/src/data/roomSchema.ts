@@ -6,9 +6,10 @@
 // Never bump the schema without a plan for older builds: Room and Flutter refuse a user_version above 6
 // (DatabaseTooNewException), which would lock a person out of their recipes if they ever went back.
 //
-// Phase 0 scope: a new file (version 0) and a version-6 file. Versions 1..5 (a Kotlin build older than 0.2.12 that
-// never ran Flutter) need Migrations.kt, which comes with the domain port in Phase 3; until then such a file is
-// refused unchanged with RoomMigrationNotPortedError.
+// A new file (version 0) gets the version-6 schema; versions 1..5 (a Kotlin build older than 0.2.12 that never ran
+// Flutter) are migrated with Migrations.kt's statements, as Room would at its next open.
+import type { MealSlot } from '../model/models';
+import { PlanCourses } from '../model/plan';
 import type { SqlPort } from './sqlPort';
 
 export class DatabaseTooNewError extends Error {
@@ -22,13 +23,6 @@ export class RoomIntegrityError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'RoomIntegrityError';
-  }
-}
-
-export class RoomMigrationNotPortedError extends Error {
-  constructor(readonly version: number) {
-    super(`recipe.db is at version ${version}; migrations 1..5 are not ported yet`);
-    this.name = 'RoomMigrationNotPortedError';
   }
 }
 
@@ -127,8 +121,8 @@ export const RoomSchema = {
 };
 
 /**
- * Opens recipe.db the way Room would: journal mode, then create / check. Safe on every open (a version-6 file is only
- * checked). Throws without changing anything when the file is too new, damaged, or needs a migration not ported yet.
+ * Opens recipe.db the way Room would: journal mode, then create / upgrade / check. Safe on every open (a version-6 file is only
+ * checked). Throws without changing anything when the file is too new or damaged.
  * `scratch` is an empty in-memory database used once to learn the expected version-6 shapes.
  */
 export function prepareRoomDatabase(db: SqlPort, scratch: SqlPort, opts: { wal?: boolean } = {}): RoomOpenResult {
@@ -153,8 +147,115 @@ export function prepareRoomDatabase(db: SqlPort, scratch: SqlPort, opts: { wal?:
     });
     return { versionBefore: before, created: true, migrated: false };
   }
-  throw new RoomMigrationNotPortedError(before);
+  // 1..5: the same file Room would have migrated at its next open.
+  inTransaction(db, () => {
+    for (let v = before; v < RoomSchema.version; v++) RoomMigrations.all[v - 1]!(db);
+    // RoomOpenHelper.onUpgrade: validate, then updateIdentity.
+    const problems = validateV6(db, scratch);
+    if (problems.length > 0) throw new RoomIntegrityError(`Migration did not produce schema 6: ${problems}`);
+    db.exec(RoomSchema.createMasterTable);
+    db.exec(RoomSchema.insertIdentity(RoomSchema.identityHash));
+    db.exec(`PRAGMA user_version = ${RoomSchema.version}`);
+  });
+  return { versionBefore: before, created: false, migrated: true };
 }
+
+/** Kotlin `planSlotFromRecipeJson`: the default slot from a stored recipe's raw JSON (its `courses` names as written,
+ * unknown ones included). Unreadable JSON, no `courses`, or a non-array reads as no courses. */
+export function planSlotFromRecipeJson(json: string | null): MealSlot {
+  if (json === null) return PlanCourses.defaultSlotOfNames([]);
+  let names: string[] = [];
+  try {
+    const root: unknown = JSON.parse(json);
+    if (typeof root === 'object' && root !== null && !Array.isArray(root)) {
+      const courses = (root as Record<string, unknown>)['courses'];
+      if (Array.isArray(courses)) names = courses.filter((c): c is string => typeof c === 'string');
+    }
+  } catch {
+    names = [];
+  }
+  return PlanCourses.defaultSlotOfNames(names);
+}
+
+/** Migrations.kt, statement for statement (copied from room_schema.dart). Index i upgrades version i + 1 to i + 2. */
+export const RoomMigrations = {
+  /** MIGRATION_1_2: meal trains, their slots, and the sync outbox. Existing tables are untouched. */
+  migration1To2(db: SqlPort): void {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS `meal_trains` (`id` TEXT NOT NULL, `groupId` TEXT NOT NULL, ' +
+        '`organizerUid` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `address` TEXT, `dropoffWindow` TEXT, ' +
+        '`householdSize` INTEGER, `allergies` TEXT, `notes` TEXT, `startEpochDay` INTEGER NOT NULL, ' +
+        '`endEpochDay` INTEGER NOT NULL, `daysNeededMask` INTEGER NOT NULL, `giftCardOk` INTEGER NOT NULL, ' +
+        '`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, ' +
+        '`pendingSync` INTEGER NOT NULL, `remoteId` TEXT, PRIMARY KEY(`id`))',
+    );
+    db.exec('CREATE INDEX IF NOT EXISTS `index_meal_trains_groupId` ON `meal_trains` (`groupId`)');
+    db.exec('CREATE INDEX IF NOT EXISTS `index_meal_trains_updatedAt` ON `meal_trains` (`updatedAt`)');
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS `meal_train_slots` (`id` TEXT NOT NULL, `trainId` TEXT NOT NULL, ' +
+        '`epochDay` INTEGER NOT NULL, `volunteerUid` TEXT, `volunteerName` TEXT, `dishTitle` TEXT, ' +
+        '`recipeId` TEXT, `takeout` INTEGER NOT NULL, `note` TEXT, `updatedAt` INTEGER NOT NULL, ' +
+        '`isDeleted` INTEGER NOT NULL, `pendingSync` INTEGER NOT NULL, PRIMARY KEY(`id`))',
+    );
+    db.exec('CREATE INDEX IF NOT EXISTS `index_meal_train_slots_trainId` ON `meal_train_slots` (`trainId`)');
+    db.exec(
+      'CREATE INDEX IF NOT EXISTS `index_meal_train_slots_trainId_epochDay` ON `meal_train_slots` (`trainId`, `epochDay`)',
+    );
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS `sync_outbox` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ' +
+        '`collection` TEXT NOT NULL, `docId` TEXT NOT NULL, `fieldsJson` TEXT NOT NULL, ' +
+        '`createdAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL)',
+    );
+    db.exec('CREATE INDEX IF NOT EXISTS `index_sync_outbox_collection_docId` ON `sync_outbox` (`collection`, `docId`)');
+  },
+
+  /** MIGRATION_2_3: who queued each outbox write (`writerUid`) and which account each synced row belongs to. */
+  migration2To3(db: SqlPort): void {
+    db.exec('ALTER TABLE `sync_outbox` ADD COLUMN `writerUid` TEXT');
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS `sync_owned` (`tableName` TEXT NOT NULL, `docId` TEXT NOT NULL, ' +
+        '`uid` TEXT NOT NULL, PRIMARY KEY(`tableName`, `docId`))',
+    );
+  },
+
+  /** MIGRATION_3_4 (0.2.4): levels map to the top of their bucket: FULL 1.0, HALF 0.66, LOW 0.33, OUT 0.0. */
+  migration3To4(db: SqlPort): void {
+    db.exec('ALTER TABLE `pantry` ADD COLUMN `fraction` REAL NOT NULL DEFAULT 1.0');
+    db.exec(
+      "UPDATE `pantry` SET `fraction` = CASE `level` WHEN 'FULL' THEN 1.0 WHEN 'HALF' THEN 0.66 " +
+        "WHEN 'LOW' THEN 0.33 WHEN 'OUT' THEN 0.0 ELSE 1.0 END",
+    );
+  },
+
+  /** MIGRATION_4_5 (0.2.5): adds `plan.course` and fills every existing entry from its recipe's FIRST saved course
+   * when that is a slot, otherwise Dinner. `pendingSync` is left alone. */
+  migration4To5(db: SqlPort): void {
+    db.exec('ALTER TABLE `plan` ADD COLUMN `course` TEXT');
+    const slots = db
+      .all('SELECT p.`id` AS id, r.`json` AS json FROM `plan` p LEFT JOIN `recipes` r ON r.`id` = p.`recipeId`')
+      .map((r) => [String(r['id']), planSlotFromRecipeJson(r['json'] === null ? null : String(r['json']))] as const);
+    for (const [id, slot] of slots) db.run('UPDATE `plan` SET `course` = ? WHERE `id` = ?', [slot, id]);
+  },
+
+  /** MIGRATION_5_6 (0.2.12): photo backup. `cook_log.photoRef`/`ownerUid` and the `photo_notes` table. */
+  migration5To6(db: SqlPort): void {
+    db.exec('ALTER TABLE `cook_log` ADD COLUMN `photoRef` TEXT');
+    db.exec('ALTER TABLE `cook_log` ADD COLUMN `ownerUid` TEXT');
+    // Recipes with the same id in many accounts (starter samples, Cook Together copies): an old cook of one of them
+    // could be anybody's who used this phone.
+    db.exec(
+      "UPDATE `cook_log` SET `ownerUid` = '' WHERE substr(`recipeId`, 1, 7) = 'sample-' OR substr(`recipeId`, 1, 3) = 'ct_'",
+    );
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS `photo_notes` (`key` TEXT NOT NULL, `uid` TEXT NOT NULL, `kind` TEXT NOT NULL, ' +
+        '`at` INTEGER NOT NULL, PRIMARY KEY(`key`))',
+    );
+  },
+
+  get all(): readonly ((db: SqlPort) => void)[] {
+    return [RoomMigrations.migration1To2, RoomMigrations.migration2To3, RoomMigrations.migration3To4, RoomMigrations.migration4To5, RoomMigrations.migration5To6];
+  },
+};
 
 export function userVersion(db: SqlPort): number {
   return Number(db.all('PRAGMA user_version')[0]!['user_version']);

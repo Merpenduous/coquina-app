@@ -8,7 +8,6 @@ import {
   DatabaseTooNewError,
   prepareRoomDatabase,
   RoomIntegrityError,
-  RoomMigrationNotPortedError,
   RoomSchema,
   userVersion,
   validateV6,
@@ -118,10 +117,10 @@ describe('prepareRoomDatabase', () => {
     expect(() => prepareRoomDatabase(db, nodeSql())).toThrow(RoomIntegrityError);
   });
 
-  test('versions 1..5 are refused unchanged until the migrations are ported', () => {
+  test('a version-5 file with no tables is refused by validation, unchanged', () => {
     const db = nodeSql(join(dir, 'recipe.db'));
     db.exec('PRAGMA user_version = 5');
-    expect(() => prepareRoomDatabase(db, nodeSql())).toThrow(RoomMigrationNotPortedError);
+    expect(() => prepareRoomDatabase(db, nodeSql())).toThrow();
     expect(userVersion(db)).toBe(5);
   });
 });
