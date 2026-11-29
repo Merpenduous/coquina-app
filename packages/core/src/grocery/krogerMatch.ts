@@ -15,13 +15,15 @@ export interface KrogerProduct {
   readonly price: number | null;
   readonly imageUrl: string | null;
   readonly inStock: boolean;
+  /** App 1.0.46: where it sits in the chosen store ("Aisle 12"), when the search had a location and Kroger says. */
+  readonly aisle: string | null;
 }
 
 export const krogerProduct = (
   productId: string,
   upc: string,
   description: string,
-  f: { brand?: string | null; size?: string | null; price?: number | null; imageUrl?: string | null; inStock?: boolean } = {},
+  f: { brand?: string | null; size?: string | null; price?: number | null; imageUrl?: string | null; inStock?: boolean; aisle?: string | null } = {},
 ): KrogerProduct => ({
   productId,
   upc,
@@ -31,6 +33,7 @@ export const krogerProduct = (
   price: f.price ?? null,
   imageUrl: f.imageUrl ?? null,
   inStock: f.inStock ?? true,
+  aisle: f.aisle ?? null,
 });
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -75,7 +78,16 @@ export const KrogerProducts = {
       }
     }
     const brand = j['brand'];
+    let aisle: string | null = null;
+    const aisles = j['aisleLocations'];
+    if (Array.isArray(aisles) && aisles.length > 0 && isMap(aisles[0])) {
+      const d = aisles[0]['description'];
+      const n = aisles[0]['number'];
+      if (typeof d === 'string' && d.trim() !== '') aisle = d.trim();
+      else if (typeof n === 'string' && n.trim() !== '') aisle = `Aisle ${n.trim()}`;
+    }
     return krogerProduct(id, upc, desc, {
+      aisle,
       brand: typeof brand === 'string' && brand.trim() !== '' ? brand.trim() : null,
       size,
       price,

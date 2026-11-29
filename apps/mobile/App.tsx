@@ -5,11 +5,12 @@ import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
-import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
+import { krogerFor } from './src/services/kroger';
 import { startNotifications } from './src/services/notifications';
 import { useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
@@ -29,12 +30,14 @@ import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, Cook
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
+import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { space, useTheme } from './src/ui/theme';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
 const FIRST_RUN_DONE = new MutableStateFlow(true);
+const KROGER_FLOW = new MutableStateFlow<KrogerStatus>(KROGER_OFF);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
 const TABS: readonly { tab: Tab; icon: string }[] = [
@@ -55,6 +58,7 @@ export default function App() {
   const [packs, setPacks] = useState(false);
   // The barcode scanner (Flutter BarcodeScanScreen), from the List or the Pantry.
   const [scan, setScan] = useState<ScanTarget | null>(null);
+
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
@@ -70,6 +74,14 @@ export default function App() {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
+  // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
+  const kroger = 'data' in opened && cloudFor(opened.data, auth) !== null ? krogerFor(auth) : null;
+  const krogerStatus = useStateFlow(kroger?.state ?? KROGER_FLOW);
+  const [krogerCart, setKrogerCart] = useState<{ items: readonly GroceryItem[]; onSent: (sent: readonly GroceryItem[]) => void } | null>(null);
+  // Whether this account sees Kroger is the server's call: ask again whenever the List opens (Flutter initState).
+  useEffect(() => {
+    if (tab === 'List' && kroger !== null && user !== null) void kroger.refresh();
+  }, [tab, kroger, user]);
   // First run is decided once, when the data opens, and ends only when the Welcome flow says so: firstRunDone also
   // reads true as soon as the starter is saved (its fallback for phones from before the flag), which would close the
   // flow before its last step seeds the sample recipes (found on the first emulator run: an empty recipe box).
@@ -128,6 +140,8 @@ export default function App() {
     if (c === null) return;
     const take = (url: string | null | undefined): void => {
       if (url == null) return;
+      // Kroger's sign-in answer first (coquina://kroger/callback), then a group invite, then a family one.
+      if (KrogerCallbacks.offer(url)) return;
       if (c.groups.offerJoinLink(url)) setTab('Groups');
       else if (c.family.offerLink(url)) setAccount(true);
     };
@@ -247,6 +261,9 @@ export default function App() {
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
       <RateLaterPrompt data={data} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
+      <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
+        {krogerCart !== null && kroger !== null && <KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} />}
+      </Modal>
       <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
         {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
       </Modal>
@@ -352,7 +369,12 @@ export default function App() {
         ) : tab === 'Pantry' ? (
           <PantryScreen data={data} onOpenStarter={() => setStarter(true)} onScan={() => setScan('pantry')} />
         ) : tab === 'List' ? (
-          <ListScreen data={data} family={cloud?.family ?? null} onScan={() => setScan('grocery')} />
+          <ListScreen
+            data={data}
+            family={cloud?.family ?? null}
+            onScan={() => setScan('grocery')}
+            kroger={kroger === null ? null : { enabled: krogerStatus.enabled, open: (items, onSent) => setKrogerCart({ items, onSent }) }}
+          />
         ) : (
           cloud !== null ? (
             <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />

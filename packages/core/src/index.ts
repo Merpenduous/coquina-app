@@ -65,6 +65,7 @@ export * from './cloud/cloudContracts';
 export * from './feedback/feedback';
 export * from './grocery/barcode';
 export * from './grocery/groceryList';
+export * from './grocery/krogerApi';
 export * from './grocery/krogerMatch';
 export * from './grocery/meijerSearch';
 export * from './grocery/aislePath';
