@@ -497,4 +497,62 @@ export function recipeFromJson(v: unknown, p = 'recipe'): Recipe {
   });
 }
 
+export function ingredientToJson(i: Ingredient, encodeDefaults = false): Json {
+  const d = encodeDefaults;
+  const out: Json = { raw: i.raw };
+  if (d || i.amount !== null) out['amount'] = i.amount === null ? null : amountToJson(i.amount, d);
+  if (d || i.unit !== null) out['unit'] = i.unit;
+  if (d || i.unitText !== null) out['unitText'] = i.unitText;
+  if (d || i.name !== i.raw) out['name'] = i.name;
+  if (d || i.note !== null) out['note'] = i.note;
+  if (d || i.section !== null) out['section'] = i.section;
+  return out;
+}
+
+export function stepToJson(s: Step, encodeDefaults = false): Json {
+  const d = encodeDefaults;
+  const out: Json = { text: s.text };
+  if (d || s.section !== null) out['section'] = s.section;
+  if (d || s.ingredientRefs.length > 0) out['ingredientRefs'] = [...s.ingredientRefs];
+  if (d || s.detail !== null) out['detail'] = s.detail;
+  if (d || s.highlights.length > 0) out['highlights'] = [...s.highlights];
+  return out;
+}
+
+/** Room's form when encodeDefaults is false (a key equal to its Kotlin default is left out), sync's full field map when
+ * true. Todd's fields (easeRating, protein, make times) are written only when set, either way, so older apps and the
+ * web app see nothing new. Amounts are JS numbers: pass the result through a Kotlin-aware encoder when the exact
+ * kotlinx text matters. */
+export function recipeToJson(r: Recipe, encodeDefaults = false): Json {
+  const d = encodeDefaults;
+  const out: Json = { id: r.id, title: r.title };
+  if (d || r.description !== '') out['description'] = r.description;
+  if (d || r.photo !== null) out['photo'] = r.photo;
+  if (d || r.photoRef !== null) out['photoRef'] = r.photoRef;
+  if (d || r.prepMinutes !== null) out['prepMinutes'] = r.prepMinutes;
+  if (d || r.cookMinutes !== null) out['cookMinutes'] = r.cookMinutes;
+  if (d || r.totalMinutes !== null) out['totalMinutes'] = r.totalMinutes;
+  if (d || r.servings !== null) out['servings'] = r.servings;
+  if (d || r.yieldText !== null) out['yieldText'] = r.yieldText;
+  if (d || r.sourceUrl !== null) out['sourceUrl'] = r.sourceUrl;
+  if (d || r.sourceName !== null) out['sourceName'] = r.sourceName;
+  if (d || r.ingredients.length > 0) out['ingredients'] = r.ingredients.map((i) => ingredientToJson(i, d));
+  if (d || r.steps.length > 0) out['steps'] = r.steps.map((s) => stepToJson(s, d));
+  if (d || r.simplifiedSteps !== null) out['simplifiedSteps'] = r.simplifiedSteps === null ? null : r.simplifiedSteps.map((s) => stepToJson(s, d));
+  if (d || r.tags.length > 0) out['tags'] = [...r.tags];
+  if (d || r.courses.length > 0) out['courses'] = CourseLogic.normalize(r.courses);
+  if (d || r.favorite) out['favorite'] = r.favorite;
+  if (d || r.rating !== null) out['rating'] = r.rating;
+  if (d || r.notes !== '') out['notes'] = r.notes;
+  if (d || r.boxId !== MY_BOX) out['boxId'] = r.boxId;
+  if (d || r.cookedCount !== 0) out['cookedCount'] = r.cookedCount;
+  if (d || r.createdAt !== 0) out['createdAt'] = r.createdAt;
+  if (d || r.updatedAt !== 0) out['updatedAt'] = r.updatedAt;
+  if (r.easeRating !== null) out['easeRating'] = r.easeRating;
+  if (r.protein !== null) out['protein'] = r.protein;
+  if (r.makeSecondsTotal !== 0) out['makeSecondsTotal'] = r.makeSecondsTotal;
+  if (r.makeTimedCount !== 0) out['makeTimedCount'] = r.makeTimedCount;
+  return out;
+}
+
 export { ktInt };
