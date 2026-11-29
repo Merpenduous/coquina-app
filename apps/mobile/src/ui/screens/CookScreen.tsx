@@ -1,9 +1,12 @@
 // Cook mode (Flutter features/cooking): one step at a time in big type, each amount written into the step at the
 // servings chosen (InlineAmounts), the step's timers one tap away (TimerDetector), and "I made this" at the end.
-// Timers run while the app is open and buzz when done; alarms in the background come with the notifications work.
-import { InlineAmounts, TimerDetector, type DataContainer, type Recipe } from '@coquina/core';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+// Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
+// when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
+// sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
+import { InlineAmounts, KitchenTimers, kotlinLowercase, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { notificationPermission, timers as timerManager } from '../../services/notifications';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -23,19 +26,6 @@ export interface CookTogetherHooks {
   readonly askKeep: (title: string, answer: (save: boolean) => void) => void;
 }
 
-interface RunningTimer {
-  readonly id: string;
-  readonly label: string;
-  readonly endsAt: number;
-}
-
-const clock = (ms: number): string => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
-};
 
 export function CookScreen({ data, recipe, factor, onDone, together }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks }) {
   const t = useTheme();
@@ -43,8 +33,13 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   const textPercent = useStateFlow(data.settings.readingTextPercent);
   const steps = recipe.simplifiedSteps ?? recipe.steps;
   const [index, setIndex] = useState(0);
-  const [timers, setTimers] = useState<RunningTimer[]>([]);
+  const timers = useStateFlow(timerManager.timers);
+  const pending = useStateFlow(timerManager.pending);
   const [now, setNow] = useState(Date.now());
+  const asked = useRef(false);
+  const [, redraw] = useState(0);
+  const [exactWarning, setExactWarning] = useState<'none' | 'shown' | 'gone'>('none');
+  const [highlight, setHighlight] = useState<string | null>(null);
   const [started] = useState(Date.now());
   const step = steps[index];
 
@@ -63,20 +58,25 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
 
   useEffect(() => {
     if (timers.length === 0) return;
-    const id = setInterval(() => {
-      const n = Date.now();
-      setNow(n);
-      const done = timers.filter((x) => x.endsAt <= n);
-      if (done.length > 0) {
-        Vibration.vibrate([0, 600, 300, 600, 300, 600]);
-        setTimers((all) => all.filter((x) => x.endsAt > n));
-      }
-    }, 250);
+    const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
-  }, [timers]);
+  }, [timers.length]);
 
-  const startTimer = (label: string, seconds: number): void =>
-    setTimers((all) => [...all, { id: `${Date.now()}-${all.length}`, label, endsAt: Date.now() + seconds * 1000 }]);
+  // Flutter _startTimer: the first timer asks for notifications (Android 13+, not yet granted).
+  const startTimer = (f: DetectedTimer, key: string): void => {
+    if (!asked.current) {
+      asked.current = true;
+      notificationPermission.request().then(() => redraw((n) => n + 1), () => {});
+    }
+    const result = timerManager.start(f.label, f.seconds, { pendingKey: key, stepNumber: index + 1 });
+    setHighlight(result.timer.id);
+    setTimeout(() => setHighlight((h) => (h === result.timer.id ? null : h)), 2500);
+    if (result.alreadyRunning) ToastAndroid.show(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, ToastAndroid.SHORT);
+    else if (exactWarning === 'none' && !timerManager.canScheduleExact()) setExactWarning('shown');
+  };
+  const prefix = recipe.simplifiedSteps != null ? 's' : 'o';
+  const keyOf = (f: DetectedTimer): string => `${prefix}:${index}:${f.start}`;
+  const pendingRows = found.filter((f) => !timers.some((it) => !KitchenTimers.isFinished(it, now) && it.sourceKey === keyOf(f)));
 
   const finish = (): void => {
     const seconds = Math.round((Date.now() - started) / 1000);
@@ -128,25 +128,43 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
           ))}
         </Text>
         {step?.detail != null && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{step.detail}</Text>}
-        {found.map((f, i) => (
-          <Pressable key={i} onPress={() => startTimer(f.label, f.seconds)} accessibilityRole="button" style={[styles.timerChip, { borderColor: t.primary }]}>
-            <Text style={{ color: t.primary, fontWeight: '600' }}>
-              ⏱ Start {clock(f.seconds * 1000)} {f.label}
-            </Text>
-          </Pressable>
-        ))}
       </ScrollView>
-      {timers.length > 0 && (
-        <View style={[styles.timers, { backgroundColor: t.surfaceContainerHigh }]}>
-          {timers.map((x) => (
-            <Pressable key={x.id} onLongPress={() => setTimers((all) => all.filter((y) => y.id !== x.id))} accessibilityHint="Long press to stop">
-              <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '600' }}>
-                {x.label}: {clock(x.endsAt - now)}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      <View style={styles.timers}>
+        {!timerManager.canNotify() && timers.length > 0 && (
+          <Warning text="Timers can't ring: allow notifications." detail="With the app open they still beep and buzz." onAllow={() => void timerManager.alarms.openNotificationSettings()} />
+        )}
+        {exactWarning === 'shown' && (
+          <Warning
+            text="Timers may ring a little late."
+            detail="Allow Alarms & reminders"
+            onAllow={() => {
+              setExactWarning('gone');
+              void timerManager.alarms.openExactAlarmSettings();
+            }}
+          />
+        )}
+        {pendingRows.map((f) => {
+          const key = keyOf(f);
+          const extra = pending.get(key) ?? 0;
+          return (
+            <View key={key} style={[styles.card, { backgroundColor: t.surfaceContainer }]}>
+              <Text numberOfLines={1} style={[styles.cardName, { color: t.onSurface }]}>⏱ {f.label}</Text>
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardTime, { color: t.onSurface }]}>{timerDuration(f.seconds + extra)}</Text>
+                <TimeButton minutes={-1} label={f.label} color={t.primary} enabled={f.seconds + extra > 60} onPress={() => timerManager.takePending(key, 60, f.seconds)} />
+                <TimeButton minutes={1} label={f.label} color={t.primary} onPress={() => timerManager.addPending(key, 60)} />
+                <TimeButton minutes={5} label={f.label} color={t.primary} onPress={() => timerManager.addPending(key, 300)} />
+                <Pressable onPress={() => startTimer(f, key)} accessibilityRole="button" accessibilityLabel={`Start the ${kotlinLowercase(f.label)} timer`} style={styles.play}>
+                  <Text style={{ color: t.primary, fontSize: 22 }}>▶</Text>
+                </Pressable>
+              </View>
+            </View>
+          );
+        })}
+        {timers.map((x) => (
+          <TimerCard key={x.id} timer={x} now={now} highlighted={x.id === highlight} />
+        ))}
+      </View>
       {together !== undefined && index === steps.length - 1 && (
         <View style={{ paddingHorizontal: space.lg }}>
           <Button label={together.saved ? 'Saved to your recipes' : 'Save to my recipes'} kind="outlined" onPress={() => !together.saved && together.onSave()} />
@@ -162,12 +180,80 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   );
 }
 
+function Warning({ text, detail, onAllow }: { text: string; detail: string; onAllow: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.warning, { backgroundColor: t.tertiaryContainer }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.onSurface, fontWeight: '700' }}>⏰ {text}</Text>
+        <Text style={{ color: t.onSurfaceVariant }}>{detail}</Text>
+      </View>
+      <Pressable onPress={onAllow} accessibilityRole="button" style={styles.play}>
+        <Text style={{ color: t.tertiary, fontWeight: '700' }}>Allow</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function TimeButton({ minutes, label, color, onPress, enabled = true }: { minutes: number; label: string; color: string; onPress: () => void; enabled?: boolean }) {
+  const n = Math.abs(minutes);
+  const words = minutes < 0 ? `Take ${n} ${n === 1 ? 'minute' : 'minutes'} off` : `Add ${n} ${n === 1 ? 'minute' : 'minutes'} to`;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!enabled}
+      accessibilityRole="button"
+      accessibilityLabel={`${words} the ${kotlinLowercase(label)} timer`}
+      style={[styles.timeButton, { borderColor: color, opacity: enabled ? 1 : 0.4 }]}
+    >
+      <Text style={{ color, fontWeight: '600' }}>{minutes < 0 ? `${minutes}` : `+${minutes}`} min</Text>
+    </Pressable>
+  );
+}
+
+/** One started timer (Flutter _TimerChips): a tap on the name opens Stop / Dismiss; -1 / +1 / +5 min change it. */
+function TimerCard({ timer, now, highlighted }: { timer: KitchenTimer; now: number; highlighted: boolean }) {
+  const t = useTheme();
+  const finished = KitchenTimers.isFinished(timer, now);
+  const bg = finished ? t.tertiaryContainer : t.primaryContainer;
+  const fg = finished ? t.tertiary : t.onPrimaryContainer;
+  const menu = (): void =>
+    Alert.alert(timer.label, undefined, [
+      finished ? { text: 'Dismiss', onPress: () => timerManager.dismiss(timer.id) } : { text: 'Stop timer', style: 'destructive', onPress: () => timerManager.cancel(timer.id) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  return (
+    <View style={[styles.card, { backgroundColor: bg, borderColor: highlighted ? t.primary : 'transparent', borderWidth: 2 }]}>
+      <Pressable onPress={menu} onLongPress={menu} accessibilityRole="button" accessibilityHint="Timer options">
+        <Text numberOfLines={1} style={[styles.cardName, { color: fg }]}>⏱ {timer.label}  ⋮</Text>
+      </Pressable>
+      <View style={styles.cardRow}>
+        <Text style={[styles.cardTime, { color: fg }]}>{finished ? 'done' : timerClock(KitchenTimers.remainingSeconds(timer, now))}</Text>
+        {!finished && <TimeButton minutes={-1} label={timer.label} color={fg} onPress={() => timerManager.takeTime(timer.id, 60)} />}
+        <TimeButton minutes={1} label={timer.label} color={fg} onPress={() => timerManager.addTime(timer.id, 60)} />
+        <TimeButton minutes={5} label={timer.label} color={fg} onPress={() => timerManager.addTime(timer.id, 300)} />
+        {finished && (
+          <Pressable onPress={() => timerManager.dismiss(timer.id)} accessibilityRole="button" accessibilityLabel={`Dismiss the ${kotlinLowercase(timer.label)} timer`} style={styles.play}>
+            <Text style={{ color: fg, fontSize: 18 }}>✕</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   progress: { paddingHorizontal: space.lg, paddingTop: space.md, fontSize: 14 },
   body: { padding: space.lg, gap: space.lg },
-  timerChip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, alignSelf: 'flex-start' },
-  timers: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.xs },
+  timers: { paddingHorizontal: space.lg, gap: space.xs },
+  card: { borderRadius: radius.md, paddingLeft: space.md, paddingRight: space.xs, paddingTop: space.sm, paddingBottom: space.xs },
+  cardName: { fontSize: 16, fontWeight: '600' },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  cardTime: { flex: 1, fontSize: 18, fontWeight: '600', paddingLeft: space.lg },
+  timeButton: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 4 },
+  play: { padding: space.sm },
+  warning: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, padding: space.md },
   nav: { flexDirection: 'row', gap: space.md, padding: space.lg, paddingBottom: space.xl },
   banner: { marginHorizontal: space.lg, marginTop: space.sm, borderRadius: radius.md, padding: space.md },
 });

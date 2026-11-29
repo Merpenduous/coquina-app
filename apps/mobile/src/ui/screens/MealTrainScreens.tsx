@@ -20,11 +20,12 @@ import {
   type MealTrainSlot,
   type Recipe,
 } from '@coquina/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';
+import { mealTrainReminders, notificationPermission } from '../../services/notifications';
 import { radius, space, useTheme } from '../theme';
 
 // ------------------------------------------------------------------------------------------------ common
@@ -485,6 +486,7 @@ function MealTrainDetailScreen({ data, groups, delivery, trainId, onBack, onOpen
   const train = useTrain(data, trainId);
   const slots = useSlots(data, trainId);
   const [message, setMessage] = useState<string | null>(null);
+  const askedNotifications = useRef(false);
   const [claimDay, setClaimDay] = useState<LocalDate | null>(null);
   const [sheetMessage, setSheetMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -530,6 +532,12 @@ function MealTrainDetailScreen({ data, groups, delivery, trainId, onBack, onOpen
           const recipe = data.recipes.get(recipeId);
           if (recipe !== null) data.grocery.addRecipe(recipe);
         }
+        // Flutter: the first claim on this screen asks for notifications, then schedules the reminders either way.
+        if (!askedNotifications.current) {
+          askedNotifications.current = true;
+          notificationPermission.request().catch(() => {});
+        }
+        mealTrainReminders.schedule(train, r.slot);
         break;
       }
       case 'AlreadyClaimed': return close(`${r.by} just took that day. Pick another one?`);
@@ -544,12 +552,28 @@ function MealTrainDetailScreen({ data, groups, delivery, trainId, onBack, onOpen
   const confirmRelease = (d: LocalDate): void =>
     Alert.alert(`Give up ${MealTrainLogic.longDay(d)}?`, 'The day opens up for someone else, and its reminders are cancelled.', [
       { text: 'Keep it', style: 'cancel' },
-      { text: 'Give it up', onPress: () => void repo.unclaim(trainId, d) },
+      {
+        text: 'Give it up',
+        onPress: () => {
+          const slotId = byDay.get(d.toEpochDay())?.id;
+          if (repo.unclaim(trainId, d) && slotId !== undefined) mealTrainReminders.cancel(slotId);
+        },
+      },
     ]);
   const confirmEnd = (): void =>
     Alert.alert('End this meal train?', 'It is removed for everyone, with its sign-ups and reminders.', [
       { text: 'Keep it', style: 'cancel' },
-      { text: 'End it', style: 'destructive', onPress: () => (repo.delete(trainId) ? onBack() : setMessage('Only the organizer can end this meal train.')) },
+      {
+        text: 'End it',
+        style: 'destructive',
+        onPress: () => {
+          const ids = slots.map((s) => s.id);
+          if (repo.delete(trainId)) {
+            ids.forEach((id) => mealTrainReminders.cancel(id));
+            onBack();
+          } else setMessage('Only the organizer can end this meal train.');
+        },
+      },
     ]);
 
   return (
@@ -928,7 +952,9 @@ function EditSheet({ data, train, slots, today, onDone }: { data: DataContainer;
     };
     const r = repo.updateDetails(train.id, edited, days, releaseClaimed);
     switch (r.kind) {
-      case 'Saved': return onDone(true);
+      case 'Saved':
+        r.removedSlotIds.forEach((id) => mealTrainReminders.cancel(id));
+        return onDone(true);
       case 'NeedsConfirm': return askAboutClaimed(r.claimed);
       case 'NotAllowed': return setMessage('Only the organizer can change this meal train.');
       case 'Missing': return setMessage("This meal train was removed or hasn't synced to this phone.");

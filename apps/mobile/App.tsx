@@ -9,6 +9,7 @@ import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
+import { startNotifications } from './src/services/notifications';
 import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
@@ -42,6 +43,7 @@ const TABS: readonly { tab: Tab; icon: string }[] = [
 export default function App() {
   const t = useTheme();
   const auth = useMemo(() => authService(), []);
+  useEffect(() => startNotifications(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
   /** Tidy up: its home, or one of its tools. */

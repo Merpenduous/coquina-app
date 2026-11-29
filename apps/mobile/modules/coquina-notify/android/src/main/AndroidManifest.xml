@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- As the Flutter app's manifest: timer and reminder notifications, exact alarms for timers, the in-app buzz. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application>
+        <!-- Cook timers: same class name and package as the Kotlin and Flutter apps' receiver, so alarms they set
+             before the update still land. -->
+        <receiver
+            android:name="digital.bluegrass.coquina.ui.cooking.TimerAlarmReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

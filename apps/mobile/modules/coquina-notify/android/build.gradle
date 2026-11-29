@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'digital.bluegrass.coquina'
+version = '1.0.0'
+
+android {
+  namespace "digital.bluegrass.coquina.notify"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // Meal-train reminders are WorkManager jobs, as in the Kotlin and Flutter apps (same version as coquina-intake).
+  implementation "androidx.work:work-runtime:2.11.2"
+  implementation "androidx.core:core:1.17.0"
+}

@@ -51,8 +51,10 @@ const DONE: TakeoverReport = {
 
 export const EXPO_TAKEOVER_MARKER_VERSION = 1;
 
-/** The old apps' WorkManager jobs: Flutter LegacyWorkCanceller's unique names and Kotlin MealTrainReminders.TAG. */
-export const LEGACY_WORK = { names: ['coquina-sync-outbox', 'coquina-photo-backup'], tags: ['meal-train-reminder'] } as const;
+/** The old apps' WorkManager jobs whose worker classes this app does not have (Flutter LegacyWorkCanceller's unique
+ * names). Meal-train reminders ("meal-train-reminder") are NOT cancelled: the CoquinaNotify module keeps their worker
+ * class, so the reminders an older app queued still post. */
+export const LEGACY_WORK = { names: ['coquina-sync-outbox', 'coquina-photo-backup'], tags: [] as string[] } as const;
 
 function safely(f: () => boolean): boolean {
   try {
