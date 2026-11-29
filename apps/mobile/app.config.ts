@@ -8,6 +8,7 @@
 const { existsSync, readFileSync } = require('fs') as { existsSync(p: string): boolean; readFileSync(p: string, enc: 'utf8'): string };
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
 const BUILD = 1000;
 
@@ -76,7 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     usesAppleSignIn: true,
     // Hands-free Cook mode (modules/coquina-voice): the Flutter app's own words.
     infoPlist: {
-      NSMicrophoneUsageDescription: 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.',
+      NSMicrophoneUsageDescription: HANDS_FREE_MIC,
       NSSpeechRecognitionUsageDescription: 'Hands-free Cook mode turns what you say into "next step" or "read step 2", on your iPhone where it can.',
     },
   },
@@ -150,12 +151,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
-    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: false }],
-    // The barcode scanner (List and Pantry). The camera text is the Flutter app's NSCameraUsageDescription; no audio.
+    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: HANDS_FREE_MIC }],
+    // The barcode scanner (List and Pantry). The camera text is the Flutter app's NSCameraUsageDescription.
     ['expo-camera', {
       cameraPermission: 'Coquina uses the camera only if you choose to take a photo of a recipe or a dish, or to scan a barcode onto your grocery list.',
-      microphonePermission: false,
-      recordAudioAndroid: false,
+      // Not false: false makes these plugins strip RECORD_AUDIO from the merged manifest, which silenced the
+      // coquina-voice module's own permission (hands-free could never listen). Hands-free Cook mode needs it.
+      microphonePermission: HANDS_FREE_MIC,
+      recordAudioAndroid: true,
     }],
   ],
 });
