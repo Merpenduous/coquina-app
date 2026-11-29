@@ -6,7 +6,7 @@
 import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
-import { notificationPermission, timers as timerManager } from '../../services/notifications';
+import { notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -99,6 +99,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
       { id: '', recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo: null },
       { ease, makeSeconds: MakeTime.secondsBetween(started, madeItAt ?? Date.now()) },
     );
+    rateLater.ask(recipe); // the stars are asked for half an hour on, once it has been eaten
     // The cook is logged; a pantry hiccup must not make the cook log it twice.
     try {
       const uses = data.pantry.drawDown(recipe, factor);
@@ -168,7 +169,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
               );
             })}
           </View>
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? 'Pick one, or just save.' : `${EaseLevels.label(EaseLevels.of(ease)!)} to make`}</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? "We'll ask how it tasted in half an hour." : `${EaseLevels.label(EaseLevels.of(ease)!)} to make`}</Text>
           <TextInput
             value={note}
             onChangeText={setNote}

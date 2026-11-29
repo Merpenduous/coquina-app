@@ -9,6 +9,7 @@ import {
   InProcessMealTrainReminders,
   NoNotificationPermission,
   NotificationsBridge,
+  RateLater,
   TimerManager,
   type MealTrainReminders,
   type NotificationPermission,
@@ -16,6 +17,8 @@ import {
 } from '@coquina/core';
 import { AppState, Vibration } from 'react-native';
 import { listenForTimerAlarms, notifyPort } from '../../modules/coquina-notify';
+import { expoFiles } from '../data/expoFiles';
+import { phonePaths } from '../data/phonePaths';
 
 /** Without the native half: three buzzes (Flutter SystemTimerRinger). */
 const buzz: TimerRinger = { ring: () => Vibration.vibrate([0, 600, 300, 600, 300, 600]) };
@@ -28,6 +31,13 @@ export const timers: TimerManager =
 export const mealTrainReminders: MealTrainReminders = notifyPort === null ? new InProcessMealTrainReminders() : new ChannelMealTrainReminders(notifications);
 
 export const notificationPermission: NotificationPermission = notifyPort === null ? NoNotificationPermission : new ChannelNotificationPermission(notifications);
+
+/** "How was it?" half an hour after a cook: the list in files/rate-later.json, the notification through the same
+ * native reminder the meal trains use (Flutter ChannelRateLaterNotifier). */
+export const rateLater = new RateLater(expoFiles, RateLater.pathIn(phonePaths().filesDir), {
+  schedule: (id, atMillis, title, text) => notifications.call('scheduleReminder', id, atMillis, title, text),
+  cancel: (id) => notifications.call('cancelReminder', id),
+});
 
 let started = false;
 

@@ -13,6 +13,7 @@ import { cloudFor } from './src/services/cloud';
 import { startNotifications } from './src/services/notifications';
 import { useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
+import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
@@ -236,6 +237,7 @@ export default function App() {
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
+      <RateLaterPrompt data={data} />
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen

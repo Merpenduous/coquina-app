@@ -48,6 +48,7 @@ export * from './cooking/makeTime';
 export * from './safety/contentFilter';
 export * from './cooking/voiceCommands';
 export * from './cooking/timers';
+export * from './cooking/rateLater';
 export * from './notify/notifications';
 export * from './notify/familyNotify';
 export * from './kotlin/jsonElement';
