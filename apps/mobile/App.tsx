@@ -4,7 +4,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
+import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -13,7 +13,7 @@ import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
-import { CleanUpScreen, OrganizeScreen } from './src/ui/screens/AiTidyScreens';
+import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
@@ -216,6 +216,8 @@ export default function App() {
           <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'ORGANIZE' && cloud !== null ? (
           <OrganizeScreen vm={cloud.tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy === 'EVERYTHING' && cloud !== null ? (
+          <TidyEverythingScreen vm={cloud.tidyRuns.everything} safety={cloud.safety} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'CLEAN_UP' && cloud !== null ? (
           <CleanUpScreen vm={cloud.tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (

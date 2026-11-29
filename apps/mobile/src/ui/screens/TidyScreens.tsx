@@ -21,7 +21,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BackBar, Button, RecipeTile } from '../components';
 import { radius, space, useTheme } from '../theme';
 
-export type TidyTool = 'DUPLICATES' | 'PANTRY' | 'ORGANIZE' | 'CLEAN_UP';
+export type TidyTool = 'DUPLICATES' | 'PANTRY' | 'ORGANIZE' | 'CLEAN_UP' | 'EVERYTHING';
 
 const FREE = 'Free, works offline';
 
@@ -104,6 +104,12 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataCon
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
               Advanced features
             </Text>
+            <Option
+              title="Tidy everything"
+              body="Clean up, Organize and Simplify every new or edited recipe in one go, with one review at the end."
+              cost="Shows the uses before it starts"
+              onPress={() => onOpen('EVERYTHING')}
+            />
             <Option title="Organize recipes" body="Suggests courses, tags and cuisine." cost="1 advanced feature use for every 20 recipes" onPress={() => onOpen('ORGANIZE')} />
             <Option
               title="Clean up recipes"

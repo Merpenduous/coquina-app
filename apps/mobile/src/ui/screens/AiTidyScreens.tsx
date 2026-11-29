@@ -3,6 +3,10 @@
 // run outlives this screen and a killed run comes back as a review. The words are Flutter's.
 import {
   batchProgressLabel,
+  EverythingPlans,
+  EverythingStates,
+  MANY_BATCHES_MESSAGE,
+  SIMPLIFY_LEVELS,
   CleanUpLogic,
   COURSE_LABELS,
   FunctionsAiGateway,
@@ -21,9 +25,12 @@ import {
   type OrganizeSuggestion,
   type Recipe,
   type Safety,
+  type EverythingPhase,
+  type EvRow,
+  type TidyEverythingController,
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { BackBar, Button, Chip } from '../components';
 import { useStateFlow } from '../hooks';
@@ -348,6 +355,184 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
         />
       )}
       {s.stage === 'DONE' && <Done vm={vm} s={s} onBack={onBack} />}
+    </Scaffold>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ Tidy everything
+
+const KEEPS_GOING_EVERYTHING =
+  'You can leave this screen. It keeps going, and what is done so far is kept even if Coquina is closed. Each part is its own step, so a large box can take a while.';
+const stepsLabel = (n: number): string => (n === 1 ? '1 step' : `${n} steps`);
+
+/** Todd's change (1.0.39): Clean up, Organize and Simplify every new or edited recipe in one go, with one review. */
+export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety = null }: {
+  vm: TidyEverythingController; onBack: () => void; onSignIn: () => void; simplifyOn: boolean; safety?: Safety | null;
+}) {
+  const t = useTheme();
+  const s = useStateFlow(vm.state);
+  const p = s.plan;
+  const [open, setOpen] = useState<ReadonlySet<EverythingPhase>>(new Set());
+  const line = (what: string, n: number, u: number): string => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${uses(u)}`}`;
+  const leave = (): void => {
+    if (s.stage === 'DONE') vm.reset();
+    onBack();
+  };
+  const r = s.readiness;
+  const needed = EverythingPlans.uses(p);
+  const cost =
+    r === null ? <Muted>Checking how many advanced feature uses you have…</Muted>
+    : r.kind === 'SignedOut' ? <Problem text={TIDY_SIGN_IN} button="Sign in" onPress={onSignIn} />
+    : r.kind === 'Offline' ? <Problem text={TIDY_OFFLINE} button="Try again" onPress={() => vm.check()} />
+    : r.kind === 'NotOnYet' ? <Problem text={TIDY_NOT_ON} button="Try again" onPress={() => vm.check()} />
+    : (() => {
+        const left = usesLeft(r.quota);
+        const text = left <= 0 ? TIDY_NONE_LEFT : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+        return needed === 0 ? null : <Note bold={priceOf(r, needed)} text={text} warn={needed > left || left <= 0} />;
+      })();
+
+  const part = <T,>(phase: EverythingPhase, title: string, rows: readonly EvRow<T>[], setOne: (id: string, on: boolean) => void, body: (row: EvRow<T>) => ReactNode, kind: string, answer: (row: EvRow<T>) => string) => {
+    if (rows.length === 0) return null;
+    const on = rows.filter((it) => it.accepted).length;
+    const isOpen = open.has(phase);
+    return (
+      <View key={phase} style={{ gap: space.sm }}>
+        <Pressable
+          onPress={() => setOpen((o) => { const n = new Set(o); if (!n.delete(phase)) n.add(phase); return n; })}
+          accessibilityRole="button"
+          style={[styles.card, { flexDirection: 'row', alignItems: 'center', borderColor: t.outlineVariant, backgroundColor: t.surfaceContainerLow }]}
+        >
+          <Text style={{ color: t.primary, fontSize: 18 }}>{isOpen ? '▴' : '▾'}</Text>
+          <View style={{ flex: 1 }}>
+            <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{title}</Text>
+            <Muted>{`${on} of ${recipeCount(rows.length)}`}</Muted>
+          </View>
+          <Switch value={on === rows.length} onValueChange={(v) => vm.setAll(phase, v)} />
+        </Pressable>
+        {isOpen &&
+          rows.map((row) => (
+            <View key={`${phase}-${row.recipe.id}`} style={[styles.card, { borderColor: t.outlineVariant, backgroundColor: t.surface }]}>
+              <Tick on={row.accepted} label={row.recipe.title} onPress={() => setOne(row.recipe.id, !row.accepted)} />
+              {body(row)}
+              {safety !== null && <ReportAnswerButton safety={safety} signedIn kind={kind} answer={() => `${row.recipe.title}: ${answer(row)}`} />}
+            </View>
+          ))}
+      </View>
+    );
+  };
+
+  let children: ReactNode;
+  let footer: ReactNode = undefined;
+  if (s.stage === 'PICK') {
+    children = (
+      <>
+        <Text style={{ color: t.onSurface }}>
+          Cleans up, organizes and simplifies every recipe that is new or edited since it was last tidied. It runs in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
+        </Text>
+        {simplifyOn && (
+          <>
+            <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>Simplify</Text>
+            <View style={styles.row}>
+              {SIMPLIFY_LEVELS.map((l) => (
+                <Chip key={l.level} label={l.label} selected={s.level === l.level} onPress={() => vm.setLevel(l.level)} />
+              ))}
+            </View>
+            <Muted>{SIMPLIFY_LEVELS.find((l) => l.level === s.level)?.note ?? ''}</Muted>
+            <Muted>Simplify keeps your own steps: the recipe shows the simpler ones when you switch Simplify on.</Muted>
+          </>
+        )}
+        <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>This run</Text>
+        {!s.loaded ? (
+          <Muted>Counting your recipes…</Muted>
+        ) : EverythingPlans.recipes(p) === 0 ? (
+          <Text style={{ color: t.onSurface, fontSize: 16 }}>Every recipe is already tidy.</Text>
+        ) : (
+          <>
+            <Text style={{ color: t.onSurface }}>{line('Clean up', p.cleanUp.length, EverythingPlans.cleanUpUses(p))}</Text>
+            <Text style={{ color: t.onSurface }}>{line('Organize', p.organize.length, EverythingPlans.organizeUses(p))}</Text>
+            {p.level !== 'off' && <Text style={{ color: t.onSurface }}>{line('Simplify', p.simplifyNew.length + p.simplifyHave.length, EverythingPlans.simplifyUses(p))}</Text>}
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{runSizeLabel(EverythingPlans.recipes(p), needed).replace('about', 'at most')}</Text>
+            <Muted>{"Answers that change nothing don't count, so it usually takes fewer."}</Muted>
+          </>
+        )}
+        {cost}
+        <Pressable onPress={() => vm.forgetDone()} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: t.primary }}>Start over (include recipes done before)</Text>
+        </Pressable>
+      </>
+    );
+    const n = EverythingPlans.recipes(p);
+    footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && void vm.run()} kind={vm.canStart ? 'filled' : 'outlined'} />;
+  } else if (s.stage === 'RUNNING') {
+    const [done, total] = s.progress;
+    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : s.level === 'further' ? `Step 3 of 3: Simplify (pass ${s.pass} of 3)` : 'Step 3 of 3: Simplify';
+    const perCall = s.phase === 'organize' ? 20 : 1;
+    const range = batchProgressLabel(done, total, perCall, total * perCall);
+    children = (
+      <View style={{ gap: space.md }} accessibilityLiveRegion="polite">
+        <Text style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{step}</Text>
+        {range !== null && <Muted>{range}</Muted>}
+        <ActivityIndicator color={t.primary} />
+        <Muted>{MANY_BATCHES_MESSAGE}</Muted>
+        <Muted>{KEEPS_GOING_EVERYTHING}</Muted>
+        <Button label={s.stopping ? 'Cancelling after this one…' : 'Cancel'} kind="outlined" onPress={() => vm.stopRun()} />
+      </View>
+    );
+  } else if (s.stage === 'REVIEW') {
+    const stoppedText = s.stopped === null ? null : s.stopped === FunctionsAiGateway.notOnYetMessage && s.used > 0 ? TIDY_NOT_ON : s.stopped;
+    const accepted = EverythingStates.accepted(s);
+    children = (
+      <>
+        {stoppedText !== null && <Note bold="Stopped early." text={EverythingStates.hasRows(s) ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
+        <Muted>{`Used ${uses(s.used)}. Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`}</Muted>
+        {!EverythingStates.hasRows(s) && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
+        {s.error !== null && <Text style={{ color: t.error }}>{s.error}</Text>}
+        {EverythingStates.hasRows(s) && (
+          <Pressable onPress={() => vm.reset()} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: t.primary }}>Throw these suggestions away</Text>
+          </Pressable>
+        )}
+        {part('cleanUp', 'Clean up', s.cleanRows, (id, on) => vm.setClean(id, on), (row) => (
+          <>
+            {row.value.changes.map((c, i) => <Muted key={`c${i}`}>{c}</Muted>)}
+            {CleanUpLogic.diff(row.recipe, row.value).map((c, i) => <BeforeAfter key={i} before={c.before} after={c.after} />)}
+          </>
+        ), 'tidy', (row) => JSON.stringify(row.value))}
+        {part('organize', 'Organize', s.organizeRows, (id, on) => vm.setOrganize(id, on), (row) => (
+          <BeforeAfter before={labels(row.recipe)} after={labels(TidyFilters.applyOrganize(row.recipe, row.value, false))} />
+        ), 'organize', (row) => JSON.stringify(row.value))}
+        {part('simplify', 'Simplify', s.simplifyRows, (id, on) => vm.setSimplify(id, on), (row) => (
+          <>
+            <Muted>{`${stepsLabel(row.recipe.steps.length)} become ${stepsLabel(row.value.length)}.`}</Muted>
+            {row.value.map((st, i) => <Muted key={`s${i}`}>{`${i + 1}. ${st.text}`}</Muted>)}
+          </>
+        ), 'simplify', (row) => row.value.map((st) => st.text).join('\n'))}
+        {s.skipped.length > 0 && (
+          <View style={{ gap: 4 }}>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>Left out</Text>
+            {s.skipped.map(([title, why], i) => <Muted key={`k${i}`}>{`${title}: ${why}`}</Muted>)}
+          </View>
+        )}
+      </>
+    );
+    footer = accepted > 0 ? <Button label={s.busy ? 'Applying…' : `Apply ${accepted === 1 ? '1 change' : `${accepted} changes`}`} onPress={() => vm.applyAccepted()} /> : <Button label="Done" onPress={leave} />;
+  } else {
+    const a = s.applied;
+    const undone = s.undone;
+    const summary = a === null ? '' : [a.cleaned > 0 ? `Cleaned up ${recipeCount(a.cleaned)}` : null, a.organized > 0 ? `organized ${recipeCount(a.organized)}` : null, a.simplified > 0 ? `simplified ${recipeCount(a.simplified)}` : null].filter((x): x is string => x !== null).join(', ');
+    children = (
+      <>
+        <Note bold={undone !== null ? 'Undone.' : 'Done.'} text={undone !== null ? undoText(undone) : summary === '' ? 'Nothing needed changing.' : `${summary[0]!.toUpperCase()}${summary.substring(1)}.`} />
+        {a !== null && a.stale.length > 0 && <Note bold="Left alone:" text={`${a.stale.join(', ')}. Changed since you looked, so nothing was overwritten.`} warn />}
+        {a !== null && a.batchIds.length > 0 && undone === null && <Button label="Undo all of it" kind="outlined" onPress={() => vm.undo()} />}
+        {undone === null && <Muted>Each part is also in Tidy up {'>'} Recent changes, to undo on its own.</Muted>}
+      </>
+    );
+    footer = <Button label="Done" onPress={leave} />;
+  }
+  return (
+    <Scaffold title="Tidy everything" onBack={leave} footer={footer}>
+      {children}
     </Scaffold>
   );
 }

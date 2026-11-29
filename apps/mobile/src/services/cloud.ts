@@ -10,6 +10,7 @@ import {
   AiGate,
   CleanUpController,
   CloudPhotos,
+  TidyEverythingController,
   CookTogetherRepository,
   Safety,
   AdaptConsentStore,
@@ -64,7 +65,7 @@ export interface Cloud {
   readonly ai: AiGate;
   readonly agreements: AccountAgreements;
   /** Organize and Clean up: as long as the app, so a run keeps going when its screen is left. */
-  readonly tidyRuns: { readonly organize: OrganizeController; readonly cleanUp: CleanUpController };
+  readonly tidyRuns: { readonly organize: OrganizeController; readonly cleanUp: CleanUpController; readonly everything: TidyEverythingController };
   /** The screens' RecipeAi: Simplify on the server, the kitchen rules when it can't help. */
   readonly recipeAi: AiBackedRecipeAi;
   /** Groups: shared recipe boxes, votes, invites (follows the signed-in account). */
@@ -140,22 +141,29 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   ai.askConsent = askAiConsent;
   const tidyAi = new TidyAi(ai, () => uid() !== null, { offlineWaits: TidyAi.appOfflineWaits, batchCleanUp: true });
   const files = paths.filesDir;
-  const tidyRuns = {
-    organize: new OrganizeController({
-      data,
-      auth,
-      tidyAi,
-      runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'organize')),
-      done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'organize')),
-    }),
-    cleanUp: new CleanUpController({
-      data,
-      auth,
-      tidyAi,
-      runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'cleanup')),
-      done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'cleanup'), false),
-    }),
-  };
+  // The done lists are shared: a recipe Tidy everything looked at is done for the single tools too (Flutter TidyRuns).
+  const organizeDone = new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'organize'));
+  const cleanUpDone = new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'cleanup'), false);
+  const organize = new OrganizeController({ data, auth, tidyAi, runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'organize')), done: organizeDone });
+  const cleanUp = new CleanUpController({ data, auth, tidyAi, runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'cleanup')), done: cleanUpDone });
+  const everything = new TidyEverythingController({
+    data,
+    tidyAi,
+    runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'everything')),
+    cleanUpDone,
+    organizeDone,
+    simplifyDone: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'simplify'), false),
+    furtherDone: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'simplify_further'), false),
+    busyElsewhere: () => cleanUp.state.value.stage === 'RUNNING' || organize.state.value.stage === 'RUNNING',
+    onMarked: () => {
+      cleanUp.recount();
+      organize.recount();
+    },
+  });
+  // A single tool may not start while Tidy everything is sending.
+  organize.blockedBy = () => everything.state.value.stage === 'RUNNING';
+  cleanUp.blockedBy = () => everything.state.value.stage === 'RUNNING';
+  const tidyRuns = { organize, cleanUp, everything };
   const groupsRemote = firestoreGroupsRemote();
   const groups = new GroupsRepository(auth, () => groupsRemote, new FileGroupsCache(expoFiles, files), data.syncOutbox, data.clock);
   const family = new FamilyService(firestoreFamilyRemote(), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
