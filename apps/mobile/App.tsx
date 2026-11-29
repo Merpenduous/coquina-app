@@ -4,7 +4,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
@@ -15,6 +15,7 @@ import { useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
+import { PacksScreen } from './src/ui/screens/PacksScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
@@ -49,6 +50,8 @@ export default function App() {
   useEffect(() => startNotifications(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
+  /** Your actions (the packs), opened over anything when an advanced feature finds no actions left. */
+  const [packs, setPacks] = useState(false);
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
@@ -88,6 +91,8 @@ export default function App() {
     const cloud = cloudFor(opened.data, auth);
     if (cloud === null) return;
     opened.data.setAccountPulledForSeeding((uid) => cloud.sync.pullBeforeSeeding(uid));
+    // No actions left: nothing was sent; show where they come from (Flutter app.dart gate.onOutOfActions).
+    cloud.ai.onOutOfActions = () => setPacks(true);
     if (AppState.currentState === 'active') cloud.sync.start();
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -238,6 +243,10 @@ export default function App() {
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
       <RateLaterPrompt data={data} />
+      {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
+      <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
+        {cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
+      </Modal>
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen
