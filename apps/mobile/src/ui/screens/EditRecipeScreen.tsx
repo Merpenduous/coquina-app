@@ -27,9 +27,10 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View
 import { BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
+import { ImportFileScreen } from './ImportFileScreen';
 
 type Mode = 'paste' | 'type';
-type Start = 'choose' | 'link' | 'own';
+type Start = 'choose' | 'link' | 'own' | 'file';
 
 const PART_WORDS: Record<RecipePart, string> = {
   TITLE: 'title',
@@ -67,6 +68,7 @@ export function EditRecipeScreen({
   if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} />;
   if (start === 'link')
     return <ImportLink initialUrl={initialUrl ?? ''} onClose={() => onDone(null)} onWriteOwn={() => setStart('own')} onNext={(recipe, note) => setBase({ recipe, note })} />;
+  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} />;
   if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
   return <Choose onClose={() => onDone(null)} onPick={setStart} />;
 }
@@ -79,6 +81,7 @@ function Choose({ onClose, onPick }: { onClose: () => void; onPick: (s: Start) =
       <View style={styles.body}>
         <Button label="Import from a link" onPress={() => onPick('link')} />
         <Button label="Write my own" onPress={() => onPick('own')} />
+        <Button label="Import from Recipe Keeper" kind="outlined" onPress={() => onPick('file')} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Paste a link from any recipe site, or paste or type a recipe yourself.</Text>
       </View>
     </View>
