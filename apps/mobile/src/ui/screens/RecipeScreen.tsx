@@ -4,6 +4,7 @@ import { displayFull, IngredientFormatter, SamplePhotos, type DataContainer, typ
 import { useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BackBar, Button, photoSource } from '../components';
+import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -16,6 +17,7 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
   const [simplified, setSimplified] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
+  const [addingToDay, setAddingToDay] = useState(false);
 
   if (recipe === null) {
     return (
@@ -151,6 +153,19 @@ export function RecipeScreen({ data, id, onBack, onEdit }: { data: DataContainer
 
           <View style={styles.actions}>
             {steps.length > 0 && <Button label="Start cooking" onPress={() => setCooking(true)} />}
+            {addingToDay ? (
+              <AddToDay
+                data={data}
+                recipe={recipe}
+                factor={factor}
+                onDone={(m) => {
+                  setAddingToDay(false);
+                  if (m !== null) setNote(m);
+                }}
+              />
+            ) : (
+              <Button label="Add to a day" kind="outlined" onPress={() => setAddingToDay(true)} />
+            )}
             <Button label="Add to grocery list" kind="outlined" onPress={addToList} />
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
