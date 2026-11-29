@@ -1,6 +1,8 @@
 // The save half of the file import (Flutter services/importfile/file_imports.dart + coquina_import.dart): a Coquina
 // export goes in whole (own ids, cooks, plan, pantry), a second import finds every recipe already here, and Undo takes
 // the import out again. Also the journal settling an import the app was closed in the middle of.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { DataContainer } from '../../src/data/dataContainer';
 import { memoryFiles } from '../../src/data/filePort';
@@ -111,4 +113,29 @@ test('an import the app was closed in the middle of is reported and dropped', ()
   expect(h.interrupted).toBe('Paprika, 3 recipes');
   expect(h.batches.length).toBe(0);
   expect(files.exists('/files/recipe-photos/0b7c3a9e-0000-4000-8000-000000000000.jpg')).toBe(false);
+});
+
+test('an export written here reads back whole, photos and cooks too', async () => {
+  const { CoquinaExport } = await import('../../src/importer/file/coquinaBoxWriter');
+  const jpeg = new Uint8Array(Buffer.from((JSON.parse(readFileSync(join(__dirname, '..', 'fixtures', 'importer-file', 'importer_file_parity.json'), 'utf8')) as { jpeg64: string }).jpeg64, 'base64'));
+  files.write('/files/recipe-photos/pie.jpg', jpeg);
+  c.recipes.save({ ...pie, photo: '/files/recipe-photos/pie.jpg' });
+  c.recipes.save(soup);
+  c.recipes.logCook({ id: 'c9', recipeId: 'r-pie', cookedAt: 1650000000000, rating: 4, note: 'Good', photo: null });
+  const job = CoquinaExport.gather(c, { files, cacheDir: '/cache', now: new Date(2026, 10, 26, 9, 30), app: '2.0.0 (1000)', options: { plan: false, pantry: true, grocery: false } });
+  expect(job.outPath).toBe('/cache/exports/Coquina-2026-11-26.coquina');
+  const r = await CoquinaExport.write(files, job);
+  expect([r.recipes, r.cooks, r.photos]).toEqual([2, 1, 1]);
+
+  const o = new RecipeFileImporter(files).open(job.outPath, 'Coquina-2026-11-26.coquina', '/cache/w');
+  if (o.kind !== 'Ready') throw new Error(JSON.stringify(o));
+  const s = o.session;
+  expect(s.format).toBe('COQUINA');
+  expect(s.recipes.map((it) => it.title).sort()).toEqual(['Apple pie', 'Leek soup']);
+  const p = s.recipes.find((it) => it.title === 'Apple pie')!;
+  expect(p.photos.length).toBe(1);
+  expect(s.photoBytes(p.photos[0]!)).toEqual(jpeg);
+  expect(p.coquina!.cooks.map((it) => it.note)).toEqual(['Good']);
+  expect(s.coquina!.pantry).toEqual([]);
+  s.close();
 });
