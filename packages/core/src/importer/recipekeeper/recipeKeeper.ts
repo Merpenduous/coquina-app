@@ -4,7 +4,7 @@
 // (`itemprop=recipeId`, `recipeIsFavourite`, `recipeRating`, `name`, `recipeCourse`, `recipeCategory`, `recipeSource`,
 // `recipeYield`, `prepTime`, `cookTime`, `recipeIngredients`, `recipeDirections`, `recipeNotes`, `recipeNut*`,
 // `photo*`). Values come from `content` on `<meta>` and from text elsewhere.
-import { coerceIn, kotlinDoubleToInt, kotlinToIntOrNull } from '../../kotlin/numbers';
+import { coerceIn, kotlinDoubleToInt, kotlinToDoubleOrNull, kotlinToIntOrNull } from '../../kotlin/numbers';
 import { sha1Hex } from '../../kotlin/sha1';
 import {
   JavaRegex,
@@ -187,12 +187,6 @@ function parseHexInt(s: string): number {
   return sign * v;
 }
 
-/** Kotlin String.toDoubleOrNull (decimal forms; Java trims ASCII control/space first). */
-function kotlinToDoubleOrNull(s: string): number | null {
-  const t = s.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '');
-  if (!/^[+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdD]?)$/.test(t)) return null;
-  return Number(t.replace(/[fFdD]$/, ''));
-}
 
 const WS = JavaRegex.whitespace;
 const NUMBER_PREFIX = new RegExp(`^(?:${JavaRegexExt.ignoreCase('step')}${WS}*)?\\d{1,2}${WS}*[.)](?!\\d)${WS}*`, 'g');

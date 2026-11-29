@@ -218,3 +218,11 @@ export function kotlinDoubleCompare(a: number, b: number): number {
   const kb = Number.isNaN(b) ? 2 : Object.is(b, -0) ? -1 : 0;
   return ka === kb ? 0 : ka < kb ? -1 : 1;
 }
+
+/** Kotlin String.toDoubleOrNull: Java's Double.parseDouble on its accepted forms (decimal, exponent, NaN, Infinity, a
+ * trailing f/F/d/D; hex floats are not used here), after Java's trim of characters up to U+0020. */
+export function kotlinToDoubleOrNull(s: string): number | null {
+  const t = s.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  if (!/^[+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdD]?)$/.test(t)) return null;
+  return Number(t.replace(/[fFdD]$/, ''));
+}

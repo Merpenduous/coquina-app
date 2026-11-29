@@ -306,3 +306,10 @@ export function javaUrlEncode(s: string): string {
   }
   return out;
 }
+
+/** Kotlin String.trimStart(): leading whitespace (Char.isWhitespace) removed. */
+export function kotlinTrimStart(s: string): string {
+  let i = 0;
+  while (i < s.length && isKotlinWhitespace(s.charCodeAt(i))) i++;
+  return s.substring(i);
+}
