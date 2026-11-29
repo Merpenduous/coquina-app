@@ -1,0 +1,4 @@
+# Byte-exact fixtures (DataStore files written by androidx.datastore / the Dart codec): never touch line endings.
+*.preferences_pb binary
+*.db binary
+*.png binary
