@@ -200,8 +200,8 @@ export function inflateRaw(
 
 let crcTable: Uint32Array | null = null;
 
-/** java.util.zip.CRC32 of the bytes (as an unsigned 32-bit number). */
-export function crc32(data: Uint8Array, from = 0, to = data.length): number {
+/** java.util.zip.CRC32 of the bytes (as an unsigned 32-bit number); `start` continues an earlier crc. */
+export function crc32(data: Uint8Array, from = 0, to = data.length, start = 0): number {
   if (crcTable === null) {
     crcTable = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -210,7 +210,7 @@ export function crc32(data: Uint8Array, from = 0, to = data.length): number {
       crcTable[n] = c >>> 0;
     }
   }
-  let c = 0xffffffff;
+  let c = (start ^ 0xffffffff) >>> 0;
   for (let i = from; i < to; i++) c = crcTable[(c ^ data[i]!) & 0xff]! ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
