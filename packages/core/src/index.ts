@@ -52,6 +52,7 @@ export * from './groups/groupDocs';
 export * from './groups/groupsRepository';
 export * from './groups/fakeGroupsRemote';
 export * from './family/family';
+export * from './family/familyService';
 export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';
 export * from './feedback/feedback';

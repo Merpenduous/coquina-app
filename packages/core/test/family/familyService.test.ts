@@ -1,0 +1,190 @@
+// Twin of coquina_flutter test/services/family/family_service_test.dart: joining swaps the plan and grocery tables to
+// the family's (the person's own wait in a stash), writes then go to families/{fid}/..., "Add them" copies the person's
+// own in, leaving puts their own back; snapshots and wishes; the switcher.
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { authUser } from '../../src/cloud/cloudContracts';
+import { FakeAuthService } from '../../src/cloud/cloudFakes';
+import { DataContainer } from '../../src/data/dataContainer';
+import { FamilyTables } from '../../src/data/familyRoute';
+import { FakeFamilyRemote } from '../../src/family/fakeFamilyRemote';
+import { FAMILY_ENABLED, FamilyLinks, FamilySync, MealWishes, familyRecipe } from '../../src/family/family';
+import { FamilyService } from '../../src/family/familyService';
+import { groceryItem, recipe } from '../../src/model/models';
+import { planEntry } from '../../src/model/plan';
+import { IngredientParser } from '../../src/parse/parsing';
+import { nodeSql } from '../data/nodeSql';
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 2));
+async function until(ok: () => boolean, what = 'condition'): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    if (ok()) return;
+    await tick();
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+let remote: FakeFamilyRemote;
+let auth: FakeAuthService;
+let data: DataContainer;
+let family: FamilyService;
+
+beforeEach(() => {
+  remote = new FakeFamilyRemote('ann', 'Ann');
+  auth = new FakeAuthService();
+  auth.setUser(authUser('ann', 'ann@example.com', 'Ann', null));
+  data = DataContainer.inMemory(nodeSql(), nodeSql(), { auth });
+  family = new FamilyService(remote, auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery);
+  family.start();
+});
+afterEach(() => family.close());
+
+const outboxPaths = (): string[] => data.db.syncOutbox.nextAfter(0, 500).map((e) => e.collection);
+
+test('the switch is on, and one pack covers the family', () => {
+  expect(FAMILY_ENABLED).toBe(true);
+  expect(FamilySync.policy).toBe('anyMemberEntitled');
+  expect(FamilySync.syncs(false)).toBe(false);
+  expect(FamilySync.syncs(true)).toBe(true);
+});
+
+test('an opened family invite link waits for the app; a group link is left for the groups', () => {
+  expect(family.offerLink('coquina://family/ABCD2345')).toBe(true);
+  expect(family.pendingCode.value).toBe('ABCD2345');
+  expect(family.consumeCode()).toBe('ABCD2345');
+  expect(family.pendingCode.value).toBeNull();
+  expect(family.offerLink('coquina://join/ABCD2345')).toBe(false);
+  expect(FamilyLinks.codeFrom('https://recipe-14bb2.web.app/family/ABCD2345')).toBe('ABCD2345');
+  expect(FamilyLinks.codeFrom('https://coquina.classical.coffee/family/abcd-2345?x=1')).toBe('ABCD2345');
+  expect(FamilyLinks.codeFrom('coquina://family/ABCD2345/')).toBe('ABCD2345');
+  expect(FamilyLinks.codeFrom('https://recipe-14bb2.web.app/join/ABCD2345')).toBeNull();
+  expect(FamilyLinks.codeFrom('coquina://family/nope')).toBeNull();
+});
+
+test('joining an entitled family: own plan and list stashed, tables empty, offer made; Add them copies them in', async () => {
+  const soup = data.recipes.save(recipe('', 'Soup', { ingredients: [IngredientParser.parse('1 onion')] }));
+  data.plan.upsert(planEntry('mine', 100, 'RECIPE', 'Soup', { recipeId: soup.id }));
+  data.grocery.addItems([groceryItem('g1', 'milk', 'milk')]);
+  remote.seed('f1', 'Clarks', { bob: 'Bob' }, true);
+  remote.invites.set('ABCD2345', 'f1');
+  remote.entitled = true;
+  const before = outboxPaths().length;
+  expect(await family.join('ABCD2345')).toBe('Clarks');
+  await until(() => family.routed.value === 'f1', 'routed to the family');
+  expect(data.plan.range(0, 1000)).toEqual([]);
+  expect(data.grocery.all()).toEqual([]);
+  expect(family.mergeOffer.value).toBe(true);
+  expect(family.family.value!.members.map((m) => m.uid)).toEqual(expect.arrayContaining(['ann', 'bob']));
+
+  await family.mergeMine();
+  const plan = data.plan.range(0, 1000);
+  expect(plan.map((e) => e.title)).toEqual(['Soup']);
+  expect(plan[0]!.id).not.toBe('mine');
+  expect(data.grocery.all().map((g) => g.name)).toEqual(['milk']);
+  const after = outboxPaths().slice(before);
+  expect(after.every((p) => p === 'families/f1/plan' || p === 'families/f1/grocery')).toBe(true);
+  expect(after).toEqual(expect.arrayContaining(['families/f1/plan', 'families/f1/grocery']));
+  await until(() => remote.recipes.get('f1')?.has(soup.id) ?? false, 'snapshot shared');
+  expect(remote.recipes.get('f1')!.get(soup.id)!.ingredients).toEqual(['1 onion']);
+  expect(family.mergeOffer.value).toBe(false);
+});
+
+test('a family nobody has a pack for does not take over the plan; leaving puts your own back', async () => {
+  data.plan.upsert(planEntry('mine', 100, 'NOTE', 'Pizza night'));
+  remote.seed('f1', 'Clarks', { ann: 'Ann', bob: 'Bob' });
+  await until(() => family.family.value !== null, 'family seen');
+  expect(family.routed.value).toBeNull();
+  expect(data.plan.range(0, 1000).map((e) => e.title)).toEqual(['Pizza night']);
+  remote.entitled = true;
+  await family.recheck();
+  await until(() => family.routed.value === 'f1', 'routed after the purchase');
+  expect(data.plan.range(0, 1000)).toEqual([]);
+  data.plan.upsert(planEntry('fam', 101, 'NOTE', 'Tacos'));
+  expect(outboxPaths()).toContain('families/f1/plan');
+  await family.leave();
+  await until(() => family.routed.value === null, 'back to your own');
+  expect(data.plan.range(0, 1000).map((e) => e.title)).toEqual(['Pizza night']);
+});
+
+test('wishes: Sounds good shares the recipe; putting a wish on a day plans it in the family plan', async () => {
+  const pie = data.recipes.save(recipe('', 'Pie'));
+  remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);
+  remote.entitled = true;
+  await until(() => family.routed.value === 'f1', 'routed');
+  const w = (await family.wish(pie))!;
+  await until(() => family.wishes.value.length === 1, 'wish listed');
+  expect(family.wishes.value[0]!.wishedByName).toBe('Ann');
+  expect(remote.recipes.get('f1')!.get(pie.id)!.title).toBe('Pie');
+  const e = (await family.planWish(w, 120))!;
+  expect(data.plan.range(120, 120).map((x) => x.recipeId)).toEqual([pie.id]);
+  await until(() => MealWishes.planned(family.wishes.value[0]!), 'wish planned');
+  expect(family.wishes.value[0]!.planEntryId).toBe(e.id);
+  await family.dropWish(family.wishes.value[0]!);
+  await until(() => family.wishes.value.length === 0, 'wish dropped');
+});
+
+test("a family recipe you don't have opens from the snapshot, and Save to my box copies it", async () => {
+  remote.seed('f1', 'Clarks', { ann: 'Ann', bob: 'Bob' }, true);
+  await remote.putRecipe('f1', familyRecipe('bobs-chili', 'Chili', { ingredients: ['2 cups beans'], steps: ['Simmer.'], sharedBy: 'bob' }));
+  await until(() => family.snapshots.value.has('bobs-chili'), 'snapshot seen');
+  const shown = family.recipeFor('bobs-chili')!;
+  expect(shown.title).toBe('Chili');
+  expect(shown.ingredients[0]!.raw).toBe('2 cups beans');
+  const saved = family.saveToMyBox('bobs-chili')!;
+  expect(saved.id).not.toBe('bobs-chili');
+  expect(data.recipes.get(saved.id)!.steps[0]!.text).toBe('Simmer.');
+});
+
+test('signing in as someone else drops the routing without restoring the other account', async () => {
+  remote.entitled = true;
+  remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);
+  await until(() => family.routed.value === 'f1', 'routed');
+  remote.uid = 'demo-uid';
+  auth.setUser(authUser('demo-uid', null, 'Demo', null));
+  await until(() => family.routed.value === null, 'routing dropped');
+  expect(data.familyRoute.stashOf('ann')).not.toBeNull();
+});
+
+test('switcher: A to B to Just me and back; her own plan comes back intact; choices list both families', async () => {
+  const soup = data.recipes.save(recipe('', 'Soup', { ingredients: [IngredientParser.parse('1 onion')] }));
+  data.plan.upsert(planEntry('mine', 100, 'RECIPE', 'Soup', { recipeId: soup.id }));
+  remote.seed('f1', 'Clarks', { bob: 'Bob' }, true);
+  remote.seed('f2', 'Smiths', { cat: 'Cat' }, true);
+  remote.invites.set('AAAA2345', 'f1');
+  remote.invites.set('BBBB2345', 'f2');
+  remote.entitled = true;
+  await family.join('AAAA2345');
+  await until(() => family.routed.value === 'f1', 'in f1');
+  family.keepForLater();
+  await family.join('BBBB2345');
+  await until(() => family.routed.value === 'f2', 'joined f2 too');
+  await until(() => family.choices.value.length === 2, 'two choices');
+  expect(new Set(family.choices.value.map((c) => c.name))).toEqual(new Set(['Clarks', 'Smiths']));
+  await family.switchTo('f1');
+  await until(() => family.routed.value === 'f1', 'back to f1');
+  expect(data.plan.range(0, 1000)).toEqual([]);
+  await family.switchTo(null);
+  await until(() => family.routed.value === null, 'just me');
+  expect(data.plan.range(0, 1000).map((e) => e.id)).toEqual(['mine']);
+  expect(family.choices.value.length).toBe(2);
+  await family.switchTo('f2');
+  await until(() => family.routed.value === 'f2', 'f2 again');
+  expect(data.plan.range(0, 1000)).toEqual([]);
+  expect(data.familyRoute.stashOf('ann')!.plan.map((r) => r.id)).toContain('mine');
+});
+
+test('switcher: leaving the current family moves to the other one; the other members never move', async () => {
+  remote.seed('f1', 'Clarks', { ann: 'Ann', bob: 'Bob' }, true);
+  remote.invites.set('BBBB2345', 'f2');
+  remote.seed('f2', 'Smiths', { cat: 'Cat' }, true);
+  remote.memberOf.set('ann', 'f1');
+  remote.entitled = true;
+  await family.join('BBBB2345');
+  await until(() => family.routed.value === 'f2', 'in f2');
+  await family.switchTo('f1');
+  await until(() => family.routed.value === 'f1', 'in f1');
+  expect(remote.memberOf.get('bob')).toBe('f1');
+  expect(remote.memberOf.get('cat')).toBe('f2');
+  await family.leave();
+  await until(() => family.routed.value === 'f2', 'moved on to f2');
+  await until(() => family.choices.value.length === 1, 'one family left');
+});
