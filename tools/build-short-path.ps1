@@ -26,6 +26,15 @@ try {
     Push-Location apps\mobile
     try {
         $env:APP_VARIANT = $Variant
+        # RevenueCat's PUBLIC Android SDK key, from the Flutter app's own build defines when the environment has none
+        # (app.config.ts puts it in `extra`; without it packs are simply not on sale in the build). Never printed.
+        if (-not $env:REVENUECAT_ANDROID_KEY) {
+            $defines = Join-Path (Split-Path -Parent $repo) 'coquina_flutter\android-dart-defines.json'
+            if (Test-Path $defines) {
+                $k = (Get-Content $defines -Raw | ConvertFrom-Json).REVENUECAT_ANDROID_KEY
+                if ($k) { $env:REVENUECAT_ANDROID_KEY = $k }
+            }
+        }
         npx expo prebuild --platform android --no-install | Out-Null
     } finally {
         Pop-Location

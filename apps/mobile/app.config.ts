@@ -43,7 +43,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
   // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
-  extra: { eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' }, webClientId: webClientId() },
+  // RevenueCat's PUBLIC SDK keys (not secrets), from the build environment; empty = packs are not on sale in this build.
+  extra: {
+    eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
+    webClientId: webClientId(),
+    revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
+    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? '',
+  },
   updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
   ios: {
     bundleIdentifier: id,
