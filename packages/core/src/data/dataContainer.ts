@@ -54,7 +54,12 @@ export class DataContainer {
     this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
   }
 
-  private readonly accountPulledForSeeding: ((uid: string) => Promise<boolean>) | null;
+  private accountPulledForSeeding: ((uid: string) => Promise<boolean>) | null;
+
+  /** Wired once cloud sync exists (it is made after the data): the seed waits for the account's own pull. */
+  setAccountPulledForSeeding(pull: ((uid: string) => Promise<boolean>) | null): void {
+    this.accountPulledForSeeding = pull;
+  }
 
   /** The real app: recipe.db opened in place (created, upgraded or checked as Room would), the settings file in place. */
   static open(

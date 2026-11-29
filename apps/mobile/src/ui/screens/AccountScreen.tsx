@@ -1,17 +1,25 @@
 // Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
-import { AuthMessages, type AuthResult, type AuthService, type DataContainer } from '@coquina/core';
+import { AuthMessages, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
+import { MutableStateFlow } from '@coquina/core';
+import type { Cloud } from '../../services/cloud';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
-export function AccountScreen({ data, auth, onBack }: { data: DataContainer; auth: AuthService; onBack: () => void }) {
+const SYNC_TEXT = (s: SyncStatus): string =>
+  s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
+
+export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const problem = useStateFlow(auth.lastSignInProblem);
   const units = useStateFlow(data.settings.unitSystem);
+  const syncStatus = useStateFlow(cloud?.sync.status ?? NOT_SYNCING);
+  const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
+  const lastSync = useStateFlow(data.settings.lastSyncAt);
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -42,6 +50,18 @@ export function AccountScreen({ data, auth, onBack }: { data: DataContainer; aut
           <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
             <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '600' }}>{user.displayName ?? user.email ?? 'Signed in'}</Text>
             {user.email !== null && user.displayName !== null && <Text style={{ color: t.onSurfaceVariant }}>{user.email}</Text>}
+            {needsPack ? (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>{CLOUD_SYNC_NEEDS_PACK}</Text>
+                <Text style={{ color: t.onSurfaceVariant }}>{CLOUD_SYNC_NEEDS_PACK_DETAIL}</Text>
+              </View>
+            ) : (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: t.onSurface }}>{SYNC_TEXT(syncStatus)}</Text>
+                {lastSync !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Last synced {new Date(lastSync).toLocaleString()}</Text>}
+                {cloud !== null && syncStatus.kind !== 'SignedOut' && <Button label="Sync now" kind="outlined" onPress={() => void cloud.sync.syncNow()} />}
+              </View>
+            )}
             <Button label="Sign out" kind="outlined" onPress={() => void auth.signOut()} />
           </View>
         ) : (
@@ -99,6 +119,9 @@ export function AccountScreen({ data, auth, onBack }: { data: DataContainer; aut
     </View>
   );
 }
+
+const NOT_SYNCING = new MutableStateFlow<SyncStatus>(SyncStatuses.signedOut).asStateFlow();
+const NO_PACK_NOTE = new MutableStateFlow<boolean>(false).asStateFlow();
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

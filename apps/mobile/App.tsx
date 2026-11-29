@@ -3,10 +3,11 @@
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { signedInUserName, type DataContainer } from '@coquina/core';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
+import { cloudFor } from './src/services/cloud';
 import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
@@ -37,6 +38,25 @@ export default function App() {
   }, []);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
+
+  // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
+  useEffect(() => {
+    if (!('data' in opened)) return;
+    const cloud = cloudFor(opened.data, auth);
+    if (cloud === null) return;
+    opened.data.setAccountPulledForSeeding((uid) => cloud.sync.pullBeforeSeeding(uid));
+    if (AppState.currentState === 'active') cloud.sync.start();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        cloud.sync.start();
+        cloud.scheduler.resume();
+        void cloud.gate.recheck();
+      } else if (state === 'background') {
+        cloud.sync.stop();
+      }
+    });
+    return () => sub.remove();
+  }, [opened, auth]);
 
   useEffect(() => {
     if (!('data' in opened)) return;
@@ -83,7 +103,7 @@ export default function App() {
       <StatusBar style={recipeId !== null || account ? 'auto' : 'light'} />
       <View style={styles.fill}>
         {account ? (
-          <AccountScreen data={data} auth={auth} onBack={() => setAccount(false)} />
+          <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
           <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} />
         ) : tab === 'Recipes' ? (

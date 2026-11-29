@@ -73,3 +73,5 @@ export * from './data/tidyStore';
 export * from './data/localSyncStore';
 export * from './sync/syncSupport';
 export * from './sync/firestoreSyncService';
+export * from './sync/firestoreValues';
+export * from './sync/cloudSyncGate';
