@@ -1,6 +1,6 @@
-// Tidy up (Flutter features/tidy tidy_up_screen.dart, local_tidy_screen.dart, local_tidy_controller.dart): the free
-// tools that run on this phone (Find duplicates, Tidy pantry) and the recent changes, each with Undo. The Advanced
-// features (Organize, Clean up, Tidy everything) come with the AI gateway; Restore missing photos with the file import.
+// Tidy up (Flutter features/tidy tidy_up_screen.dart, local_tidy_screen.dart, local_tidy_controller.dart): the
+// Advanced features (Organize, Clean up; AiTidyScreens.tsx), the free tools that run on this phone (Find duplicates,
+// Tidy pantry) and the recent changes, each with Undo. Tidy everything and Restore missing photos are still to come.
 import {
   DuplicateFinder,
   duplicateGroupKey,
@@ -21,7 +21,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BackBar, Button, RecipeTile } from '../components';
 import { radius, space, useTheme } from '../theme';
 
-export type TidyTool = 'DUPLICATES' | 'PANTRY';
+export type TidyTool = 'DUPLICATES' | 'PANTRY' | 'ORGANIZE' | 'CLEAN_UP';
 
 const FREE = 'Free, works offline';
 
@@ -80,7 +80,7 @@ function Option({ title, body, cost, onPress }: { title: string; body: string; c
 
 // ------------------------------------------------------------------------------------------------ Tidy up
 
-export function TidyUpScreen({ data, onBack, onOpen }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void }) {
+export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void; advanced: boolean }) {
   const t = useTheme();
   const [version, setVersion] = useState(0);
   const [undone, setUndone] = useState<UndoResult | null>(null);
@@ -99,6 +99,20 @@ export function TidyUpScreen({ data, onBack, onOpen }: { data: DataContainer; on
       <BackBar title="Tidy up" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={{ color: t.onSurface }}>You see every change before it's made, and you can undo it.</Text>
+        {advanced && (
+          <>
+            <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
+              Advanced features
+            </Text>
+            <Option title="Organize recipes" body="Suggests courses, tags and cuisine." cost="1 advanced feature use for every 20 recipes" onPress={() => onOpen('ORGANIZE')} />
+            <Option
+              title="Clean up recipes"
+              body="Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay."
+              cost="1 advanced feature use per recipe"
+              onPress={() => onOpen('CLEAN_UP')}
+            />
+          </>
+        )}
         <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
           On this phone
         </Text>

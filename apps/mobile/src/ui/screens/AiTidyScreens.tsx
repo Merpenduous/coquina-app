@@ -1,0 +1,354 @@
+// Organize and Clean up (Flutter features/tidy ai_tidy_screen.dart, tidy_parts.dart): pick recipes -> run (server AI,
+// keeps going if the screen is left) -> review -> apply -> undo. The controllers are the app's (cloud.ts tidyRuns), so a
+// run outlives this screen and a killed run comes back as a review. The words are Flutter's.
+import {
+  batchProgressLabel,
+  CleanUpLogic,
+  COURSE_LABELS,
+  FunctionsAiGateway,
+  recipeEquals,
+  runSizeLabel,
+  TidyFilters,
+  timeLeftLabel,
+  usesLeft,
+  type AiReadiness,
+  type AiRow,
+  type AiTidyController,
+  type AiTidyState,
+  type CleanedText,
+  type CleanUpController,
+  type OrganizeController,
+  type OrganizeSuggestion,
+  type Recipe,
+} from '@coquina/core';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { BackBar, Button, Chip } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+import { undoText } from './TidyScreens';
+
+const TIDY_SIGN_IN = 'Sign in to use advanced features.';
+const TIDY_OFFLINE = "Can't reach advanced features right now. Connect to the internet and try again.";
+const TIDY_NONE_LEFT = 'You have no advanced feature uses left for now.';
+const TIDY_NOT_ON = "This isn't switched on yet.";
+const KEEPS_GOING = 'You can leave this screen. It keeps going, and what is done so far is kept even if Coquina is closed.';
+
+const uses = (n: number): string => (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`);
+const recipeCount = (n: number): string => (n === 1 ? '1 recipe' : `${n} recipes`);
+function priceOf(r: AiReadiness | null, needed: number): string {
+  const left = r !== null && r.kind === 'Ready' ? usesLeft(r.quota) : needed;
+  return left >= 1 && left < needed ? `Uses up to ${uses(left)}.` : `Uses ${uses(needed)}.`;
+}
+
+function Note({ bold, text, warn }: { bold?: string; text: string; warn?: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.note, { backgroundColor: warn ? t.tertiaryContainer : t.surfaceContainerHigh }]}>
+      <Text style={{ color: t.onSurface }}>
+        {bold ? <Text style={{ fontWeight: '700' }}>{bold} </Text> : null}
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+function Muted({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{children}</Text>;
+}
+
+function BeforeAfter({ before, after }: { before: string; after: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Now</Text>
+      <Text style={{ color: t.onSurfaceVariant }}>{before.trim() === '' ? '(none)' : before}</Text>
+      <Text style={{ color: t.primary, fontSize: 12 }}>Suggested</Text>
+      <Text style={{ color: t.onSurface }}>{after.trim() === '' ? '(none)' : after}</Text>
+    </View>
+  );
+}
+
+function Tick({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
+      <Text style={{ color: on ? t.primary : t.onSurfaceVariant, fontSize: 20 }}>{on ? '☑' : '☐'}</Text>
+      <Text style={{ color: t.onSurface, flex: 1 }} numberOfLines={2}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** What a run costs, or why it can't run (Flutter AiCost). */
+function AiCost<T>({ vm, s, needed, onSignIn }: { vm: AiTidyController<T>; s: AiTidyState<T>; needed: number; onSignIn: () => void }) {
+  const r = s.readiness;
+  if (r === null) return <Muted>Checking how many advanced feature uses you have…</Muted>;
+  if (r.kind === 'SignedOut') return <Problem text={TIDY_SIGN_IN} button="Sign in" onPress={onSignIn} />;
+  if (r.kind === 'Offline') return <Problem text={TIDY_OFFLINE} button="Try again" onPress={() => vm.check()} />;
+  if (r.kind === 'NotOnYet') return <Problem text={TIDY_NOT_ON} button="Try again" onPress={() => vm.check()} />;
+  const left = usesLeft(r.quota);
+  const text =
+    left <= 0 ? TIDY_NONE_LEFT : needed === 0 ? 'Pick some recipes first.' : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+  return <Note bold={needed > 0 ? priceOf(r, needed) : ''} text={text} warn={needed > left || left <= 0} />;
+}
+
+function Problem({ text, button, onPress }: { text: string; button: string; onPress: () => void }) {
+  return (
+    <View style={{ gap: space.sm }}>
+      <Note text={text} warn />
+      <Button label={button} kind="outlined" onPress={onPress} />
+    </View>
+  );
+}
+
+/** Todd's change (1.0.34): one tap runs every new or edited recipe, with one review at the end. */
+function OneTapRun<T>({ vm, verb }: { vm: AiTidyController<T>; verb: string }) {
+  const t = useTheme();
+  const [fresh, done] = useStateFlow(vm.doneCounts);
+  return (
+    <View style={{ gap: space.xs }}>
+      <Button label={fresh === 0 ? 'All recipes done' : `${verb} all new (${fresh})`} onPress={() => fresh > 0 && vm.runAllNew()} kind={fresh === 0 ? 'outlined' : 'filled'} />
+      <Muted>
+        {done === 0
+          ? 'New and edited recipes. Runs in the background, with one review at the end.'
+          : `Runs in the background, with one review at the end. ${recipeCount(done)} done before are skipped until you edit them.`}
+      </Muted>
+      {done > 0 && (
+        <Pressable onPress={() => vm.forgetDone()} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: t.primary }}>Start over (include them again)</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function Scaffold({ title, onBack, children, footer }: { title: string; onBack: () => void; children: ReactNode; footer?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={title} onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
+      {footer !== undefined && <View style={styles.footer}>{footer}</View>}
+    </View>
+  );
+}
+
+function Pick<T>({ vm, s, header, button, onSignIn }: { vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; button: string; onSignIn: () => void }) {
+  const needed = vm.needed(s);
+  const can = s.readiness !== null && s.readiness.kind === 'Ready' && usesLeft(s.readiness.quota) > 0 && needed > 0;
+  return (
+    <>
+      {header}
+      {s.selected.size > 0 && <Text>{runSizeLabel(s.selected.size, needed)}</Text>}
+      <AiCost vm={vm} s={s} needed={needed} onSignIn={onSignIn} />
+      {s.loaded && s.recipes.length === 0 && <Muted>Your box is empty.</Muted>}
+      {s.recipes.map((r) => (
+        <Tick key={r.id} on={s.selected.has(r.id)} label={r.title} onPress={() => vm.toggle(r.id)} />
+      ))}
+      {needed > 0 && <Text style={{ fontWeight: '600' }}>{priceOf(s.readiness, needed)}</Text>}
+      <Button label={button} onPress={() => can && void vm.run()} kind={can ? 'filled' : 'outlined'} />
+    </>
+  );
+}
+
+function Running<T>({ vm, s }: { vm: AiTidyController<T>; s: AiTidyState<T> }) {
+  const t = useTheme();
+  const [done, total] = s.progress;
+  const recipes = s.selected.size;
+  const label = batchProgressLabel(done, total, vm.batchSize, recipes);
+  const left = timeLeftLabel(done, total, vm.runElapsed);
+  return (
+    <View style={{ gap: space.md }} accessibilityLiveRegion="polite">
+      <Text style={{ color: t.onSurface }}>{label ?? 'Asking advanced features'}</Text>
+      <ActivityIndicator color={t.primary} />
+      <Muted>{left ?? FunctionsAiGateway.workingMessage}</Muted>
+      <Muted>{KEEPS_GOING}</Muted>
+      <Button label={s.stopping ? 'Cancelling after this one…' : 'Cancel'} kind="outlined" onPress={() => vm.stopRun()} />
+    </View>
+  );
+}
+
+function Review<T>({ vm, s, header, button, row, onDone }: { vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; button: string; row: (r: AiRow<T>) => ReactNode; onDone: () => void }) {
+  const t = useTheme();
+  const stoppedText = s.stopped === null ? null : s.stopped === FunctionsAiGateway.notOnYetMessage && s.used > 0 ? TIDY_NOT_ON : s.stopped;
+  return (
+    <>
+      {stoppedText !== null && <Note bold="Stopped early." text={s.rows.length > 0 ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
+      <Muted>Used {uses(s.used)}. Nothing has been changed yet.</Muted>
+      {s.rows.length === 0 && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
+      {s.rows.length > 0 && header}
+      {s.error !== null && <Text style={{ color: t.error }}>{s.error}</Text>}
+      {s.rows.length > 0 && (
+        <Pressable onPress={() => !s.busy && vm.reset()} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: t.primary }}>Throw these suggestions away</Text>
+        </Pressable>
+      )}
+      {s.rows.map((r) => (
+        <View key={r.recipe.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+          {row(r)}
+        </View>
+      ))}
+      {s.skipped.length > 0 && (
+        <View style={{ gap: 4 }}>
+          <Text style={{ color: t.onSurface, fontWeight: '600' }}>Left as they were</Text>
+          {s.skipped.map(([title, why], i) => (
+            <Muted key={`${title}-${i}`}>
+              {title}: {why}
+            </Muted>
+          ))}
+        </View>
+      )}
+      {s.rows.length > 0 ? (
+        <Button label={button} onPress={() => vm.applyAccepted()} kind={!s.busy && vm.toApply(s).length > 0 ? 'filled' : 'outlined'} />
+      ) : (
+        <Button
+          label="Done"
+          onPress={() => {
+            vm.reset();
+            onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Done<T>({ vm, s, onBack }: { vm: AiTidyController<T>; s: AiTidyState<T>; onBack: () => void }) {
+  const result = s.result!;
+  return (
+    <>
+      <Note bold={s.undone !== null ? 'Undone.' : `Changed ${recipeCount(result.changed)}.`} text={s.undone === null ? '' : undoText(s.undone)} />
+      {result.stale.length > 0 && <Note bold="Left alone:" text={`${result.stale.join(', ')}. Changed since you looked, so nothing was overwritten.`} />}
+      {s.undone === null && result.batchId !== null && <Button label="Undo all of it" kind="outlined" onPress={() => vm.undo()} />}
+      <Button
+        label="Done"
+        onPress={() => {
+          vm.reset();
+          onBack();
+        }}
+      />
+    </>
+  );
+}
+
+const labels = (r: Recipe): string => [...r.courses.map((c) => COURSE_LABELS[c]), ...r.tags].join(' · ');
+const sameSet = (a: ReadonlySet<string>, b: readonly Recipe[]): boolean => a.size === b.length && b.every((r) => a.has(r.id));
+
+export function OrganizeScreen({ vm, onBack, onSignIn }: { vm: OrganizeController; onBack: () => void; onSignIn: () => void }) {
+  const t = useTheme();
+  const s = useStateFlow(vm.state);
+  const missing = s.recipes.filter((r) => vm.startSelected(r));
+  return (
+    <Scaffold title="Organize" onBack={onBack}>
+      {s.stage === 'PICK' && (
+        <Pick
+          vm={vm}
+          s={s}
+          onSignIn={onSignIn}
+          button={`Suggest for ${recipeCount(s.selected.size)}`}
+          header={
+            <>
+              <OneTapRun vm={vm} verb="Organize" />
+              <Text style={{ color: t.onSurface }}>Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.</Text>
+              <View style={styles.row}>
+                <Chip label={`Missing details (${missing.length})`} selected={sameSet(s.selected, missing)} onPress={() => vm.selectOnly(missing)} />
+                <Chip label={`All (${s.recipes.length})`} selected={sameSet(s.selected, s.recipes)} onPress={() => vm.selectOnly(s.recipes)} />
+              </View>
+            </>
+          }
+        />
+      )}
+      {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
+      {s.stage === 'REVIEW' && (
+        <Review<OrganizeSuggestion>
+          vm={vm}
+          s={s}
+          onDone={onBack}
+          button={`Apply to ${recipeCount(vm.toApply(s).length)}`}
+          header={
+            <View style={[styles.row, { justifyContent: 'space-between' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>Replace what's there</Text>
+                <Muted>Off: only adds. On: the new courses and tags take the place of the old ones.</Muted>
+              </View>
+              <Switch value={s.replace} onValueChange={(on) => vm.setReplace(on)} />
+            </View>
+          }
+          row={(row) => {
+            const next = TidyFilters.applyOrganize(row.recipe, row.value, s.replace);
+            const same = recipeEquals(next, row.recipe);
+            return (
+              <>
+                <Tick on={row.accepted === true} label={row.recipe.title} onPress={() => vm.setAccepted(row.recipe.id, row.accepted !== true)} />
+                {same ? <Muted>Already organized.</Muted> : <BeforeAfter before={labels(row.recipe)} after={labels(next)} />}
+              </>
+            );
+          }}
+        />
+      )}
+      {s.stage === 'DONE' && <Done vm={vm} s={s} onBack={onBack} />}
+    </Scaffold>
+  );
+}
+
+export function CleanUpScreen({ vm, onBack, onSignIn }: { vm: CleanUpController; onBack: () => void; onSignIn: () => void }) {
+  const t = useTheme();
+  const s = useStateFlow(vm.state);
+  return (
+    <Scaffold title="Clean up" onBack={onBack}>
+      {s.stage === 'PICK' && (
+        <Pick
+          vm={vm}
+          s={s}
+          onSignIn={onSignIn}
+          button={`Clean up ${recipeCount(s.selected.size)}`}
+          header={
+            <>
+              <OneTapRun vm={vm} verb="Clean up" />
+              <Text style={{ color: t.onSurface }}>Or pick recipes to clean up. 1 advanced feature use per recipe.</Text>
+              <Pressable onPress={() => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])} accessibilityRole="button" hitSlop={8}>
+                <Text style={{ color: t.primary }}>{s.selected.size === 0 ? 'Select all' : 'Select none'}</Text>
+              </Pressable>
+            </>
+          }
+        />
+      )}
+      {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
+      {s.stage === 'REVIEW' && (
+        <Review<CleanedText>
+          vm={vm}
+          s={s}
+          onDone={onBack}
+          button={`Save ${recipeCount(s.rows.filter((r) => r.accepted === true).length)}`}
+          header={null}
+          row={(row) => (
+            <>
+              <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{row.recipe.title}</Text>
+              {CleanUpLogic.diff(row.recipe, row.value).map((c, i) => (
+                <BeforeAfter key={i} before={c.before} after={c.after} />
+              ))}
+              <View style={styles.row}>
+                <Chip label="Accept" selected={row.accepted === true} onPress={() => vm.setAccepted(row.recipe.id, true)} />
+                <Chip label="Skip" selected={row.accepted === false} onPress={() => vm.setAccepted(row.recipe.id, false)} />
+              </View>
+            </>
+          )}
+        />
+      )}
+      {s.stage === 'DONE' && <Done vm={vm} s={s} onBack={onBack} />}
+    </Scaffold>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
+  footer: { padding: space.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  card: { borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.sm },
+  note: { borderRadius: radius.md, padding: space.md },
+  tick: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48 },
+});

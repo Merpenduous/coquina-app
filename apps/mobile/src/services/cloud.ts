@@ -7,7 +7,12 @@ import {
   AiCallErrors,
   AiCallException,
   AiGate,
+  CleanUpController,
   CloudSyncGate,
+  OrganizeController,
+  TidyAi,
+  TidyDoneStore,
+  TidyRunFile,
   FunctionsAiGateway,
   type AgreementsRemote,
   type AiCallable,
@@ -37,6 +42,8 @@ export interface Cloud {
   /** Every advanced feature asks through this (consent, the actions balance, then the server). */
   readonly ai: AiGate;
   readonly agreements: AccountAgreements;
+  /** Organize and Clean up: as long as the app, so a run keeps going when its screen is left. */
+  readonly tidyRuns: { readonly organize: OrganizeController; readonly cleanUp: CleanUpController };
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -90,6 +97,24 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   });
   const ai = new AiGate(functions, agreements, uid);
   ai.askConsent = askAiConsent;
-  cloud = { sync, gate, scheduler, ai, agreements };
+  const tidyAi = new TidyAi(ai, () => uid() !== null, { offlineWaits: TidyAi.appOfflineWaits, batchCleanUp: true });
+  const files = paths.filesDir;
+  const tidyRuns = {
+    organize: new OrganizeController({
+      data,
+      auth,
+      tidyAi,
+      runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'organize')),
+      done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'organize')),
+    }),
+    cleanUp: new CleanUpController({
+      data,
+      auth,
+      tidyAi,
+      runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'cleanup')),
+      done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'cleanup'), false),
+    }),
+  };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns };
   return cloud;
 }

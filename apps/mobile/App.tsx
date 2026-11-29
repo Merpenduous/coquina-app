@@ -4,7 +4,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SharedText, signedInUserName, type DataContainer } from '@coquina/core';
+import { MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -13,10 +13,14 @@ import { useStateFlow } from './src/ui/hooks';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
-import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen } from './src/ui/screens/TidyScreens';
+import { CleanUpScreen, OrganizeScreen } from './src/ui/screens/AiTidyScreens';
+import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { space, useTheme } from './src/ui/theme';
+
+/** The data could not open: no advanced features to offer. */
+const NO_ADVANCED = new MutableStateFlow(false);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
 const TABS: readonly { tab: Tab; icon: string }[] = [
@@ -33,7 +37,7 @@ export default function App() {
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
   /** Tidy up: its home, or one of its tools. */
-  const [tidy, setTidy] = useState<'HOME' | 'DUPLICATES' | 'PANTRY' | null>(null);
+  const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
   const [editor, setEditor] = useState<{ id: string | null; url?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
@@ -45,6 +49,7 @@ export default function App() {
   }, []);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
+  const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -127,6 +132,11 @@ export default function App() {
     );
   }
   const data = opened.data;
+  const cloud = cloudFor(data, auth);
+  const openAccount = (): void => {
+    setTidy(null);
+    setAccount(true);
+  };
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -147,8 +157,12 @@ export default function App() {
           <DuplicatesScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'PANTRY' ? (
           <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
-        ) : tidy === 'HOME' ? (
-          <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} />
+        ) : tidy === 'ORGANIZE' && cloud !== null ? (
+          <OrganizeScreen vm={cloud.tidyRuns.organize} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy === 'CLEAN_UP' && cloud !== null ? (
+          <CleanUpScreen vm={cloud.tidyRuns.cleanUp} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy !== null ? (
+          <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
