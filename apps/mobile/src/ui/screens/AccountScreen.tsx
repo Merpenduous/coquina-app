@@ -9,6 +9,7 @@ import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
+import { PhotoBackupSection } from './PhotoBackupSection';
 
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
@@ -107,6 +108,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
           </View>
         )}
 
+        {cloud !== null && <PhotoBackupSection data={data} photos={cloud.photos} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
         {cloud !== null && (
           <Pressable onPress={() => setFamilyOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>

@@ -10,6 +10,8 @@ import {
   AiGate,
   CleanUpController,
   CloudPhotos,
+  PhotoUpload,
+  fromFirestore,
   CloudSyncGate,
   FamilyService,
   FamilyTables,
@@ -30,7 +32,7 @@ import {
   type DataContainer,
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { doc, getDoc, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
+import { collection, doc, getDoc, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 import { expoFiles } from '../data/expoFiles';
@@ -40,6 +42,7 @@ import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
 import { firebasePhotoStore } from './photoStore';
+import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
 import { setCloudPhotos } from '../ui/components';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
@@ -60,6 +63,8 @@ export interface Cloud {
   readonly groups: GroupsRepository;
   /** Family: one plan and one grocery list for a household (follows the signed-in account). */
   readonly family: FamilyService;
+  /** Photo backup: this phone's own photos up to the person's private Storage folder. */
+  readonly photos: PhotoUpload;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -145,6 +150,26 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.
   const photoStore = firebasePhotoStore(expoFiles, paths.cacheDir);
   setCloudPhotos(new CloudPhotos(expoFiles, `${paths.cacheDir}/${CloudPhotos.dirName}`, () => photoStore, uid));
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family };
+  const photos = new PhotoUpload(data.db, data.recipes, data.settings, auth, data.syncOutbox, expoFiles, paths.filesDir, () => photoStore, data.clock, jpegPhotoEncoder(expoFiles), {
+    // After a reinstall the cooks that had a photo come back from users/{uid}/cooks.
+    cookDocs: async (u) => {
+      try {
+        const snap = await getDocs(collection(getFirestore(), `users/${u}/cooks`));
+        return snap.docs.map((d) => ({ id: d.id, doc: fromFirestore(d.data() ?? {}), modifiedMicros: null }));
+      } catch {
+        return null;
+      }
+    },
+  });
+  photos.scheduler = new ForegroundPhotoRunner(() => photos);
+  // A recipe or a photo changed: worked out again a moment later (Flutter's 5 s settle).
+  let settle: ReturnType<typeof setTimeout> | null = null;
+  const changed = (): void => {
+    if (settle !== null) clearTimeout(settle);
+    settle = setTimeout(() => photos.kickOnResume(), 5000);
+  };
+  data.recipes.observe(changed);
+  auth.signedInUser.subscribe(changed);
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos };
   return cloud;
 }
