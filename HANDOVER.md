@@ -34,6 +34,8 @@ tools/           gradle-locked.ps1
 
 | Date | Phase | State |
 |---|---|---|
+| 2026-11-29 | 1: shared core (started) | Kotlin number/string semantics (`kotlin/`), units, parsing (IngredientParser, TimerDetector, PasteSplitter, StepLinker), grocery (merge keys, aisles, fromRecipe, merge, display, shareText, skipPantry), pantry name matching + PantryIndex.matching, grocery/pantry models with Kotlin toString and kotlinx JSON. Every case of units_parity, parsing_parity and grocery_parity (Kotlin-recorded) passes; 40 tests. Not yet: MeijerSearch, the rest of pantry, cooking, tidy, meal trains, Cook Together, AI, full Recipe model, sync merge. |
+| 2026-11-29 | 0: builds | `.dev` debug and standalone release APKs build (2.0.0, 1000). Release builds must use `tools\build-short-path.ps1` (CMake hits the Windows path limit under the real path). EAS project @bluegrass-digital-strategies/coquina linked (projectId + updates URL in app.config.ts, channels in eas.json). Not yet run on a phone. |
 | 2026-11-29 | 0: setup + spike | Monorepo, Expo app with the real ids, React Native Firebase (app, auth), expo-sqlite, expo-updates (runtime version = fingerprint). Core: DataStore codec (byte-exact against the androidx.datastore and Dart fixtures), Room schema open/check (against Room's exported 6.json), AppPaths. 15 tests pass, typecheck clean. App: a read-only takeover check screen (paths, recipe.db check + row counts, settings keys). Not yet: a dev build on a phone, EAS project, sign-in. |
 
 ## Next

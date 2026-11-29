@@ -8,3 +8,5 @@ export * from './model/units';
 export * from './units/units';
 export * from './parse/parsing';
 export * from './grocery/merger';
+export * from './model/models';
+export * from './pantry/names';
