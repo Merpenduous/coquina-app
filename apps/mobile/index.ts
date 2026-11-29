@@ -1,3 +1,4 @@
+import './src/polyfills'; // first: the core needs TextDecoder at load time
 import { registerRootComponent } from 'expo';
 
 import App from './App';

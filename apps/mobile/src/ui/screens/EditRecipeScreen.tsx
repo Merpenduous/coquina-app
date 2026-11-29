@@ -1,31 +1,173 @@
-// Add a recipe ("Write my own": paste it all, or type it in) and the check screen it leads to, which is also Edit
-// (Flutter features/add write_own_screen.dart and check_screen.dart). The rules are the core's recipeEditor.
+// Add a recipe (from a link, or "Write my own": paste it all, or type it in) and the check screen they lead to, which
+// is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
+// are the core's recipeEditor and importer.
 import {
   checkedRecipe,
   checkFieldsOf,
   COURSE_LABELS,
   COURSES,
   digitsOnly,
+  draftToRecipe,
   DuplicateChecker,
+  IMPORT_ERROR_MESSAGES,
+  importExtras,
   lineItems,
   splitPaste,
   typedToRecipe,
+  WebRecipeImporter,
   type CheckFields,
   type Course,
   type DataContainer,
+  type ImportError,
   type Recipe,
+  type RecipePart,
 } from '@coquina/core';
-import { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BackBar, Button, Chip } from '../components';
 import { radius, space, useTheme } from '../theme';
 
 type Mode = 'paste' | 'type';
+type Start = 'choose' | 'link' | 'own';
 
-export function EditRecipeScreen({ data, editingId, onDone }: { data: DataContainer; editingId: string | null; onDone: (savedId: string | null) => void }) {
+const PART_WORDS: Record<RecipePart, string> = {
+  TITLE: 'title',
+  INGREDIENTS: 'ingredients',
+  STEPS: 'steps',
+  PHOTO: 'photo',
+  TIMES: 'cooking times',
+  SERVINGS: 'servings',
+};
+
+/** Flutter CheckUiState.missingNote: plain words for what the page didn't give us; null when nothing is missing. */
+export function missingNote(missing: readonly RecipePart[]): string | null {
+  const names = missing.map((p) => PART_WORDS[p]);
+  if (names.length === 0) return null;
+  const list =
+    names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} or ${names[1]}` : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+  return `We couldn't find the ${list} on this page.`;
+}
+
+export function EditRecipeScreen({
+  data,
+  editingId,
+  onDone,
+  initialUrl,
+}: {
+  data: DataContainer;
+  editingId: string | null;
+  onDone: (savedId: string | null) => void;
+  /** A link shared into the app: opens straight on Import with it filled in. */
+  initialUrl?: string | null;
+}) {
   const editing = editingId === null ? null : data.recipes.get(editingId);
-  const [base, setBase] = useState<Recipe | null>(editing);
-  return base === null ? <WriteOwn onClose={() => onDone(null)} onNext={setBase} /> : <Check data={data} base={base} editingId={editing === null ? null : editingId} onDone={onDone} />;
+  const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
+  const [start, setStart] = useState<Start>(initialUrl ? 'link' : 'choose');
+  if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} />;
+  if (start === 'link')
+    return <ImportLink initialUrl={initialUrl ?? ''} onClose={() => onDone(null)} onWriteOwn={() => setStart('own')} onNext={(recipe, note) => setBase({ recipe, note })} />;
+  if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
+  return <Choose onClose={() => onDone(null)} onPick={setStart} />;
+}
+
+function Choose({ onClose, onPick }: { onClose: () => void; onPick: (s: Start) => void }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Add a recipe" onBack={onClose} />
+      <View style={styles.body}>
+        <Button label="Import from a link" onPress={() => onPick('link')} />
+        <Button label="Write my own" onPress={() => onPick('own')} />
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Paste a link from any recipe site, or paste or type a recipe yourself.</Text>
+      </View>
+    </View>
+  );
+}
+
+const importer = new WebRecipeImporter();
+
+function ImportLink({
+  initialUrl,
+  onClose,
+  onWriteOwn,
+  onNext,
+}: {
+  initialUrl: string;
+  onClose: () => void;
+  onWriteOwn: () => void;
+  onNext: (r: Recipe, note: string | null) => void;
+}) {
+  const t = useTheme();
+  const [url, setUrl] = useState(initialUrl);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState<ImportError | null>(null);
+  const run = useRef(0);
+  const canImport = url.trim() !== '' && !loading;
+
+  const go = async (): Promise<void> => {
+    if (!canImport) return;
+    const mine = ++run.current;
+    setLoading(true);
+    setFailed(null);
+    try {
+      const r = await importer.import(url, () => run.current !== mine);
+      if (run.current !== mine) return;
+      if (r.kind === 'failure') setFailed(r.error);
+      else onNext(draftToRecipe(r.parsed.draft, importExtras(r.parsed)), missingNote(r.parsed.missing));
+    } catch {
+      // cancelled
+    } finally {
+      if (run.current === mine) setLoading(false);
+    }
+  };
+  const cancel = (): void => {
+    run.current++;
+    setLoading(false);
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Import a recipe" onBack={onClose} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Recipe link</Text>
+        <TextInput
+          value={url}
+          onChangeText={(s) => {
+            setUrl(s);
+            setFailed(null);
+          }}
+          editable={!loading}
+          placeholder="https://"
+          placeholderTextColor={t.onSurfaceVariant}
+          keyboardType="url"
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          onSubmitEditing={() => void go()}
+          accessibilityLabel="Recipe link"
+          style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+        />
+        {loading ? (
+          <View style={{ gap: space.sm }} accessibilityLiveRegion="polite">
+            <Text style={{ color: t.onSurface }}>Reading the page…</Text>
+            <ActivityIndicator color={t.primary} />
+            <Button label="Cancel" onPress={cancel} />
+          </View>
+        ) : failed !== null ? (
+          <View style={{ gap: space.sm }} accessibilityLiveRegion="polite">
+            <View style={[styles.note, { backgroundColor: t.tertiaryContainer }]}>
+              <Text style={{ color: t.onSurface }}>{IMPORT_ERROR_MESSAGES[failed]}</Text>
+            </View>
+            <Button label="Try again" onPress={() => void go()} />
+            <Button label="Write it in instead" onPress={onWriteOwn} />
+          </View>
+        ) : (
+          <Button label="Import" onPress={() => void go()} />
+        )}
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>We read one page and keep the link to the original site.</Text>
+      </ScrollView>
+    </View>
+  );
 }
 
 function Field({ label, value, onChange, multiline, numeric, error }: { label: string; value: string; onChange: (s: string) => void; multiline?: boolean; numeric?: boolean; error?: string | null }) {
@@ -138,7 +280,19 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   );
 }
 
-function Check({ data, base, editingId, onDone }: { data: DataContainer; base: Recipe; editingId: string | null; onDone: (savedId: string | null) => void }) {
+function Check({
+  data,
+  base,
+  note,
+  editingId,
+  onDone,
+}: {
+  data: DataContainer;
+  base: Recipe;
+  note: string | null;
+  editingId: string | null;
+  onDone: (savedId: string | null) => void;
+}) {
   const t = useTheme();
   const [f, setF] = useState<CheckFields>(() => checkFieldsOf(base));
   const [tag, setTag] = useState('');
@@ -161,6 +315,11 @@ function Check({ data, base, editingId, onDone }: { data: DataContainer; base: R
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title={editingId === null ? 'Check the recipe' : 'Edit recipe'} onBack={() => onDone(null)} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {note !== null && (
+          <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh }]}>
+            <Text style={{ color: t.onSurface }}>{note}</Text>
+          </View>
+        )}
         {duplicate !== null && (
           <View style={[styles.note, { backgroundColor: t.tertiaryContainer }]}>
             <Text style={{ color: t.onSurface }}>
