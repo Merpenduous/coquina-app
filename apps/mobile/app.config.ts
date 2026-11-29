@@ -16,12 +16,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: isDev ? 'Coquina Dev' : 'Coquina',
   slug: 'coquina',
+  // Expo organization that owns the EAS project (builds, updates).
+  owner: 'bluegrass-digital-strategies',
   scheme: 'coquina',
   version: VERSION,
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
+  // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
+  extra: { eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' } },
+  updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
   ios: {
     bundleIdentifier: id,
     buildNumber: String(BUILD),
