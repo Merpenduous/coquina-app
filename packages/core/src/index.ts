@@ -55,3 +55,5 @@ export * from './suggest/suggestions';
 export * from './photo/photoBackup';
 export * from './misc/boundedCache';
 export * from './misc/accountDeletion';
+export * from './kotlin/stateFlow';
+export * from './cloud/advancedFeature';
