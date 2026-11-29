@@ -10,6 +10,8 @@ import {
   AiGate,
   CleanUpController,
   CloudSyncGate,
+  FileGroupsCache,
+  GroupsRepository,
   OrganizeController,
   TidyAi,
   TidyDoneStore,
@@ -32,6 +34,7 @@ import { expoFiles } from '../data/expoFiles';
 import { askAiConsent } from '../ui/aiConsent';
 import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
+import { firestoreGroupsRemote } from './groupsRemote';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
 const FUNCTIONS_REGION = 'us-central1';
@@ -47,6 +50,8 @@ export interface Cloud {
   readonly tidyRuns: { readonly organize: OrganizeController; readonly cleanUp: CleanUpController };
   /** The screens' RecipeAi: Simplify on the server, the kitchen rules when it can't help. */
   readonly recipeAi: AiBackedRecipeAi;
+  /** Groups: shared recipe boxes, votes, invites (follows the signed-in account). */
+  readonly groups: GroupsRepository;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -118,6 +123,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       done: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'cleanup'), false),
     }),
   };
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai) };
+  const groupsRemote = firestoreGroupsRemote();
+  const groups = new GroupsRepository(auth, () => groupsRemote, new FileGroupsCache(expoFiles, files), data.syncOutbox, data.clock);
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups };
   return cloud;
 }

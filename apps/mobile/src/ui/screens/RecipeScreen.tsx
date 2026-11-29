@@ -26,6 +26,7 @@ export function RecipeScreen({
   onEdit,
   ai,
   advanced,
+  extra,
 }: {
   data: DataContainer;
   id: string;
@@ -35,6 +36,8 @@ export function RecipeScreen({
   ai: RecipeAi;
   /** The Simplify card shows only while Advanced features are on (Todd's change, 1.0.16). */
   advanced: boolean;
+  /** More actions under the recipe (Share with a group). */
+  extra?: (r: Recipe) => React.ReactNode;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
@@ -257,6 +260,7 @@ export function RecipeScreen({
             )}
             <Button label="Add to grocery list" kind="outlined" onPress={addToList} />
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
+            {extra?.(recipe)}
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
             <Pressable onPress={remove} accessibilityRole="button" style={{ paddingVertical: space.md }}>

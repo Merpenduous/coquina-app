@@ -1,0 +1,510 @@
+// Groups (Flutter features/groups: groups_screen, group_detail_screen, group_recipe_screen, group_parts,
+// group_vote_row): your groups, create or join one, invites; a group's members, invite code and shared box; one shared
+// recipe with the group's votes; and sharing a recipe of yours into a group. Same words as Flutter.
+import {
+  displayFull,
+  GroupRecipes,
+  Groups,
+  InviteCodes,
+  IngredientFormatter,
+  newId,
+  Ratings,
+  MY_BOX,
+  copyRecipe,
+  type AuthService,
+  type DataContainer,
+  type Group,
+  type GroupInvite,
+  type GroupRecipe,
+  type GroupResult,
+  type GroupsRepository,
+  type Recipe,
+} from '@coquina/core';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
+import { useObserved, useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+
+/** A shared box, live (the remote listener is attached while a screen shows it). */
+export function useGroupRecipes(groups: GroupsRepository, groupId: string | null): GroupRecipe[] {
+  const [list, setList] = useState<GroupRecipe[]>(() => (groupId === null ? [] : groups.recipesNow(groupId)));
+  useEffect(() => {
+    if (groupId === null) return setList([]);
+    const sub = groups.observeRecipes(groupId, setList);
+    return () => sub.close();
+  }, [groups, groupId]);
+  return list;
+}
+
+const resultText = (r: GroupResult): string | null => (r.kind === 'Ok' ? r.message : r.kind === 'Failed' ? r.message : 'Sign in (Settings) to use groups.');
+
+function Note({ text, warn }: { text: string; warn?: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.note, { backgroundColor: warn ? t.tertiaryContainer : t.surfaceContainerHigh }]}>
+      <Text style={{ color: t.onSurface }}>{text}</Text>
+    </View>
+  );
+}
+
+function Field({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (s: string) => void; placeholder?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={t.onSurfaceVariant}
+        accessibilityLabel={label}
+        autoCapitalize={label === 'Invite code' ? 'characters' : 'sentences'}
+        style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+      />
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ the tab
+
+export function GroupsTab({ groups, auth, onOpen, onAccount }: { groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void }) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const list = useStateFlow(groups.groups);
+  const pendingJoin = useStateFlow(groups.pendingJoinCode);
+  const invites = useObserved<GroupInvite[]>((cb) => groups.observeInvites(cb), [], [groups, user?.uid]);
+  const [mode, setMode] = useState<'none' | 'create' | 'join'>(pendingJoin !== null ? 'join' : 'none');
+  const [name, setName] = useState('');
+  const [code, setCode] = useState(pendingJoin ?? '');
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (pendingJoin !== null && user !== null) {
+      setCode(groups.consumeJoinCode() ?? '');
+      setMode('join');
+    }
+  }, [pendingJoin, user, groups]);
+
+  const act = async (run: () => Promise<GroupResult>, then?: (r: GroupResult) => void): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await run();
+      setMessage(resultText(r));
+      then?.(r);
+    } catch {
+      setMessage("That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <TabBar title="Groups" />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {user === null ? (
+          <>
+            <Text style={{ color: t.onSurface }}>Share a recipe box with family or friends and vote on favorites.</Text>
+            <Note text="Groups need you to sign in, so everyone sees the same box. Everything else works without it." />
+            {pendingJoin !== null && <Note text={`Sign in to join ${InviteCodes.display(pendingJoin)}.`} warn />}
+            <Button label="Account" onPress={onAccount} />
+          </>
+        ) : (
+          <>
+            {invites.map((i) => (
+              <View key={i.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>
+                  {i.fromName} invited you to {i.groupName}
+                </Text>
+                <View style={styles.row}>
+                  <Button label="Join" onPress={() => void act(() => groups.acceptInvite(i), (r) => r.kind === 'Ok' && r.group !== null && onOpen(r.group.id))} />
+                  <Button label="No thanks" kind="outlined" onPress={() => void groups.dismissInvite(i)} />
+                </View>
+              </View>
+            ))}
+            {list.length > 0 && <Text style={[styles.h2, { color: t.onSurface }]}>Your groups</Text>}
+            {list.map((g) => (
+              <Pressable key={g.id} onPress={() => onOpen(g.id)} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{g.name}</Text>
+                <Text style={{ color: t.onSurfaceVariant }}>
+                  {g.members.length} {g.members.length === 1 ? 'member' : 'members'}
+                  {Groups.isOwner(g, user.uid) ? ' · you own it' : ''}
+                </Text>
+              </Pressable>
+            ))}
+            {list.length === 0 && <Text style={{ color: t.onSurface }}>Share a recipe box with family or friends and vote on favorites.</Text>}
+            <View style={styles.row}>
+              <Chip label="Create a group" selected={mode === 'create'} onPress={() => setMode(mode === 'create' ? 'none' : 'create')} />
+              <Chip label="Join with a code" selected={mode === 'join'} onPress={() => setMode(mode === 'join' ? 'none' : 'join')} />
+            </View>
+            {mode === 'create' && (
+              <View style={{ gap: space.sm }}>
+                <Field label="Group name" value={name} onChange={setName} placeholder='Like "Supper Club"' />
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Like "Supper Club". Share recipes, vote, and cook together.</Text>
+                <Button
+                  label="Create a group"
+                  onPress={() =>
+                    void act(
+                      () => groups.create(name),
+                      (r) => {
+                        if (r.kind === 'Ok' && r.group !== null) {
+                          setName('');
+                          setMode('none');
+                          onOpen(r.group.id);
+                        }
+                      },
+                    )
+                  }
+                />
+              </View>
+            )}
+            {mode === 'join' && (
+              <View style={{ gap: space.sm }}>
+                <Field label="Invite code" value={code} onChange={setCode} placeholder="ABCD 2345" />
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Type the 8-character code from the invite, like ABCD 2345.</Text>
+                <Button
+                  label="Join a group"
+                  onPress={() =>
+                    void act(
+                      () => groups.join(code),
+                      (r) => {
+                        if (r.kind === 'Ok') {
+                          setCode('');
+                          setMode('none');
+                          if (r.group !== null) onOpen(r.group.id);
+                        }
+                      },
+                    )
+                  }
+                />
+              </View>
+            )}
+            {message !== null && <Note text={message} />}
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ one group
+
+export function GroupDetailScreen({
+  groups,
+  data,
+  auth,
+  groupId,
+  onBack,
+  onOpenRecipe,
+}: {
+  groups: GroupsRepository;
+  data: DataContainer;
+  auth: AuthService;
+  groupId: string;
+  onBack: () => void;
+  onOpenRecipe: (recipeId: string) => void;
+}) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const list = useStateFlow(groups.groups);
+  const g = list.find((it) => it.id === groupId) ?? null;
+  const recipes = useGroupRecipes(groups, groupId);
+  const [message, setMessage] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  if (g === null || user === null) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <BackBar title="Group" onBack={onBack} />
+        <Empty title="This group isn't on this phone any more." body="" />
+      </View>
+    );
+  }
+  if (sharing) return <ShareRecipesScreen groups={groups} data={data} group={g} shared={recipes} onBack={() => setSharing(false)} onDone={(m) => (setSharing(false), setMessage(m))} />;
+
+  const owner = Groups.isOwner(g, user.uid);
+  const valid = Groups.inviteValid(g, Date.now());
+  const run = async (p: Promise<GroupResult>, after?: (r: GroupResult) => void): Promise<void> => {
+    const r = await p;
+    setMessage(resultText(r));
+    after?.(r);
+  };
+  const confirm = (title: string, body: string, button: string, go: () => void): void =>
+    Alert.alert(title, body, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: button, style: 'destructive', onPress: go },
+    ]);
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={g.name} onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {message !== null && <Note text={message} />}
+        <Button label="Share recipes" onPress={() => setSharing(true)} />
+        {recipes.length === 0 ? (
+          <Text style={{ color: t.onSurfaceVariant }}>No recipes shared yet. Tap Share recipes to add some of yours.</Text>
+        ) : (
+          recipes.map((r) => (
+            <Pressable key={r.recipe.id} onPress={() => onOpenRecipe(r.recipe.id)} accessibilityRole="button" style={styles.recipeRow}>
+              <RecipeTile recipe={r.recipe} size={56} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>{r.recipe.title}</Text>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{Ratings.summary(r, user.uid)}</Text>
+              </View>
+            </Pressable>
+          ))
+        )}
+
+        <Text style={[styles.h2, { color: t.onSurface }]}>Invite people</Text>
+        {valid && g.inviteCode !== null ? (
+          <>
+            <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700', letterSpacing: 2 }}>{InviteCodes.display(g.inviteCode)}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+              Send the link, or have them open Coquina {'>'} Groups {'>'} Join with a code. Codes work for {InviteCodes.EXPIRY_DAYS} days.
+            </Text>
+            <Button label="Share invite" kind="outlined" onPress={() => void Share.share({ message: InviteCodes.shareText(g.name, g.inviteCode!) })} />
+          </>
+        ) : (
+          <Text style={{ color: t.onSurfaceVariant }}>No working code. {owner ? 'Make a new one to invite people.' : 'Ask the owner for a new code.'}</Text>
+        )}
+        {owner && <Button label="New code" kind="outlined" onPress={() => void run(groups.regenerateInvite(g.id))} />}
+
+        <Text style={[styles.h2, { color: t.onSurface }]}>Members</Text>
+        {Groups.sortedMembers(g).map((m) => (
+          <View key={m.uid} style={styles.memberRow}>
+            <Text style={{ color: t.onSurface, flex: 1 }}>
+              {m.name}
+              {m.role === 'OWNER' ? ' (owner)' : ''}
+              {m.uid === user.uid ? ' (you)' : ''}
+            </Text>
+            {owner && m.uid !== user.uid && (
+              <Pressable
+                onPress={() => confirm(`Remove ${m.name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', () => void run(groups.removeMember(g.id, m.uid)))}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <Text style={{ color: t.error }}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+        {owner &&
+          (renaming === null ? (
+            <Button label="Rename group" kind="outlined" onPress={() => setRenaming(g.name)} />
+          ) : (
+            <View style={{ gap: space.sm }}>
+              <Field label="Group name" value={renaming} onChange={setRenaming} />
+              <Button label="Save" onPress={() => void run(groups.rename(g.id, renaming), (r) => r.kind === 'Ok' && setRenaming(null))} />
+            </View>
+          ))}
+        {owner ? (
+          g.members.length > 1 ? (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>You own this group. Remove the other members before deleting it.</Text>
+          ) : (
+            <Button label="Delete group" kind="outlined" onPress={() => confirm(`Delete ${g.name}?`, 'The group and its shared box go away. Your own recipes stay in My box.', 'Delete', () => void run(groups.leave(g.id), (r) => r.kind === 'Ok' && onBack()))} />
+          )
+        ) : (
+          <Button label="Leave group" kind="outlined" onPress={() => confirm(`Leave ${g.name}?`, "You'll stop seeing its shared box. Your own recipes stay in My box.", 'Leave', () => void run(groups.leave(g.id), (r) => r.kind === 'Ok' && onBack()))} />
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function ShareRecipesScreen({ groups, data, group, shared, onBack, onDone }: { groups: GroupsRepository; data: DataContainer; group: Group; shared: readonly GroupRecipe[]; onBack: () => void; onDone: (message: string) => void }) {
+  const t = useTheme();
+  const mine = useMemo(() => {
+    const there = new Set(shared.map((r) => r.recipe.id));
+    return data.recipes.all().filter((r) => !there.has(r.id));
+  }, [data, shared]);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const share = async (): Promise<void> => {
+    for (const r of mine.filter((it) => picked.has(it.id))) await groups.shareRecipe(group.id, r);
+    onDone(`Shared ${picked.size} recipe${picked.size === 1 ? '' : 's'} with "${group.name}".`);
+  };
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={`Share with ${group.name}`} onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body}>
+        {mine.length === 0 ? (
+          <Text style={{ color: t.onSurface }}>Every recipe of yours is already in this group.</Text>
+        ) : (
+          <>
+            <Text style={{ color: t.onSurfaceVariant }}>The group gets a copy. Your favorite, notes and rating stay yours.</Text>
+            <Pressable onPress={() => setPicked(picked.size === mine.length ? new Set() : new Set(mine.map((r) => r.id)))} accessibilityRole="button" hitSlop={8}>
+              <Text style={{ color: t.primary }}>{picked.size === mine.length ? 'Select none' : 'Select all'}</Text>
+            </Pressable>
+            {mine.map((r) => {
+              const on = picked.has(r.id);
+              return (
+                <Pressable
+                  key={r.id}
+                  onPress={() => {
+                    const next = new Set(picked);
+                    if (on) next.delete(r.id);
+                    else next.add(r.id);
+                    setPicked(next);
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  style={styles.recipeRow}
+                >
+                  <Text style={{ color: on ? t.primary : t.onSurfaceVariant, fontSize: 20 }}>{on ? '☑' : '☐'}</Text>
+                  <RecipeTile recipe={r} size={44} />
+                  <Text style={{ color: t.onSurface, flex: 1 }}>{r.title}</Text>
+                </Pressable>
+              );
+            })}
+          </>
+        )}
+      </ScrollView>
+      {picked.size > 0 && (
+        <View style={{ padding: space.lg }}>
+          <Button label={`Share ${picked.size}`} onPress={() => void share()} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ one shared recipe
+
+export function GroupRecipeScreen({
+  groups,
+  data,
+  auth,
+  groupId,
+  recipeId,
+  onBack,
+  onOpenOwn,
+}: {
+  groups: GroupsRepository;
+  data: DataContainer;
+  auth: AuthService;
+  groupId: string;
+  recipeId: string;
+  onBack: () => void;
+  onOpenOwn: (id: string) => void;
+}) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const units = useStateFlow(data.settings.unitSystem);
+  const recipes = useGroupRecipes(groups, groupId);
+  const gr = recipes.find((it) => it.recipe.id === recipeId) ?? null;
+  const g = groups.group(groupId);
+  const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  if (gr === null) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <BackBar title="Group recipe" onBack={onBack} />
+        <Empty title="This recipe isn't in the group's box any more." body="Whoever shared it may have taken it out." />
+      </View>
+    );
+  }
+  const r: Recipe = gr.recipe;
+  const mine = user !== null && gr.ownerUid === user.uid;
+  const myVote = GroupRecipes.myVote(gr, user?.uid);
+  const avg = GroupRecipes.average(gr);
+  const canTakeOut = user !== null && (mine || (g !== null && Groups.isOwner(g, user.uid)));
+
+  const saveCopy = (): void => {
+    setSaving(true);
+    const copy = data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: false, rating: null, createdAt: 0, updatedAt: 0 }));
+    setSaving(false);
+    onOpenOwn(copy.id);
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Group recipe" onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body}>
+        <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
+        <Text style={{ color: t.onSurfaceVariant }}>{mine ? 'You shared this' : `Shared by ${gr.ownerName ?? 'a member'}`}</Text>
+        {message !== null && <Note text={message} />}
+        <View style={{ gap: space.xs }}>
+          <Text style={{ color: t.onSurface }}>{avg === null ? 'No votes yet' : `Group average ${Ratings.format(avg)}`}</Text>
+          <View style={styles.row}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Pressable key={n} onPress={() => void groups.vote(groupId, recipeId, n).then((x) => x.kind !== 'Ok' && setMessage(resultText(x)))} accessibilityRole="button" accessibilityLabel={`${n} stars`} hitSlop={6}>
+                <Text style={{ fontSize: 28, color: myVote !== null && n <= myVote ? t.primary : t.outlineVariant }}>★</Text>
+              </Pressable>
+            ))}
+          </View>
+          {myVote !== null && (
+            <Pressable onPress={() => void groups.clearVote(groupId, recipeId).then((x) => x.kind !== 'Ok' && setMessage(resultText(x)))} accessibilityRole="button" hitSlop={8}>
+              <Text style={{ color: t.primary }}>Clear your vote</Text>
+            </Pressable>
+          )}
+        </View>
+        <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
+        {r.ingredients.map((ing, i) => (
+          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+            • {displayFull(IngredientFormatter.display(ing, 1, units))}
+          </Text>
+        ))}
+        <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
+        {r.steps.map((s, i) => (
+          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+            {i + 1}. {s.text}
+          </Text>
+        ))}
+        {!mine && <Button label={saving ? 'Saving…' : 'Save a copy to My box'} onPress={saveCopy} />}
+        {canTakeOut && (
+          <Button
+            label="Take out"
+            kind="outlined"
+            onPress={() =>
+              void groups.unshareRecipe(groupId, recipeId).then((x) => {
+                setMessage(resultText(x));
+                if (x.kind === 'Ok') onBack();
+              })
+            }
+          />
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+/** "Share with a group" on the recipe page (Flutter group_parts.dart): one tap when there is one group. */
+export function ShareToGroupButton({ groups, auth, recipe }: { groups: GroupsRepository; auth: AuthService; recipe: Recipe }) {
+  const user = useStateFlow(auth.signedInUser);
+  const list = useStateFlow(groups.groups);
+  if (user === null || list.length === 0) return null;
+  const share = (g: Group): void => {
+    void groups.shareRecipe(g.id, recipe).then((r) => Alert.alert('Share with a group', resultText(r) ?? ''));
+  };
+  const pick = (): void => {
+    if (list.length === 1) {
+      return Alert.alert(`Share with ${list[0]!.name}?`, 'The group gets a copy. Your favorite, notes and rating stay yours.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Share', onPress: () => share(list[0]!) },
+      ]);
+    }
+    Alert.alert('Share with which group?', 'The group gets a copy. Your favorite, notes and rating stay yours.', [
+      ...list.slice(0, 3).map((g) => ({ text: g.name, onPress: () => share(g) })),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
+  return <Button label="Share with a group" kind="outlined" onPress={pick} />;
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  card: { borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.sm },
+  note: { borderRadius: radius.md, padding: space.md },
+  h2: { fontSize: 17, fontWeight: '700', marginTop: space.sm },
+  input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+  recipeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },
+  memberRow: { flexDirection: 'row', alignItems: 'center', minHeight: 40 },
+});

@@ -3,7 +3,7 @@
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
 import { Intake } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
@@ -16,6 +16,7 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
+import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -56,6 +57,8 @@ export default function App() {
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   /** The herb & spice starter, opened from Pantry. */
   const [starter, setStarter] = useState(false);
+  /** A group, or one recipe in its shared box. */
+  const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null } | null>(null);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -83,6 +86,19 @@ export default function App() {
     if (opened.data.settings.firstRunDone.value) void opened.data.seedIfNeeded();
   }, [opened]);
 
+  // Invite links (coquina://join/CODE): kept for the Groups tab, which offers the join (after sign-in if needed).
+  useEffect(() => {
+    if (!('data' in opened)) return;
+    const c = cloudFor(opened.data, auth);
+    if (c === null) return;
+    const take = (url: string | null | undefined): void => {
+      if (url != null && c.groups.offerJoinLink(url)) setTab('Groups');
+    };
+    void Linking.getInitialURL().then(take);
+    const sub = Linking.addEventListener('url', (e) => take(e.url));
+    return () => sub.remove();
+  }, [opened, auth]);
+
   // Share -> Coquina from Chrome or any app that shares a link as text (Flutter app.dart: SharedText.firstUrl).
   useEffect(() => {
     if (!('data' in opened)) return;
@@ -108,6 +124,10 @@ export default function App() {
         setStarter(false);
         return true;
       }
+      if (groupView !== null) {
+        setGroupView(groupView.recipeId !== null ? { id: groupView.id, recipeId: null } : null);
+        return true;
+      }
       if (tidy !== null) {
         setTidy(tidy === 'HOME' ? null : 'HOME');
         return true;
@@ -127,7 +147,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, starter, tidy, account, recipeId, tab]);
+  }, [editor, starter, groupView, tidy, account, recipeId, tab]);
 
   if ('error' in opened) {
     return (
@@ -188,10 +208,32 @@ export default function App() {
           <CleanUpScreen vm={cloud.tidyRuns.cleanUp} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
           <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
+        ) : groupView !== null && cloud !== null && groupView.recipeId !== null ? (
+          <GroupRecipeScreen
+            groups={cloud.groups}
+            data={data}
+            auth={auth}
+            groupId={groupView.id}
+            recipeId={groupView.recipeId}
+            onBack={() => setGroupView({ id: groupView.id, recipeId: null })}
+            onOpenOwn={(id) => {
+              setGroupView(null);
+              setRecipeId(id);
+            }}
+          />
+        ) : groupView !== null && cloud !== null ? (
+          <GroupDetailScreen
+            groups={cloud.groups}
+            data={data}
+            auth={auth}
+            groupId={groupView.id}
+            onBack={() => setGroupView(null)}
+            onOpenRecipe={(rid) => setGroupView({ id: groupView.id, recipeId: rid })}
+          />
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} extra={(r) => (cloud === null ? null : <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />)} />
         ) : tab === 'Recipes' ? (
           <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
@@ -201,10 +243,14 @@ export default function App() {
         ) : tab === 'List' ? (
           <ListScreen data={data} />
         ) : (
-          <GroupsScreen />
+          cloud !== null ? (
+            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} />
+          ) : (
+            <GroupsScreen />
+          )
         )}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && (
+      {recipeId === null && !account && editor === null && tidy === null && groupView === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;
