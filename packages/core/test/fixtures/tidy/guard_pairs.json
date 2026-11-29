@@ -1,0 +1,30 @@
+{
+  "about": "The number/unit guard pairs shared by the Kotlin TidyLogicTest.numbers_unitsAnywhereInTheLine and Claude/firebase/functions/test/model.test.js ('tidy: units, temperatures and number words count wherever they stand in the line'). RecipeNumbers.same(a, b) must be false for every 'different' pair and true for every 'same' pair. Keep all three lists identical.",
+  "different": [
+    ["1 heaping tablespoon salt", "1 heaping teaspoon salt"],
+    ["2 level tsp baking soda", "2 level tbsp baking soda"],
+    ["1 scant cup", "1 scant quart"],
+    ["Cook 5 more minutes", "Cook 5 more hours"],
+    ["20 (minutes)", "20 (hours)"],
+    ["350 (F)", "350 (C)"],
+    ["165 internal degrees F", "165 internal degrees C"],
+    ["350\u02DAF", "350\u02DAC"],
+    ["350 degrees Farenheit", "350 degrees Celcius"],
+    ["Simmer ninety minutes", "Simmer nineteen minutes"],
+    ["one third cup", "one eighth cup"],
+    ["two thirds of the batter", "two of the batter"],
+    ["a third cup", "a fourth cup"],
+    ["a dozen eggs", "eggs"]
+  ],
+  "same": [
+    ["350\u02DAF", "350°F"],
+    ["350 degrees Farenheit", "350°F"],
+    ["two thirds cup", "⅔ cup"],
+    ["a dozen eggs", "12 eggs"],
+    ["1 heaping tbsp. salt", "1 heaping tablespoon salt"],
+    ["2 heaping tabelspoons", "2 heaping tablespoons"],
+    ["don't overmix, 2 min.", "Don't overmix, 2 minutes."],
+    ["pour into 9 in pan", "Pour into 9-inch pan"],
+    ["bake at 180 c for 20 mins", "Bake at 180°C for 20 minutes"]
+  ]
+}

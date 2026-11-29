@@ -7,7 +7,17 @@
 // sync's full field map when true. `xxxFromJson` follows kotlinx with ignoreUnknownKeys: missing keys take their
 // default; a wrong type, an unknown enum name or a null in a non-null field throws SerializationError.
 import { javaMathRound, coerceIn, kotlinDoubleEquals, kotlinDoubleToString, kotlinToString } from '../kotlin/numbers';
-import { amount as mkAmount, isMeasureUnit, type Amount, type Ingredient, type MeasureUnit } from './units';
+import { kotlinEqualsIgnoreCase, kotlinTrim } from '../kotlin/strings';
+import {
+  amount as mkAmount,
+  ingredient as mkIngredient,
+  isMeasureUnit,
+  step as mkStep,
+  type Amount,
+  type Ingredient,
+  type MeasureUnit,
+  type Step,
+} from './units';
 
 export const MY_BOX = 'my-box';
 
@@ -146,25 +156,144 @@ export const groceryItemToString = (g: GroceryItem): string =>
   `fromRecipes=${kt(g.fromRecipes)}, checked=${g.checked}, manual=${g.manual}, ` +
   `pantryNote=${kt(g.pantryNote)}, sources=${kt(g.sources)})`;
 
-/** The recipe fields the domain has needed so far; the rest of Recipe comes with the sync port. */
+/** Course labels, in the order chips and stored lists use (Kotlin Course.kt). */
+export const COURSE_LABELS: Readonly<Record<Course, string>> = { BREAKFAST: 'Breakfast', LUNCH: 'Lunch', DINNER: 'Dinner', SNACKS: 'Snacks' };
+
+export const CourseLogic = {
+  /** Distinct, in declaration order. */
+  normalize: (courses: Iterable<Course>): Course[] => {
+    const have = new Set(courses);
+    return COURSES.filter((c) => have.has(c));
+  },
+  /** By enum name, ignoring case (Kotlin equals(ignoreCase)) and surrounding whitespace; null for anything else. */
+  fromName: (name: string): Course | null => {
+    const n = kotlinTrim(name);
+    return COURSES.find((c) => kotlinEqualsIgnoreCase(c, n)) ?? null;
+  },
+};
+
 export interface Recipe {
   readonly id: string;
   readonly title: string;
-  readonly ingredients: readonly Ingredient[];
-  readonly courses: readonly Course[];
+  readonly description: string;
+  readonly photo: string | null;
+  readonly photoRef: string | null;
+  readonly prepMinutes: number | null;
+  readonly cookMinutes: number | null;
+  readonly totalMinutes: number | null;
+  /** Base servings the amounts are written for. */
   readonly servings: number | null;
+  readonly yieldText: string | null;
+  readonly sourceUrl: string | null;
+  readonly sourceName: string | null;
+  readonly ingredients: readonly Ingredient[];
+  readonly steps: readonly Step[];
+  /** Output of the Simplify toggle; `steps` (the original) is never overwritten. */
+  readonly simplifiedSteps: readonly Step[] | null;
   readonly tags: readonly string[];
+  /** Stored in Course order without repeats; unknown names from a newer app are dropped on read. */
+  readonly courses: readonly Course[];
+  readonly favorite: boolean;
+  readonly rating: number | null;
+  readonly notes: string;
   readonly boxId: string;
+  readonly cookedCount: number;
+  /** Epoch milliseconds (Kotlin Long). */
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  /** Todd's change (1.0.5), not in Kotlin: written only when set. */
+  readonly easeRating: number | null;
+  /** Todd's change (1.0.39), not in Kotlin: written only when set. */
+  readonly protein: string | null;
+  /** Todd's change (1.0.29), not in Kotlin: written only when non-zero. */
+  readonly makeSecondsTotal: number;
+  readonly makeTimedCount: number;
 }
 
 export const recipe = (id: string, title: string, f: Partial<Omit<Recipe, 'id' | 'title'>> = {}): Recipe => ({
   id, title,
-  ingredients: f.ingredients ?? [],
-  courses: f.courses ?? [],
+  description: f.description ?? '',
+  photo: f.photo ?? null,
+  photoRef: f.photoRef ?? null,
+  prepMinutes: f.prepMinutes ?? null,
+  cookMinutes: f.cookMinutes ?? null,
+  totalMinutes: f.totalMinutes ?? null,
   servings: f.servings ?? null,
+  yieldText: f.yieldText ?? null,
+  sourceUrl: f.sourceUrl ?? null,
+  sourceName: f.sourceName ?? null,
+  ingredients: f.ingredients ?? [],
+  steps: f.steps ?? [],
+  simplifiedSteps: f.simplifiedSteps ?? null,
   tags: f.tags ?? [],
+  courses: f.courses ?? [],
+  favorite: f.favorite ?? false,
+  rating: f.rating ?? null,
+  notes: f.notes ?? '',
   boxId: f.boxId ?? MY_BOX,
+  cookedCount: f.cookedCount ?? 0,
+  createdAt: f.createdAt ?? 0,
+  updatedAt: f.updatedAt ?? 0,
+  easeRating: f.easeRating ?? null,
+  protein: f.protein ?? null,
+  makeSecondsTotal: f.makeSecondsTotal ?? 0,
+  makeTimedCount: f.makeTimedCount ?? 0,
 });
+
+/** Kotlin data-class `copy`: a key present in `f` wins, even when its value is null. */
+export const copyRecipe = (r: Recipe, f: Partial<Recipe>): Recipe => ({ ...r, ...f });
+
+const ktStr = (v: string | null): string => (v === null ? 'null' : v);
+const ktList = <T>(xs: readonly T[] | null, show: (x: T) => string): string => (xs === null ? 'null' : `[${xs.map(show).join(', ')}]`);
+
+export const ingredientToString = (i: Ingredient): string =>
+  `Ingredient(raw=${i.raw}, amount=${amountToString(i.amount)}, unit=${ktStr(i.unit)}, unitText=${ktStr(i.unitText)}, ` +
+  `name=${i.name}, note=${ktStr(i.note)}, section=${ktStr(i.section)})`;
+
+export const stepToString = (s: Step): string =>
+  `Step(text=${s.text}, section=${ktStr(s.section)}, ingredientRefs=${ktList(s.ingredientRefs, String)}, ` +
+  `detail=${ktStr(s.detail)}, highlights=${ktList(s.highlights, String)})`;
+
+/** Kotlin's data-class string; easeRating, protein and the make times (Todd's fields) are left out, as in Kotlin. */
+export const recipeToString = (r: Recipe): string =>
+  `Recipe(id=${r.id}, title=${r.title}, description=${r.description}, photo=${ktStr(r.photo)}, ` +
+  `photoRef=${ktStr(r.photoRef)}, prepMinutes=${ktInt(r.prepMinutes)}, cookMinutes=${ktInt(r.cookMinutes)}, ` +
+  `totalMinutes=${ktInt(r.totalMinutes)}, servings=${ktInt(r.servings)}, yieldText=${ktStr(r.yieldText)}, ` +
+  `sourceUrl=${ktStr(r.sourceUrl)}, sourceName=${ktStr(r.sourceName)}, ingredients=${ktList(r.ingredients, ingredientToString)}, ` +
+  `steps=${ktList(r.steps, stepToString)}, simplifiedSteps=${ktList(r.simplifiedSteps, stepToString)}, ` +
+  `tags=${ktList(r.tags, String)}, courses=${ktList(r.courses, String)}, favorite=${r.favorite}, rating=${ktInt(r.rating)}, ` +
+  `notes=${r.notes}, boxId=${r.boxId}, cookedCount=${r.cookedCount}, createdAt=${r.createdAt}, updatedAt=${r.updatedAt})`;
+
+const listEquals = <T>(a: readonly T[] | null, b: readonly T[] | null, eq: (x: T, y: T) => boolean): boolean =>
+  a === null || b === null ? a === b : a.length === b.length && a.every((x, i) => eq(x, b[i]!));
+const same = <T>(x: T, y: T): boolean => x === y;
+
+export const amountEquals = (a: Amount | null, b: Amount | null): boolean =>
+  a === null || b === null ? a === b : kotlinDoubleEquals(a.min, b.min) && kotlinDoubleEquals(a.max, b.max);
+
+export const ingredientEquals = (a: Ingredient, b: Ingredient): boolean =>
+  a.raw === b.raw && amountEquals(a.amount, b.amount) && a.unit === b.unit && a.unitText === b.unitText &&
+  a.name === b.name && a.note === b.note && a.section === b.section;
+
+export const stepEquals = (a: Step, b: Step): boolean =>
+  a.text === b.text && a.section === b.section && listEquals(a.ingredientRefs, b.ingredientRefs, same) &&
+  a.detail === b.detail && listEquals(a.highlights, b.highlights, same);
+
+export const ingredientsEqual = (a: readonly Ingredient[] | null, b: readonly Ingredient[] | null): boolean => listEquals(a, b, ingredientEquals);
+export const stepsEqual = (a: readonly Step[] | null, b: readonly Step[] | null): boolean => listEquals(a, b, stepEquals);
+export const stringsEqual = (a: readonly string[] | null, b: readonly string[] | null): boolean => listEquals(a, b, same);
+
+/** Kotlin data-class equals (Todd's extra fields included, as in the Dart port). */
+export const recipeEquals = (a: Recipe, b: Recipe): boolean =>
+  a.id === b.id && a.title === b.title && a.description === b.description && a.photo === b.photo &&
+  a.photoRef === b.photoRef && a.prepMinutes === b.prepMinutes && a.cookMinutes === b.cookMinutes &&
+  a.totalMinutes === b.totalMinutes && a.servings === b.servings && a.yieldText === b.yieldText &&
+  a.sourceUrl === b.sourceUrl && a.sourceName === b.sourceName && ingredientsEqual(a.ingredients, b.ingredients) &&
+  stepsEqual(a.steps, b.steps) && stepsEqual(a.simplifiedSteps, b.simplifiedSteps) && stringsEqual(a.tags, b.tags) &&
+  listEquals(a.courses, b.courses, same) && a.favorite === b.favorite && a.rating === b.rating && a.notes === b.notes &&
+  a.boxId === b.boxId && a.cookedCount === b.cookedCount && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt &&
+  a.easeRating === b.easeRating && a.protein === b.protein && a.makeSecondsTotal === b.makeSecondsTotal &&
+  a.makeTimedCount === b.makeTimedCount;
 
 // ------------------------------------------------------------------------------------------------ JSON (kotlinx)
 
@@ -277,6 +406,95 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   // The serialization plugin compares a Double default with Double.compare, so -0.0 differs from 0.0.
   if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = p.fraction;
   return out;
+}
+
+/** Kotlin Long: an integer, or a quoted one ("4"). */
+const long = (v: unknown, p: string): number => {
+  if (typeof v === 'number' && Number.isInteger(v)) return v;
+  if (typeof v === 'string' && /^-?[0-9]+$/.test(v)) {
+    const n = Number(v);
+    if (Number.isSafeInteger(n)) return n;
+  }
+  throw new SerializationError(`${p}: expected an integer`);
+};
+/** Kotlin Int: a Long that fits 32 bits. */
+const int32 = (v: unknown, p: string): number => {
+  const n = long(v, p);
+  if (n !== (n | 0)) throw new SerializationError(`${p}: expected a 32-bit integer`);
+  return n;
+};
+/** Kotlin Boolean: true/false, or a quoted one in any ASCII case. */
+const boolLike = (v: unknown, p: string): boolean => {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    if (/^[Tt][Rr][Uu][Ee]$/.test(v)) return true;
+    if (/^[Ff][Aa][Ll][Ss][Ee]$/.test(v)) return false;
+  }
+  throw new SerializationError(`${p}: expected a boolean`);
+};
+
+export function ingredientFromJson(v: unknown, p = 'ingredient'): Ingredient {
+  const j = obj(v, p);
+  const raw = req(j, 'raw', str);
+  return mkIngredient(raw, {
+    amount: nul(j, 'amount', amountFromJson),
+    unit: nul(j, 'unit', enumOf<MeasureUnit>(isMeasureUnit)),
+    unitText: nul(j, 'unitText', str),
+    name: opt(j, 'name', str, () => raw),
+    note: nul(j, 'note', str),
+    section: nul(j, 'section', str),
+  });
+}
+
+export function stepFromJson(v: unknown, p = 'step'): Step {
+  const j = obj(v, p);
+  return mkStep(req(j, 'text', str), {
+    section: nul(j, 'section', str),
+    ingredientRefs: opt(j, 'ingredientRefs', list(int32), () => []),
+    detail: nul(j, 'detail', str),
+    highlights: opt(j, 'highlights', list(str), () => []),
+  });
+}
+
+/** Strict about the shape (an array of strings), lenient about the names (unknown ones are dropped). */
+const courseList = (v: unknown, p: string): Course[] =>
+  CourseLogic.normalize(
+    list(str)(v, p).flatMap((n) => {
+      const c = CourseLogic.fromName(n);
+      return c === null ? [] : [c];
+    }),
+  );
+
+export function recipeFromJson(v: unknown, p = 'recipe'): Recipe {
+  const j = obj(v, p);
+  return recipe(req(j, 'id', str), req(j, 'title', str), {
+    description: opt(j, 'description', str, () => ''),
+    photo: nul(j, 'photo', str),
+    photoRef: nul(j, 'photoRef', str),
+    prepMinutes: nul(j, 'prepMinutes', int32),
+    cookMinutes: nul(j, 'cookMinutes', int32),
+    totalMinutes: nul(j, 'totalMinutes', int32),
+    servings: nul(j, 'servings', int32),
+    yieldText: nul(j, 'yieldText', str),
+    sourceUrl: nul(j, 'sourceUrl', str),
+    sourceName: nul(j, 'sourceName', str),
+    ingredients: opt(j, 'ingredients', list(ingredientFromJson), () => []),
+    steps: opt(j, 'steps', list(stepFromJson), () => []),
+    simplifiedSteps: nul(j, 'simplifiedSteps', list(stepFromJson)),
+    tags: opt(j, 'tags', list(str), () => []),
+    courses: opt(j, 'courses', courseList, () => []),
+    favorite: opt(j, 'favorite', boolLike, () => false),
+    rating: nul(j, 'rating', int32),
+    notes: opt(j, 'notes', str, () => ''),
+    boxId: opt(j, 'boxId', str, () => MY_BOX),
+    cookedCount: opt(j, 'cookedCount', int32, () => 0),
+    createdAt: opt(j, 'createdAt', long, () => 0),
+    updatedAt: opt(j, 'updatedAt', long, () => 0),
+    easeRating: nul(j, 'easeRating', int32),
+    protein: nul(j, 'protein', str),
+    makeSecondsTotal: opt(j, 'makeSecondsTotal', long, () => 0),
+    makeTimedCount: opt(j, 'makeTimedCount', int32, () => 0),
+  });
 }
 
 export { ktInt };

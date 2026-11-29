@@ -1,0 +1,6050 @@
+{
+ "generatedBy": "Written by the real Kotlin sources (domain/tidy/RecipeTextGuard.kt and domain/RecipePhotos.kt, compiled read-only with kotlin-compiler-embeddable 2.4.21, run with kotlin-stdlib 2.4.21 on JDK 21.0.13, Windows 11) on 2026-11-24.",
+ "about": "texts: RecipeNumbers.plain / RecipeNumbers.of (value as Double.toString, unit, word; or the name of the exception Kotlin threw) / FoodClaims.of. pairs: RecipeNumbers.same (or the exception), FoodClaims.same, FoodClaims.adds. misspelled: [word, unit, RecipeNumbers.misspelled, RecipeNumbers.editDistance(word, unit)].",
+ "texts": [
+  {
+   "text": "1/2 c. flour",
+   "plain": "1/2 c. flour",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "c"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u00bd cup flour",
+   "plain": "\u00bd cup flour",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "0.5 cup",
+   "plain": "0.5 cup",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 1/2 cups",
+   "plain": "1 1/2 cups",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1\u00bd cups",
+   "plain": "1\u00bd cups",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1-1/2 cups sugar",
+   "plain": "1-1/2 cups sugar",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 and 1/2 cups sugar",
+   "plain": "1 and 1/2 cups sugar",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 & \u00bd cup",
+   "plain": "1 & \u00bd cup",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 &amp; 1/2 cup",
+   "plain": "1 & 1/2 cup",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 \u00bd cups",
+   "plain": "2 \u00bd cups",
+   "numbers": [
+    [
+     "2.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2-\u00bd cups",
+   "plain": "2-\u00bd cups",
+   "numbers": [
+    [
+     "2.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 and \u00bd cups",
+   "plain": "2 and \u00bd cups",
+   "numbers": [
+    [
+     "2.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&frac12; cup",
+   "plain": "\u00bd cup",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&FRAC12; cup",
+   "plain": "\u00bd cup",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&amp;frac12; cup",
+   "plain": "&frac12; cup",
+   "numbers": [
+    [
+     "12.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&#189; cup milk",
+   "plain": "\u00bd cup milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&#xBD; cup milk",
+   "plain": "\u00bd cup milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&#X00bd; cup milk",
+   "plain": "\u00bd cup milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&#1114112; x",
+   "plain": "  x",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "&#1114111; x",
+   "plain": "\udbff\udfff x",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "&#xD800; x",
+   "plain": "\ud800 x",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "&#55357;&#56832; x",
+   "plain": "\ud83d\ude00 x",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "&#0; 3 cups",
+   "plain": "\u0000 3 cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&#x110000; 2 cups",
+   "plain": "  2 cups",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&nbsp;3&nbsp;cups",
+   "plain": " 3 cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&deg;F 350",
+   "plain": "\u00b0F 350",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350&deg;F",
+   "plain": "350\u00b0F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350&deg;C",
+   "plain": "350\u00b0C",
+   "numbers": [
+    [
+     "350.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&lt;3 cups&gt;",
+   "plain": "<3 cups>",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<b>3</b> cups",
+   "plain": " 3  cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<p style=\"x:1\">2 eggs</p>",
+   "plain": " 2 eggs ",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<span style=\"font-size:12px\">2 cups flour</span>",
+   "plain": " 2 cups flour ",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<3 cups",
+   "plain": "<3 cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "a < b > c 4",
+   "plain": "a < b > c 4",
+   "numbers": [
+    [
+     "4.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<A HREF=\"x\">5 g</A>",
+   "plain": " 5 g ",
+   "numbers": [
+    [
+     "5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&lt;b&gt;7 g&lt;/b&gt;",
+   "plain": " 7 g ",
+   "numbers": [
+    [
+     "7.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1\u20442 cup milk",
+   "plain": "1/2 cup milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u22125 \u00b0C",
+   "plain": "-5 \u00b0C",
+   "numbers": [
+    [
+     "5.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350\u02daF",
+   "plain": "350\u00b0F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350\u00baF",
+   "plain": "350\u00b0F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350\u00a0\u00b0F",
+   "plain": "350 \u00b0F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1\u2009\u00bd cup",
+   "plain": "1\u2009\u00bd cup",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1\u00a0\u00bd cup",
+   "plain": "1 \u00bd cup",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1\u2009/\u20092 cup",
+   "plain": "1\u2009/\u20092 cup",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "2.0",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2\u3000cups",
+   "plain": "2\u3000cups",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "10 -18",
+   "plain": "10 -18",
+   "numbers": [
+    [
+     "10.0",
+     null,
+     ""
+    ],
+    [
+     "18.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "freeze at -18 C",
+   "plain": "freeze at -18 C",
+   "numbers": [
+    [
+     "-18.0",
+     "degC",
+     "C"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Freeze at -18\u00b0C.",
+   "plain": "Freeze at -18\u00b0C.",
+   "numbers": [
+    [
+     "-18.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "- 2 cups flour",
+   "plain": "- 2 cups flour",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\n5 g",
+   "plain": "x -\n5 g",
+   "numbers": [
+    [
+     "-5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\r\n5 g",
+   "plain": "x -\r\n5 g",
+   "numbers": [
+    [
+     "-5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\u20285 g",
+   "plain": "x -\u20285 g",
+   "numbers": [
+    [
+     "-5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\n\n5 g",
+   "plain": "x -\n\n5 g",
+   "numbers": [
+    [
+     "5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\r5 g",
+   "plain": "x -\r5 g",
+   "numbers": [
+    [
+     "-5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -\u00855 g",
+   "plain": "x -\u00855 g",
+   "numbers": [
+    [
+     "-5.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x -5",
+   "plain": "x -5",
+   "numbers": [
+    [
+     "-5.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "x\t-\t5",
+   "plain": "x\t-\t5",
+   "numbers": [
+    [
+     "5.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "one third cup",
+   "plain": "one third cup",
+   "numbers": [
+    [
+     "0.3333333333333333",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "a third cup",
+   "plain": "a third cup",
+   "numbers": [
+    [
+     "0.3333333333333333",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "a fourth cup",
+   "plain": "a fourth cup",
+   "numbers": [
+    [
+     "0.25",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "one eighth cup",
+   "plain": "one eighth cup",
+   "numbers": [
+    [
+     "0.125",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 thirds",
+   "plain": "2 thirds",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "two-thirds cup",
+   "plain": "two-thirds cup",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "TWO THIRDS",
+   "plain": "TWO THIRDS",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Two Thirds Cup",
+   "plain": "Two Thirds Cup",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "two thirds of the batter",
+   "plain": "two thirds of the batter",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     null,
+     "the"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "two of the batter",
+   "plain": "two of the batter",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "the"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "ONE egg",
+   "plain": "ONE egg",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "egg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "sixteen eggs",
+   "plain": "sixteen eggs",
+   "numbers": [
+    [
+     "16.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "sixteenth",
+   "plain": "sixteenth",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "Simmer ninety minutes",
+   "plain": "Simmer ninety minutes",
+   "numbers": [
+    [
+     "90.0",
+     "min",
+     "minutes"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Simmer nineteen minutes",
+   "plain": "Simmer nineteen minutes",
+   "numbers": [
+    [
+     "19.0",
+     "min",
+     "minutes"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "a dozen eggs",
+   "plain": "a dozen eggs",
+   "numbers": [
+    [
+     "12.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "12 eggs",
+   "plain": "12 eggs",
+   "numbers": [
+    [
+     "12.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "half a cup of milk",
+   "plain": "half a cup of milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "an egg",
+   "plain": "an egg",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "of of of 3 cups",
+   "plain": "of of of 3 cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 of a cup",
+   "plain": "2 of a cup",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "3 halves",
+   "plain": "3 halves",
+   "numbers": [
+    [
+     "1.5",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "one\u0301 cup",
+   "plain": "one\u0301 cup",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "e\u0301one cup",
+   "plain": "e\u0301one cup",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "cafe\u0301 2 cups",
+   "plain": "cafe\u0301 2 cups",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 cups\u0301",
+   "plain": "2 cups\u0301",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 deg\u0301 F",
+   "plain": "350 deg\u0301 F",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     "deg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 deg. C",
+   "plain": "350 deg. C",
+   "numbers": [
+    [
+     "350.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 deg C",
+   "plain": "350 deg C",
+   "numbers": [
+    [
+     "350.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350degF",
+   "plain": "350degF",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     "degf"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 \u00b0farenheight",
+   "plain": "350 \u00b0farenheight",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 fahrenhiet",
+   "plain": "350 fahrenhiet",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     "fahrenhiet"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 \u00b0 xyz",
+   "plain": "350 \u00b0 xyz",
+   "numbers": [
+    [
+     "350.0",
+     "deg",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350\u00b0celcius",
+   "plain": "350\u00b0celcius",
+   "numbers": [
+    [
+     "350.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degrees F",
+   "plain": "350 degrees F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degree",
+   "plain": "350 degree",
+   "numbers": [
+    [
+     "350.0",
+     "deg",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degrees Farenheit",
+   "plain": "350 degrees Farenheit",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degrees Celcius",
+   "plain": "350 degrees Celcius",
+   "numbers": [
+    [
+     "350.0",
+     "degC",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degreesF",
+   "plain": "350 degreesF",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     "degreesf"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "165 internal degrees F",
+   "plain": "165 internal degrees F",
+   "numbers": [
+    [
+     "165.0",
+     null,
+     "internal"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "165 internal degrees C",
+   "plain": "165 internal degrees C",
+   "numbers": [
+    [
+     "165.0",
+     null,
+     "internal"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "180 c",
+   "plain": "180 c",
+   "numbers": [
+    [
+     "180.0",
+     "degC",
+     "c"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "20 c",
+   "plain": "20 c",
+   "numbers": [
+    [
+     "20.0",
+     "cup",
+     "c"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "-5 c",
+   "plain": "-5 c",
+   "numbers": [
+    [
+     "5.0",
+     "cup",
+     "c"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 C",
+   "plain": "5 C",
+   "numbers": [
+    [
+     "5.0",
+     "cup",
+     "c"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 T sugar",
+   "plain": "5 T sugar",
+   "numbers": [
+    [
+     "5.0",
+     "tbsp",
+     "T"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 t salt",
+   "plain": "5 t salt",
+   "numbers": [
+    [
+     "5.0",
+     "tsp",
+     "t"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 F",
+   "plain": "5 F",
+   "numbers": [
+    [
+     "5.0",
+     "degF",
+     "F"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 (F)",
+   "plain": "350 (F)",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 (C)",
+   "plain": "350 (C)",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9\" pan",
+   "plain": "9\" pan",
+   "numbers": [
+    [
+     "9.0",
+     "inch",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9 \" pan",
+   "plain": "9 \" pan",
+   "numbers": [
+    [
+     "9.0",
+     "inch",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9\u201dpan",
+   "plain": "9\u201dpan",
+   "numbers": [
+    [
+     "9.0",
+     "inch",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9\u2033 pan",
+   "plain": "9\u2033 pan",
+   "numbers": [
+    [
+     "9.0",
+     "inch",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9 in pan",
+   "plain": "9 in pan",
+   "numbers": [
+    [
+     "9.0",
+     null,
+     "in"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "9-inch pan",
+   "plain": "9-inch pan",
+   "numbers": [
+    [
+     "9.0",
+     "inch",
+     "inch"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "use a 9x13 in pan",
+   "plain": "use a 9x13 in pan",
+   "numbers": [
+    [
+     "9.0",
+     null,
+     "x"
+    ],
+    [
+     "13.0",
+     null,
+     "in"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Use a 9 x 13-inch pan.",
+   "plain": "Use a 9 x 13-inch pan.",
+   "numbers": [
+    [
+     "9.0",
+     null,
+     "x"
+    ],
+    [
+     "13.0",
+     "inch",
+     "inch"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "50 %",
+   "plain": "50 %",
+   "numbers": [
+    [
+     "50.0",
+     "pct",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "50%",
+   "plain": "50%",
+   "numbers": [
+    [
+     "50.0",
+     "pct",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "50 percent",
+   "plain": "50 percent",
+   "numbers": [
+    [
+     "50.0",
+     "pct",
+     "percent"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 cup\u017f",
+   "plain": "2 cup\u017f",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "cup\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 \u212ag",
+   "plain": "1 \u212ag",
+   "numbers": [
+    [
+     "1.0",
+     "kg",
+     "kg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 tb\u017fp",
+   "plain": "2 tb\u017fp",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "tb\u017fp"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 KG beef",
+   "plain": "1 KG beef",
+   "numbers": [
+    [
+     "1.0",
+     "kg",
+     "kg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 kg beef",
+   "plain": "1 kg beef",
+   "numbers": [
+    [
+     "1.0",
+     "kg",
+     "kg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1000 g beef",
+   "plain": "1000 g beef",
+   "numbers": [
+    [
+     "1000.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1,000 g flour",
+   "plain": "1,000 g flour",
+   "numbers": [
+    [
+     "1000.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1, 000 g flour",
+   "plain": "1, 000 g flour",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "0.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "123,456,789.5 g",
+   "plain": "123,456,789.5 g",
+   "numbers": [
+    [
+     "1.234567895E8",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1,23 g",
+   "plain": "1,23 g",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "23.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "12,345,6 g",
+   "plain": "12,345,6 g",
+   "numbers": [
+    [
+     "12345.0",
+     null,
+     ""
+    ],
+    [
+     "6.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": ".5 cup milk",
+   "plain": ".5 cup milk",
+   "numbers": [
+    [
+     "0.5",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5. cup",
+   "plain": "5. cup",
+   "numbers": [
+    [
+     "5.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1.2.3",
+   "plain": "1.2.3",
+   "numbers": [
+    [
+     "1.2",
+     null,
+     ""
+    ],
+    [
+     "0.3",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 g",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 g",
+   "numbers": [
+    [
+     "Infinity",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1/0 cup",
+   "plain": "1/0 cup",
+   "numbers": [
+    [
+     "Infinity",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "0/0 cup",
+   "plain": "0/0 cup",
+   "numbers": [
+    [
+     "NaN",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 1/0 cup",
+   "plain": "1 1/0 cup",
+   "numbers": [
+    [
+     "Infinity",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "99999999999999999999 g",
+   "plain": "99999999999999999999 g",
+   "numbers": [
+    [
+     "1.0E20",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "don't overmix, 2 min.",
+   "plain": "don't overmix, 2 min.",
+   "numbers": [
+    [
+     "2.0",
+     "min",
+     "min"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Don't overmix, 2 minutes.",
+   "plain": "Don't overmix, 2 minutes.",
+   "numbers": [
+    [
+     "2.0",
+     "min",
+     "minutes"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "don\u2019t stir 3 mins",
+   "plain": "don\u2019t stir 3 mins",
+   "numbers": [
+    [
+     "3.0",
+     "min",
+     "mins"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 Cups",
+   "plain": "2 Cups",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 TBSP",
+   "plain": "2 TBSP",
+   "numbers": [
+    [
+     "2.0",
+     "tbsp",
+     "tbsp"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 Tbsp",
+   "plain": "2 Tbsp",
+   "numbers": [
+    [
+     "2.0",
+     "tbsp",
+     "tbsp"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 heaping tablespoon salt",
+   "plain": "1 heaping tablespoon salt",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "heaping"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 heaping teaspoon salt",
+   "plain": "1 heaping teaspoon salt",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "heaping"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 level tsp baking soda",
+   "plain": "2 level tsp baking soda",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "level"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 heaping tabelspoons",
+   "plain": "2 heaping tabelspoons",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "heaping"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 scant cup",
+   "plain": "1 scant cup",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "scant"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 scant quart",
+   "plain": "1 scant quart",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "scant"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Cook 5 more minutes",
+   "plain": "Cook 5 more minutes",
+   "numbers": [
+    [
+     "5.0",
+     null,
+     "more"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "20 (minutes)",
+   "plain": "20 (minutes)",
+   "numbers": [
+    [
+     "20.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "20 (hours)",
+   "plain": "20 (hours)",
+   "numbers": [
+    [
+     "20.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "bake at 180 c for 20 mins",
+   "plain": "bake at 180 c for 20 mins",
+   "numbers": [
+    [
+     "180.0",
+     "degC",
+     "c"
+    ],
+    [
+     "20.0",
+     "min",
+     "mins"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Bake at 180\u00b0C for 20 minutes",
+   "plain": "Bake at 180\u00b0C for 20 minutes",
+   "numbers": [
+    [
+     "180.0",
+     "degC",
+     ""
+    ],
+    [
+     "20.0",
+     "min",
+     "minutes"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "bake 180C 1 hr 30 mins",
+   "plain": "bake 180C 1 hr 30 mins",
+   "numbers": [
+    [
+     "180.0",
+     "degC",
+     "C"
+    ],
+    [
+     "1.0",
+     "hour",
+     "hr"
+    ],
+    [
+     "30.0",
+     "min",
+     "mins"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Bake at 180\u00b0C for 1 hour 30 minutes.",
+   "plain": "Bake at 180\u00b0C for 1 hour 30 minutes.",
+   "numbers": [
+    [
+     "180.0",
+     "degC",
+     ""
+    ],
+    [
+     "1.0",
+     "hour",
+     "hour"
+    ],
+    [
+     "30.0",
+     "min",
+     "minutes"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1. bake at 350 F for 20 min",
+   "plain": "1. bake at 350 F for 20 min",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "350.0",
+     "degF",
+     "F"
+    ],
+    [
+     "20.0",
+     "min",
+     "min"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Step 1: bake at 350 degrees F",
+   "plain": "Step 1: bake at 350 degrees F",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2-3 cups stock",
+   "plain": "2-3 cups stock",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     ""
+    ],
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2\u20133 cups stock",
+   "plain": "2\u20133 cups stock",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     ""
+    ],
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 to 3 cups stock",
+   "plain": "2 to 3 cups stock",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "to"
+    ],
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 (14 oz) can tomatos",
+   "plain": "1 (14 oz) can tomatos",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "14.0",
+     "oz",
+     "oz"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 (14-ounce) can tomatoes",
+   "plain": "1 (14-ounce) can tomatoes",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ],
+    [
+     "14.0",
+     "oz",
+     "ounce"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "two egs",
+   "plain": "two egs",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "egs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 eggs",
+   "plain": "2 eggs",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 T oil",
+   "plain": "1 T oil",
+   "numbers": [
+    [
+     "1.0",
+     "tbsp",
+     "T"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 t salt",
+   "plain": "1 t salt",
+   "numbers": [
+    [
+     "1.0",
+     "tsp",
+     "t"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "0.33 cup oil",
+   "plain": "0.33 cup oil",
+   "numbers": [
+    [
+     "0.33",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u2153 cup oil",
+   "plain": "\u2153 cup oil",
+   "numbers": [
+    [
+     "0.3333333333333333",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "0.67 cup oil",
+   "plain": "0.67 cup oil",
+   "numbers": [
+    [
+     "0.67",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u2154 cup oil",
+   "plain": "\u2154 cup oil",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 minute cake",
+   "plain": "5 minute cake",
+   "numbers": [
+    [
+     "5.0",
+     "min",
+     "minute"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "5 Minute Cake",
+   "plain": "5 Minute Cake",
+   "numbers": [
+    [
+     "5.0",
+     "min",
+     "minute"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "vegan",
+   "plain": "vegan",
+   "numbers": [],
+   "claims": [
+    "vegan"
+   ]
+  },
+  {
+   "text": "VEGAN",
+   "plain": "VEGAN",
+   "numbers": [],
+   "claims": [
+    "vegan"
+   ]
+  },
+  {
+   "text": "Vegan 5 Minute Cake",
+   "plain": "Vegan 5 Minute Cake",
+   "numbers": [
+    [
+     "5.0",
+     "min",
+     "minute"
+    ]
+   ],
+   "claims": [
+    "vegan"
+   ]
+  },
+  {
+   "text": "\u0130VEGAN",
+   "plain": "\u0130VEGAN",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "VEGAN\u0130 x",
+   "plain": "VEGAN\u0130 x",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "\u0130vegan",
+   "plain": "\u0130vegan",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "glutenfree",
+   "plain": "glutenfree",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "GLUTEN-FREE flour",
+   "plain": "GLUTEN-FREE flour",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten\u2010free flour",
+   "plain": "gluten\u2010free flour",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten\u2011free flour",
+   "plain": "gluten\u2011free flour",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten\u2013free flour",
+   "plain": "gluten\u2013free flour",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten\u2014free flour",
+   "plain": "gluten\u2014free flour",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "gluten\u00a0free",
+   "plain": "gluten free",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten\u2009free",
+   "plain": "gluten\u2009free",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "gluten\tfree",
+   "plain": "gluten\tfree",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "gluten  free",
+   "plain": "gluten  free",
+   "numbers": [],
+   "claims": [
+    "gluten free"
+   ]
+  },
+  {
+   "text": "keto-friendly",
+   "plain": "keto-friendly",
+   "numbers": [],
+   "claims": [
+    "keto"
+   ]
+  },
+  {
+   "text": "keto\u00e9",
+   "plain": "keto\u00e9",
+   "numbers": [],
+   "claims": [
+    "keto"
+   ]
+  },
+  {
+   "text": "ketoe\u0301",
+   "plain": "ketoe\u0301",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "free of nuts",
+   "plain": "free of nuts",
+   "numbers": [],
+   "claims": [
+    "free of nuts"
+   ]
+  },
+  {
+   "text": "free of",
+   "plain": "free of",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "low-carb",
+   "plain": "low-carb",
+   "numbers": [],
+   "claims": [
+    "low carb"
+   ]
+  },
+  {
+   "text": "Low  Sodium",
+   "plain": "Low  Sodium",
+   "numbers": [],
+   "claims": [
+    "low sodium"
+   ]
+  },
+  {
+   "text": "allergy",
+   "plain": "allergy",
+   "numbers": [],
+   "claims": [
+    "allergy"
+   ]
+  },
+  {
+   "text": "allergies and allergens",
+   "plain": "allergies and allergens",
+   "numbers": [],
+   "claims": [
+    "allergies",
+    "allergens"
+   ]
+  },
+  {
+   "text": "nut free",
+   "plain": "nut free",
+   "numbers": [],
+   "claims": [
+    "nut free"
+   ]
+  },
+  {
+   "text": "nuts free",
+   "plain": "nuts free",
+   "numbers": [],
+   "claims": [
+    "nuts free"
+   ]
+  },
+  {
+   "text": "peanut-free, egg free, soy free",
+   "plain": "peanut-free, egg free, soy free",
+   "numbers": [],
+   "claims": [
+    "peanut free",
+    "egg free",
+    "soy free"
+   ]
+  },
+  {
+   "text": "paleo, whole30, halal, kosher",
+   "plain": "paleo, whole30, halal, kosher",
+   "numbers": [
+    [
+     "30.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": [
+    "paleo",
+    "whole30",
+    "halal",
+    "kosher"
+   ]
+  },
+  {
+   "text": "celiac coeliac diabetic hypoallergenic fodmap",
+   "plain": "celiac coeliac diabetic hypoallergenic fodmap",
+   "numbers": [],
+   "claims": [
+    "celiac",
+    "coeliac",
+    "diabetic",
+    "hypoallergenic",
+    "fodmap"
+   ]
+  },
+  {
+   "text": "low calorie low sugar low fat",
+   "plain": "low calorie low sugar low fat",
+   "numbers": [],
+   "claims": [
+    "low calorie",
+    "low sugar",
+    "low fat"
+   ]
+  },
+  {
+   "text": "pescatarian vegetarian",
+   "plain": "pescatarian vegetarian",
+   "numbers": [],
+   "claims": [
+    "pescatarian",
+    "vegetarian"
+   ]
+  },
+  {
+   "text": "fat free milk",
+   "plain": "fat free milk",
+   "numbers": [],
+   "claims": [
+    "fat free"
+   ]
+  },
+  {
+   "text": "sugar free",
+   "plain": "sugar free",
+   "numbers": [],
+   "claims": [
+    "sugar free"
+   ]
+  },
+  {
+   "text": "salt-free",
+   "plain": "salt-free",
+   "numbers": [],
+   "claims": [
+    "salt free"
+   ]
+  },
+  {
+   "text": "{\"id\":\"r1\",\"title\":\"Vegan chili\",\"tags\":[\"Quick\"]}",
+   "plain": "{\"id\":\"r1\",\"title\":\"Vegan chili\",\"tags\":[\"Quick\"]}",
+   "numbers": [
+    [
+     "1.0",
+     "inch",
+     ""
+    ]
+   ],
+   "claims": [
+    "vegan"
+   ]
+  },
+  {
+   "text": "[\"Vegan\",\"Gluten-Free\"]",
+   "plain": "[\"Vegan\",\"Gluten-Free\"]",
+   "numbers": [],
+   "claims": [
+    "vegan",
+    "gluten free"
+   ]
+  },
+  {
+   "text": "This is now nut-free.",
+   "plain": "This is now nut-free.",
+   "numbers": [],
+   "claims": [
+    "nut free"
+   ]
+  },
+  {
+   "text": "dairy&nbsp;free",
+   "plain": "dairy free",
+   "numbers": [],
+   "claims": [
+    "dairy free"
+   ]
+  },
+  {
+   "text": "dairy&#45;free",
+   "plain": "dairy-free",
+   "numbers": [],
+   "claims": [
+    "dairy free"
+   ]
+  },
+  {
+   "text": "dairy<br>free",
+   "plain": "dairy free",
+   "numbers": [],
+   "claims": [
+    "dairy free"
+   ]
+  },
+  {
+   "text": "vegan<b>x</b>",
+   "plain": "vegan x ",
+   "numbers": [],
+   "claims": [
+    "vegan"
+   ]
+  },
+  {
+   "text": "\ufb01 2 cups",
+   "plain": "\ufb01 2 cups",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u01c5 3",
+   "plain": "\u01c5 3",
+   "numbers": [
+    [
+     "3.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "\u00df 2 cups",
+   "plain": "\u00df 2 cups",
+   "numbers": [
+    [
+     "2.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "f\u0131ve eggs",
+   "plain": "f\u0131ve eggs",
+   "numbers": "NoSuchElementException",
+   "claims": []
+  },
+  {
+   "text": "F\u0130VE eggs",
+   "plain": "F\u0130VE eggs",
+   "numbers": "NoSuchElementException",
+   "claims": []
+  },
+  {
+   "text": "FIVE eggs",
+   "plain": "FIVE eggs",
+   "numbers": [
+    [
+     "5.0",
+     null,
+     "eggs"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 th\u0131rds cup",
+   "plain": "2 th\u0131rds cup",
+   "numbers": "NoSuchElementException",
+   "claims": []
+  },
+  {
+   "text": "2 TH\u0130RDS cup",
+   "plain": "2 TH\u0130RDS cup",
+   "numbers": "NoSuchElementException",
+   "claims": []
+  },
+  {
+   "text": "n\u0131ne",
+   "plain": "n\u0131ne",
+   "numbers": "NoSuchElementException",
+   "claims": []
+  },
+  {
+   "text": "\u017fix eggs",
+   "plain": "\u017fix eggs",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "x \u017fix eggs",
+   "plain": "x \u017fix eggs",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "six\u017f",
+   "plain": "six\u017f",
+   "numbers": [
+    [
+     "6.0",
+     null,
+     "\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "third\u017f cup",
+   "plain": "third\u017f cup",
+   "numbers": [
+    [
+     "0.3333333333333333",
+     null,
+     "\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 third\u017f cup",
+   "plain": "2 third\u017f cup",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     null,
+     "\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 degree\u017f F",
+   "plain": "350 degree\u017f F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 DEGREE\u017f F",
+   "plain": "350 DEGREE\u017f F",
+   "numbers": [
+    [
+     "350.0",
+     "degF",
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 de\u0262 F",
+   "plain": "350 de\u0262 F",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     "de"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "350 \u212a",
+   "plain": "350 \u212a",
+   "numbers": [
+    [
+     "350.0",
+     null,
+     "k"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<\u017fpan>3</\u017fpan> cups",
+   "plain": " 3  cups",
+   "numbers": [
+    [
+     "3.0",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "<\u0130>4</\u0131> g",
+   "plain": " 4  g",
+   "numbers": [
+    [
+     "4.0",
+     "g",
+     "g"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "&t\u0130mes; &time\u017f; &nb\u017fp; &\u212aelvin;",
+   "plain": "&t\u0130mes; &time\u017f; &nb\u017fp; &\u212aelvin;",
+   "numbers": [],
+   "claims": []
+  },
+  {
+   "text": "&FRAC12; &Frac12; &frac12;",
+   "plain": "\u00bd \u00bd \u00bd",
+   "numbers": [
+    [
+     "0.5",
+     null,
+     ""
+    ],
+    [
+     "0.5",
+     null,
+     ""
+    ],
+    [
+     "0.5",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 \u212ag flour",
+   "plain": "1 \u212ag flour",
+   "numbers": [
+    [
+     "1.0",
+     "kg",
+     "kg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 \u212aG",
+   "plain": "2 \u212aG",
+   "numbers": [
+    [
+     "2.0",
+     "kg",
+     "kg"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "3 cup\u017f",
+   "plain": "3 cup\u017f",
+   "numbers": [
+    [
+     "3.0",
+     null,
+     "cup\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "3 CUP\u017f",
+   "plain": "3 CUP\u017f",
+   "numbers": [
+    [
+     "3.0",
+     null,
+     "cup\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 ta\u0131lespoons",
+   "plain": "2 ta\u0131lespoons",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "ta\u0131lespoons"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 \u0131n pan",
+   "plain": "1 \u0131n pan",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "\u0131n"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "2 tb\u017fp",
+   "plain": "2 tb\u017fp",
+   "numbers": [
+    [
+     "2.0",
+     null,
+     "tb\u017fp"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "10 m\u0130n",
+   "plain": "10 m\u0130n",
+   "numbers": [
+    [
+     "10.0",
+     null,
+     "mi\u0307n"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 1/2 cup\u017f",
+   "plain": "1 1/2 cup\u017f",
+   "numbers": [
+    [
+     "1.5",
+     null,
+     "cup\u017f"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 \u0130 2",
+   "plain": "1 \u0130 2",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "i\u0307"
+    ],
+    [
+     "2.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 AND 1/2 cups",
+   "plain": "1 AND 1/2 cups",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 And \u00bd cups",
+   "plain": "1 And \u00bd cups",
+   "numbers": [
+    [
+     "1.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "1 an\u0111 \u00bd cups",
+   "plain": "1 an\u0111 \u00bd cups",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     "an"
+    ],
+    [
+     "0.5",
+     "cup",
+     "cups"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "TWO THIRDS CUP",
+   "plain": "TWO THIRDS CUP",
+   "numbers": [
+    [
+     "0.6666666666666666",
+     "cup",
+     "cup"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "text": "Two Halves",
+   "plain": "Two Halves",
+   "numbers": [
+    [
+     "1.0",
+     null,
+     ""
+    ]
+   ],
+   "claims": []
+  }
+ ],
+ "pairs": [
+  {
+   "a": "1 heaping tablespoon salt",
+   "b": "1 heaping teaspoon salt",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 level tsp baking soda",
+   "b": "2 level tbsp baking soda",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 scant cup",
+   "b": "1 scant quart",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Cook 5 more minutes",
+   "b": "Cook 5 more hours",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "20 (minutes)",
+   "b": "20 (hours)",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 (F)",
+   "b": "350 (C)",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "165 internal degrees F",
+   "b": "165 internal degrees C",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350\u02daF",
+   "b": "350\u02daC",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 degrees Farenheit",
+   "b": "350 degrees Celcius",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Simmer ninety minutes",
+   "b": "Simmer nineteen minutes",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "one third cup",
+   "b": "one eighth cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "two thirds of the batter",
+   "b": "two of the batter",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "a third cup",
+   "b": "a fourth cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "a dozen eggs",
+   "b": "eggs",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350\u02daF",
+   "b": "350\u00b0F",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 degrees Farenheit",
+   "b": "350\u00b0F",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "two thirds cup",
+   "b": "\u2154 cup",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "a dozen eggs",
+   "b": "12 eggs",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 heaping tbsp. salt",
+   "b": "1 heaping tablespoon salt",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 heaping tabelspoons",
+   "b": "2 heaping tablespoons",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "don't overmix, 2 min.",
+   "b": "Don't overmix, 2 minutes.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "pour into 9 in pan",
+   "b": "Pour into 9-inch pan",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "bake at 180 c for 20 mins",
+   "b": "Bake at 180\u00b0C for 20 minutes",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1/2 c. flour",
+   "b": "\u00bd cup flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "0.5 cup",
+   "b": "\u00bd cup",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 1/2 cups",
+   "b": "1\u00bd cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "&frac12; cup",
+   "b": "\u00bd cup",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "<p style=\"x:1\">2 eggs</p>",
+   "b": "2 eggs",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 egg",
+   "b": "2 eggs",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 tsp",
+   "b": "1 tbsp",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 degrees",
+   "b": "350\u00b0F",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1/2 c. flour",
+   "b": "\u00bd cup flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "0.5 cup milk",
+   "b": "\u00bd cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": ".5 cup milk",
+   "b": "1/2 cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 1/2 C sugar",
+   "b": "1\u00bd cups sugar",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1-1/2 cups sugar",
+   "b": "1 \u00bd cups sugar",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 and 1/2 cups sugar",
+   "b": "1\u00bd cups sugar",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "0.33 cup oil",
+   "b": "\u2153 cup oil",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "0.67 cup oil",
+   "b": "\u2154 cup oil",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "&frac12; cup milk",
+   "b": "\u00bd cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "&#189; cup milk",
+   "b": "\u00bd cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1\u20442 cup milk",
+   "b": "\u00bd cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 T oil",
+   "b": "1 tbsp oil",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 t salt",
+   "b": "1 tsp salt",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 tabelspoons butter",
+   "b": "2 tbsp butter",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2-3 cups stock",
+   "b": "2\u20133 cups stock",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 to 3 cups stock",
+   "b": "2\u20133 cups stock",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 (14 oz) can tomatos",
+   "b": "1 (14-ounce) can tomatoes",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "two egs",
+   "b": "2 eggs",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "half a cup of milk",
+   "b": "\u00bd cup milk",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1,000 g flour",
+   "b": "1000 g flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "<span style=\"font-size:12px\">2 cups flour</span>",
+   "b": "2 cups flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "- 2 cups flour",
+   "b": "2 cups flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 cups gluten free flour",
+   "b": "2 cups gluten-free flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "salt",
+   "b": "Salt",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1/2 c. flour",
+   "b": "\u00bc cup flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 1/2 cups flour",
+   "b": "1 cup flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 1/2 cups flour",
+   "b": "11/2 cups flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 cups flour",
+   "b": "Flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "flour",
+   "b": "2 cups flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 flour",
+   "b": "2 cups flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 tsp salt",
+   "b": "1 tbsp salt",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 t salt",
+   "b": "1 tbsp salt",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 cup flour and 2 eggs",
+   "b": "2 cup flour and 1 eggs",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 kg beef",
+   "b": "1000 g beef",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2-3 cups stock",
+   "b": "3 cups stock",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 (14 oz) can beans",
+   "b": "1 can beans",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1. 5 cups flour",
+   "b": "5 cups flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "two eggs",
+   "b": "eggs",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "&frac12; cup milk",
+   "b": "\u00bc cup milk",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1,000 g flour",
+   "b": "100 g flour",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1. bake at 350 F for 20 min",
+   "b": "Bake at 350\u00b0F for 20 minutes.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Step 1: bake at 350 degrees F",
+   "b": "Bake at 350\u00b0F.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "bake at 350 F for 20 min",
+   "b": "Bake at 350\u00b0F for 20 minutes.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "bake at 350 degrees F",
+   "b": "Bake at 350\u00b0F.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "bake 180C 1 hr 30 mins",
+   "b": "Bake at 180\u00b0C for 1 hour 30 minutes.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "use a 9x13 in pan",
+   "b": "Use a 9 x 13-inch pan.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1. mix",
+   "b": "1. Mix.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "freeze at -18 C",
+   "b": "Freeze at -18\u00b0C.",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Bake at 350\u00b0F.",
+   "b": "Bake at 350\u00b0C.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Bake at 350 degrees.",
+   "b": "Bake at 350\u00b0F.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Cook 10 minutes.",
+   "b": "Cook 10 hours.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Cook to 165\u00b0F for 10 minutes.",
+   "b": "Cook for 10 minutes.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2. Mix.",
+   "b": "Mix.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Freeze at -18 C.",
+   "b": "Freeze at 18 C.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "Cook 1 to 2 hours.",
+   "b": "Cook 2 hours.",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "5 minute cake",
+   "b": "5 Minute Cake",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "5 minute cake",
+   "b": "Cake",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "5 minute cake",
+   "b": "Vegan 5 Minute Cake",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": true
+  },
+  {
+   "a": "2 cups gluten-free flour",
+   "b": "2 cups flour",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": false
+  },
+  {
+   "a": "x",
+   "b": "This is now nut-free.",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": true
+  },
+  {
+   "a": "Vegan chili",
+   "b": "VEGAN chili",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "gluten free",
+   "b": "gluten\u2009free",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": false
+  },
+  {
+   "a": "gluten\u00a0free",
+   "b": "gluten-free",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "\u0130VEGAN",
+   "b": "VEGAN",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": true
+  },
+  {
+   "a": "keto\u00e9",
+   "b": "keto",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "ketoe\u0301",
+   "b": "keto",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": true
+  },
+  {
+   "a": "dairy&nbsp;free",
+   "b": "dairy free",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "dairy<br>free",
+   "b": "dairy free",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "low-carb, low fat",
+   "b": "low fat",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": false
+  },
+  {
+   "a": "allergy",
+   "b": "allergies",
+   "same": true,
+   "claimsSame": false,
+   "claimsAdds": true
+  },
+  {
+   "a": "1\u2009\u00bd cup",
+   "b": "1\u00bd cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1\u2009\u00bd cup",
+   "b": "1 \u00bd cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 cup\u017f",
+   "b": "2 cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 \u212ag",
+   "b": "1 kg",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "one\u0301 cup",
+   "b": "1 cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "e\u0301one cup",
+   "b": "eone cup",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "x -\n5 g",
+   "b": "x 5 g",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "x -\n5 g",
+   "b": "x -5 g",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "x -\u20285 g",
+   "b": "x -5 g",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 deg\u0301 F",
+   "b": "350\u00b0F",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 cups\u0301",
+   "b": "2 cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1/0 cup",
+   "b": "1/0 cup",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "99999999999999999999 g",
+   "b": "100000000000000000000 g",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 Cups",
+   "b": "2 cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "5 C",
+   "b": "5 cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "50 C",
+   "b": "50\u00b0C",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "50 c",
+   "b": "50 cups",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "9\" pan",
+   "b": "9 inch pan",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "9 in pan",
+   "b": "9 inches pan",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "9\" pan",
+   "b": "9 in pan",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "50%",
+   "b": "50 percent",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 fahrenhiet",
+   "b": "350\u00b0F",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 \u00b0farenheight",
+   "b": "350 \u00b0F",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 \u00b0 xyz",
+   "b": "350 \u00b0",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 tabelspoons sugar",
+   "b": "2 tablespoons sugar",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 tablespons sugar",
+   "b": "2 teaspoons sugar",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "3 hourz",
+   "b": "3 hours",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "3 litr",
+   "b": "3 liters",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "two tsp",
+   "b": "2 tsp",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "a dozen",
+   "b": "12",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "three quarters cup",
+   "b": "\u00be cup",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 halves",
+   "b": "1",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "3 thirds",
+   "b": "1",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "",
+   "b": "",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "salt",
+   "b": "",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 \u212ag flour",
+   "b": "1 kg flour",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "3 cup\u017f",
+   "b": "3 cups",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "350 degree\u017f F",
+   "b": "350 degrees F",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 ta\u0131lespoons",
+   "b": "2 tablespoons",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "1 \u0131n pan",
+   "b": "1 inch pan",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "f\u0131ve eggs",
+   "b": "5 eggs",
+   "same": "NoSuchElementException",
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "5 eggs",
+   "b": "f\u0131ve eggs",
+   "same": "NoSuchElementException",
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "FIVE eggs",
+   "b": "5 eggs",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "\u017fix eggs",
+   "b": "6 eggs",
+   "same": false,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "2 tb\u017fp",
+   "b": "2 tbsp",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  },
+  {
+   "a": "10 m\u0130n",
+   "b": "10 min",
+   "same": true,
+   "claimsSame": true,
+   "claimsAdds": false
+  }
+ ],
+ "misspelled": [
+  [
+   "tabelspoons",
+   "cup",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "tbsp",
+   true,
+   7
+  ],
+  [
+   "tabelspoons",
+   "tsp",
+   false,
+   8
+  ],
+  [
+   "tabelspoons",
+   "oz",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "lb",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "pint",
+   false,
+   9
+  ],
+  [
+   "tabelspoons",
+   "quart",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "gallon",
+   false,
+   7
+  ],
+  [
+   "tabelspoons",
+   "g",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "kg",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "mg",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "ml",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "l",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "min",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "hour",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "sec",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "day",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "week",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "month",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "inch",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "cm",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "mm",
+   false,
+   11
+  ],
+  [
+   "tabelspoons",
+   "pct",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "degF",
+   false,
+   10
+  ],
+  [
+   "tabelspoons",
+   "degC",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "cup",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "tbsp",
+   true,
+   6
+  ],
+  [
+   "tablespons",
+   "tsp",
+   false,
+   7
+  ],
+  [
+   "tablespons",
+   "oz",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "lb",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "pint",
+   false,
+   8
+  ],
+  [
+   "tablespons",
+   "quart",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "tablespons",
+   "g",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "kg",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "mg",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "ml",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "l",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "min",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "hour",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "sec",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "day",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "week",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "month",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "inch",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "cm",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "mm",
+   false,
+   10
+  ],
+  [
+   "tablespons",
+   "pct",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "degF",
+   false,
+   9
+  ],
+  [
+   "tablespons",
+   "degC",
+   false,
+   9
+  ],
+  [
+   "teaspons",
+   "cup",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "tbsp",
+   false,
+   5
+  ],
+  [
+   "teaspons",
+   "tsp",
+   true,
+   5
+  ],
+  [
+   "teaspons",
+   "oz",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "lb",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "pint",
+   false,
+   6
+  ],
+  [
+   "teaspons",
+   "quart",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "gallon",
+   false,
+   5
+  ],
+  [
+   "teaspons",
+   "g",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "kg",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "mg",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "ml",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "l",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "min",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "hour",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "sec",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "day",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "week",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "month",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "inch",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "cm",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "mm",
+   false,
+   8
+  ],
+  [
+   "teaspons",
+   "pct",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "degF",
+   false,
+   7
+  ],
+  [
+   "teaspons",
+   "degC",
+   false,
+   7
+  ],
+  [
+   "farenheight",
+   "cup",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "tbsp",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "tsp",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "oz",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "lb",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "pint",
+   false,
+   9
+  ],
+  [
+   "farenheight",
+   "quart",
+   false,
+   9
+  ],
+  [
+   "farenheight",
+   "gallon",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "g",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "kg",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "mg",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "ml",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "l",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "min",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "hour",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "sec",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "day",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "week",
+   false,
+   9
+  ],
+  [
+   "farenheight",
+   "month",
+   false,
+   9
+  ],
+  [
+   "farenheight",
+   "inch",
+   false,
+   9
+  ],
+  [
+   "farenheight",
+   "cm",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "mm",
+   false,
+   11
+  ],
+  [
+   "farenheight",
+   "pct",
+   false,
+   10
+  ],
+  [
+   "farenheight",
+   "degF",
+   true,
+   9
+  ],
+  [
+   "farenheight",
+   "degC",
+   false,
+   9
+  ],
+  [
+   "fahrenheight",
+   "cup",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "tbsp",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "tsp",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "oz",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "lb",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "pint",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "quart",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "gallon",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "g",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "kg",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "mg",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "ml",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "l",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "min",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "hour",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "sec",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "day",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "week",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "month",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "inch",
+   false,
+   10
+  ],
+  [
+   "fahrenheight",
+   "cm",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "mm",
+   false,
+   12
+  ],
+  [
+   "fahrenheight",
+   "pct",
+   false,
+   11
+  ],
+  [
+   "fahrenheight",
+   "degF",
+   true,
+   10
+  ],
+  [
+   "fahrenheight",
+   "degC",
+   false,
+   10
+  ],
+  [
+   "celcuis",
+   "cup",
+   false,
+   5
+  ],
+  [
+   "celcuis",
+   "tbsp",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "tsp",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "oz",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "lb",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "pint",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "quart",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "g",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "kg",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "mg",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "ml",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "l",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "min",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "hour",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "sec",
+   false,
+   5
+  ],
+  [
+   "celcuis",
+   "day",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "week",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "month",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "inch",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "cm",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "mm",
+   false,
+   7
+  ],
+  [
+   "celcuis",
+   "pct",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "degF",
+   false,
+   6
+  ],
+  [
+   "celcuis",
+   "degC",
+   true,
+   6
+  ],
+  [
+   "cupps",
+   "cup",
+   true,
+   2
+  ],
+  [
+   "cupps",
+   "tbsp",
+   false,
+   4
+  ],
+  [
+   "cupps",
+   "tsp",
+   false,
+   4
+  ],
+  [
+   "cupps",
+   "oz",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "lb",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "pint",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "quart",
+   false,
+   4
+  ],
+  [
+   "cupps",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "cupps",
+   "g",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "kg",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "mg",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "ml",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "l",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "min",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "hour",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "sec",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "day",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "week",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "month",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "inch",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "cm",
+   false,
+   4
+  ],
+  [
+   "cupps",
+   "mm",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "pct",
+   false,
+   4
+  ],
+  [
+   "cupps",
+   "degF",
+   false,
+   5
+  ],
+  [
+   "cupps",
+   "degC",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "cup",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "tbsp",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "tsp",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "oz",
+   true,
+   5
+  ],
+  [
+   "ounses",
+   "lb",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "pint",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "quart",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "g",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "kg",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "mg",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "ml",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "l",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "min",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "hour",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "sec",
+   false,
+   4
+  ],
+  [
+   "ounses",
+   "day",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "week",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "month",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "inch",
+   false,
+   5
+  ],
+  [
+   "ounses",
+   "cm",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "mm",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "pct",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "degF",
+   false,
+   6
+  ],
+  [
+   "ounses",
+   "degC",
+   false,
+   6
+  ],
+  [
+   "grms",
+   "cup",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "tbsp",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "tsp",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "oz",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "lb",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "pint",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "quart",
+   false,
+   5
+  ],
+  [
+   "grms",
+   "gallon",
+   false,
+   5
+  ],
+  [
+   "grms",
+   "g",
+   true,
+   3
+  ],
+  [
+   "grms",
+   "kg",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "mg",
+   false,
+   3
+  ],
+  [
+   "grms",
+   "ml",
+   false,
+   3
+  ],
+  [
+   "grms",
+   "l",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "min",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "hour",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "sec",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "day",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "week",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "month",
+   false,
+   5
+  ],
+  [
+   "grms",
+   "inch",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "cm",
+   false,
+   3
+  ],
+  [
+   "grms",
+   "mm",
+   false,
+   3
+  ],
+  [
+   "grms",
+   "pct",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "degF",
+   false,
+   4
+  ],
+  [
+   "grms",
+   "degC",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "cup",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "tbsp",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "tsp",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "oz",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "lb",
+   false,
+   3
+  ],
+  [
+   "litr",
+   "pint",
+   false,
+   3
+  ],
+  [
+   "litr",
+   "quart",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "gallon",
+   false,
+   5
+  ],
+  [
+   "litr",
+   "g",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "kg",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "mg",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "ml",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "l",
+   true,
+   3
+  ],
+  [
+   "litr",
+   "min",
+   false,
+   3
+  ],
+  [
+   "litr",
+   "hour",
+   false,
+   3
+  ],
+  [
+   "litr",
+   "sec",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "day",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "week",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "month",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "inch",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "cm",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "mm",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "pct",
+   false,
+   3
+  ],
+  [
+   "litr",
+   "degF",
+   false,
+   4
+  ],
+  [
+   "litr",
+   "degC",
+   false,
+   4
+  ],
+  [
+   "minuts",
+   "cup",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "tbsp",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "tsp",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "oz",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "lb",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "pint",
+   false,
+   3
+  ],
+  [
+   "minuts",
+   "quart",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "g",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "kg",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "mg",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "ml",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "l",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "min",
+   true,
+   3
+  ],
+  [
+   "minuts",
+   "hour",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "sec",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "day",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "week",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "month",
+   false,
+   3
+  ],
+  [
+   "minuts",
+   "inch",
+   false,
+   4
+  ],
+  [
+   "minuts",
+   "cm",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "mm",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "pct",
+   false,
+   5
+  ],
+  [
+   "minuts",
+   "degF",
+   false,
+   6
+  ],
+  [
+   "minuts",
+   "degC",
+   false,
+   6
+  ],
+  [
+   "hourz",
+   "cup",
+   false,
+   4
+  ],
+  [
+   "hourz",
+   "tbsp",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "tsp",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "oz",
+   false,
+   3
+  ],
+  [
+   "hourz",
+   "lb",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "pint",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "quart",
+   false,
+   4
+  ],
+  [
+   "hourz",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "hourz",
+   "g",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "kg",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "mg",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "ml",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "l",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "min",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "hour",
+   true,
+   1
+  ],
+  [
+   "hourz",
+   "sec",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "day",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "week",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "month",
+   false,
+   4
+  ],
+  [
+   "hourz",
+   "inch",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "cm",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "mm",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "pct",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "degF",
+   false,
+   5
+  ],
+  [
+   "hourz",
+   "degC",
+   false,
+   5
+  ],
+  [
+   "in",
+   "cup",
+   false,
+   3
+  ],
+  [
+   "in",
+   "tbsp",
+   false,
+   4
+  ],
+  [
+   "in",
+   "tsp",
+   false,
+   3
+  ],
+  [
+   "in",
+   "oz",
+   false,
+   2
+  ],
+  [
+   "in",
+   "lb",
+   false,
+   2
+  ],
+  [
+   "in",
+   "pint",
+   false,
+   2
+  ],
+  [
+   "in",
+   "quart",
+   false,
+   5
+  ],
+  [
+   "in",
+   "gallon",
+   false,
+   5
+  ],
+  [
+   "in",
+   "g",
+   false,
+   2
+  ],
+  [
+   "in",
+   "kg",
+   false,
+   2
+  ],
+  [
+   "in",
+   "mg",
+   false,
+   2
+  ],
+  [
+   "in",
+   "ml",
+   false,
+   2
+  ],
+  [
+   "in",
+   "l",
+   false,
+   2
+  ],
+  [
+   "in",
+   "min",
+   false,
+   1
+  ],
+  [
+   "in",
+   "hour",
+   false,
+   4
+  ],
+  [
+   "in",
+   "sec",
+   false,
+   3
+  ],
+  [
+   "in",
+   "day",
+   false,
+   3
+  ],
+  [
+   "in",
+   "week",
+   false,
+   4
+  ],
+  [
+   "in",
+   "month",
+   false,
+   4
+  ],
+  [
+   "in",
+   "inch",
+   false,
+   2
+  ],
+  [
+   "in",
+   "cm",
+   false,
+   2
+  ],
+  [
+   "in",
+   "mm",
+   false,
+   2
+  ],
+  [
+   "in",
+   "pct",
+   false,
+   3
+  ],
+  [
+   "in",
+   "degF",
+   false,
+   4
+  ],
+  [
+   "in",
+   "degC",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "cup",
+   false,
+   2
+  ],
+  [
+   "tsp",
+   "tbsp",
+   false,
+   1
+  ],
+  [
+   "tsp",
+   "tsp",
+   false,
+   0
+  ],
+  [
+   "tsp",
+   "oz",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "lb",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "pint",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "quart",
+   false,
+   5
+  ],
+  [
+   "tsp",
+   "gallon",
+   false,
+   6
+  ],
+  [
+   "tsp",
+   "g",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "kg",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "mg",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "ml",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "l",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "min",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "hour",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "sec",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "day",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "week",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "month",
+   false,
+   5
+  ],
+  [
+   "tsp",
+   "inch",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "cm",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "mm",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "pct",
+   false,
+   3
+  ],
+  [
+   "tsp",
+   "degF",
+   false,
+   4
+  ],
+  [
+   "tsp",
+   "degC",
+   false,
+   4
+  ]
+ ]
+}

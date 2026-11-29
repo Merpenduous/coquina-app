@@ -231,3 +231,40 @@ export const JavaRegexExt = {
   /** JDK 21 `\b`; the RegExp needs the `u` flag. */
   wordBoundary: `(?:${LEFT}${NOT_RIGHT}|${NOT_LEFT}${RIGHT})`,
 };
+
+/** Kotlin Char.uppercaseChar / lowercaseChar on one UTF-16 unit (a one-to-many mapping keeps the char). */
+const upperChar = (c: string): string => {
+  const u = c.toUpperCase();
+  return u.length === 1 ? u : c;
+};
+const lowerChar = (c: string): string => {
+  // Java's simple mapping takes U+0130 to 'i'; JS lower-cases it to "i" + U+0307 (the one unconditional multi-char
+  // lower-case mapping). Other simple-vs-full differences (Greek with a iota subscript upper-casing) are not covered.
+  if (c === 'İ') return 'i';
+  const l = c.toLowerCase();
+  return l.length === 1 ? l : c;
+};
+
+/** Kotlin Char.lowercaseChar on one UTF-16 unit. */
+export const kotlinLowercaseChar = (c: number): number => lowerChar(String.fromCharCode(c)).charCodeAt(0);
+
+/** Kotlin `equals(other, ignoreCase = true)`: per UTF-16 char, upper-case first and then lower-case. */
+export function kotlinEqualsIgnoreCase(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x === y) continue;
+    const ux = upperChar(x);
+    const uy = upperChar(y);
+    if (ux !== uy && lowerChar(ux) !== lowerChar(uy)) return false;
+  }
+  return true;
+}
+
+/** Kotlin `take(n)` on a String: the first n UTF-16 units. */
+export const kotlinTake = (s: string, n: number): string => s.substring(0, n);
+
+/** Kotlin `removePrefix` / `removeSuffix`. */
+export const removePrefix = (s: string, prefix: string): string => (s.startsWith(prefix) ? s.substring(prefix.length) : s);
+export const removeSuffix = (s: string, suffix: string): string => (s.endsWith(suffix) ? s.substring(0, s.length - suffix.length) : s);

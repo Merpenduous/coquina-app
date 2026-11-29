@@ -33,22 +33,8 @@ const ci = JavaRegexExt.ignoreCase;
 const spacesRx = new RegExp(`${WS}+`, 'g');
 const end = (m: RegExpExecArray): number => m.index + m[0].length;
 
-/** A step with the indices of the ingredients it uses. */
-export interface Step {
-  readonly text: string;
-  readonly section: string | null;
-  readonly ingredientRefs: readonly number[];
-  readonly detail: string | null;
-  readonly highlights: readonly string[];
-}
-
-export const step = (text: string, fields: Partial<Omit<Step, 'text'>> = {}): Step => ({
-  text,
-  section: fields.section ?? null,
-  ingredientRefs: fields.ingredientRefs ?? [],
-  detail: fields.detail ?? null,
-  highlights: fields.highlights ?? [],
-});
+export { step, type Step } from '../model/units';
+import { step, type Step } from '../model/units';
 
 export interface DetectedTimer {
   readonly label: string;

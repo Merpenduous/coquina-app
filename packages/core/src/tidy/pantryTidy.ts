@@ -1,0 +1,94 @@
+// Port of coquina_flutter lib/domain/tidy/pantry_tidy.dart (Kotlin PantryTidy.kt): "Tidy pantry" (on the phone,
+// free), which merges pantry rows that are the same thing. keyOf runs NFD on the lower-cased name and then drops every
+// `\p{M}` run, so "Jalapeño" and "jalapeno" meet. JS's Unicode tables are newer than JDK 21's (15.0): a mark, letter or
+// digit assigned later could count differently.
+import { GroceryMerger } from '../grocery/merger';
+import { kotlinDoubleCompare } from '../kotlin/numbers';
+import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
+import { pantryItemToString, type PantryCategory, type PantryItem } from '../model/models';
+import { reconciled, withFraction } from '../pantry/draw';
+import { STARTER_ID_PREFIX } from '../pantry/logic';
+import { compareStrings, sortedNatural } from './duplicates';
+
+/** Pantry rows that are the same thing: items as they are now; merged is what stays (one of their ids). */
+export interface PantryMerge {
+  readonly items: readonly PantryItem[];
+  readonly merged: PantryItem;
+}
+
+export const pantryMergeRemoved = (m: PantryMerge): PantryItem[] => m.items.filter((it) => it.id !== m.merged.id);
+export const pantryMergeKey = (m: PantryMerge): string => sortedNatural(m.items.map((it) => it.id)).join('|');
+export const pantryMergeToString = (m: PantryMerge): string =>
+  `PantryMerge(items=[${m.items.map(pantryItemToString).join(', ')}], merged=${pantryItemToString(m.merged)})`;
+
+const MARKS = /\p{M}+/gu;
+const NOT_WORD = /[^\p{L}\p{N}]+/u;
+
+/** Fresh, frozen and shelf versions of one word ("Ginger") are different things. OTHER says nothing. */
+const place = (c: PantryCategory): number | null =>
+  c === 'PRODUCE' ? 1 : c === 'FRIDGE' ? 2 : c === 'FREEZER' ? 3 : c === 'OTHER' ? null : 0;
+
+function merge(group: readonly PantryItem[]): PantryItem {
+  const fullest = group
+    .map(reconciled)
+    .sort((a, b) => kotlinDoubleCompare(b.fraction, a.fraction) || a.usesSinceRestock - b.usesSinceRestock)[0]!;
+  // The starter's fixed id wins, so two phones end up on the same synced row.
+  const keep = group.find((it) => it.id.startsWith(STARTER_ID_PREFIX)) ?? fullest;
+  const withKeep = [keep, ...group];
+  const notes = [...new Set(withKeep.flatMap((it) => {
+    const n = it.note === null ? null : kotlinTrim(it.note);
+    return n === null || n === '' ? [] : [n];
+  }))];
+  return withFraction(
+    {
+      ...keep,
+      category: withKeep.map((it) => it.category).find((c) => c !== 'OTHER') ?? keep.category,
+      note: notes.length === 0 ? null : notes.join(' · '),
+      usesSinceRestock: fullest.usesSinceRestock,
+    },
+    fullest.fraction,
+  );
+}
+
+/** "Tidy pantry": only plurals, capitals, accents, punctuation and word order are ignored ("Paprika (smoked)" =
+ * "smoked paprika"). Every word counts, so smoked and sweet paprika never merge. */
+export const PantryTidy = {
+  /** Kotlin `internal`. */
+  keyOf(name: string): string {
+    const words = kotlinLowercase(name)
+      .normalize('NFD')
+      .replace(MARKS, '')
+      .replaceAll("'", '')
+      .replaceAll('’', '')
+      .split(NOT_WORD)
+      .filter((it) => it !== '')
+      .map(GroceryMerger.singular);
+    return sortedNatural(words).join(' ');
+  },
+
+  merges(items: readonly PantryItem[]): PantryMerge[] {
+    const byKey = new Map<string, PantryItem[]>();
+    for (const it of items) {
+      const k = PantryTidy.keyOf(it.name);
+      const list = byKey.get(k);
+      if (list === undefined) byKey.set(k, [it]);
+      else list.push(it);
+    }
+    const sets: PantryItem[][] = [];
+    for (const [key, same] of byKey) {
+      if (key === '') continue;
+      const places = [...new Set(same.flatMap((it) => {
+        const p = place(it.category);
+        return p === null ? [] : [p];
+      }))];
+      if (places.length <= 1) sets.push(same);
+      // An OTHER row could be either: left alone.
+      else for (const p of places) sets.push(same.filter((it) => place(it.category) === p));
+    }
+    const out = sets.filter((g) => g.length > 1).map((g) => ({ items: g, merged: merge(g) }));
+    return out
+      .map((m) => [kotlinLowercase(m.merged.name), m] as const)
+      .sort((a, b) => compareStrings(a[0], b[0]))
+      .map(([, m]) => m);
+  },
+};

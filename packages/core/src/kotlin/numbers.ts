@@ -209,3 +209,12 @@ export function coerceIn(v: number, min: number, max: number): number {
 
 export const coerceAtLeast = (v: number, min: number): number => (v < min ? min : v);
 export const coerceAtMost = (v: number, max: number): number => (v > max ? max : v);
+
+/** Kotlin/Java Double.compareTo: -0.0 sorts before 0.0, NaN after everything (and equals itself). */
+export function kotlinDoubleCompare(a: number, b: number): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  const ka = Number.isNaN(a) ? 2 : Object.is(a, -0) ? -1 : 0;
+  const kb = Number.isNaN(b) ? 2 : Object.is(b, -0) ? -1 : 0;
+  return ka === kb ? 0 : ka < kb ? -1 : 1;
+}

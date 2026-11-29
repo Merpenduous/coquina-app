@@ -75,3 +75,20 @@ export interface DisplayIngredient {
 
 export const displayFull = (d: DisplayIngredient): string =>
   [d.amountText, d.rest].filter((it) => !kotlinIsBlank(it)).join(' ');
+
+/** A step with the indices of the ingredients it uses. */
+export interface Step {
+  readonly text: string;
+  readonly section: string | null;
+  readonly ingredientRefs: readonly number[];
+  readonly detail: string | null;
+  readonly highlights: readonly string[];
+}
+
+export const step = (text: string, fields: Partial<Omit<Step, 'text'>> = {}): Step => ({
+  text,
+  section: fields.section ?? null,
+  ingredientRefs: fields.ingredientRefs ?? [],
+  detail: fields.detail ?? null,
+  highlights: fields.highlights ?? [],
+});
