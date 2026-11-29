@@ -19,7 +19,7 @@ import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
-import { CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
+import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -278,7 +278,7 @@ export default function App() {
           <ListScreen data={data} family={cloud?.family ?? null} />
         ) : (
           cloud !== null ? (
-            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           ) : (
             <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           )

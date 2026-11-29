@@ -68,7 +68,11 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 // ------------------------------------------------------------------------------------------------ the tab
 
-export function GroupsTab({ groups, auth, onOpen, onAccount, footer }: { groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode }) {
+export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge }: {
+  groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
+  /** Under a group's name, e.g. "Cooking now". */
+  badge?: (g: Group) => ReactNode;
+}) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const list = useStateFlow(groups.groups);
@@ -134,6 +138,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer }: { groups:
                   {g.members.length} {g.members.length === 1 ? 'member' : 'members'}
                   {Groups.isOwner(g, user.uid) ? ' · you own it' : ''}
                 </Text>
+                {badge?.(g)}
               </Pressable>
             ))}
             {list.length === 0 && <Text style={{ color: t.onSurface }}>Share a recipe box with family or friends and vote on favorites.</Text>}
