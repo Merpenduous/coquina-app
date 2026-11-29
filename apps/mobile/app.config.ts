@@ -30,6 +30,20 @@ function webClientId(): string {
   return process.env.WEB_CLIENT_ID ?? '';
 }
 
+const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
+
+/** The iPhone's Google sign-in URL scheme (REVERSED_CLIENT_ID in GoogleService-Info.plist, as codemagic.yaml added it
+ * for Flutter). Not a secret. Empty when the plist is not here (Android-only builds on this PC). */
+function iosUrlScheme(): string {
+  try {
+    if (!existsSync(googleServicesPlist)) return '';
+    const m = /<key>REVERSED_CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(googleServicesPlist, 'utf8'));
+    return m?.[1]?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: isDev ? 'Coquina Dev' : 'Coquina',
@@ -57,7 +71,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // The Flutter app is iPhone-only.
     supportsTablet: false,
     appleTeamId: 'M8QF559MUV',
-    googleServicesFile: process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
+    googleServicesFile: googleServicesPlist,
+    // Phase 7: Sign in with Apple beside Google (App Review 4.8), as the Flutter app's Runner.entitlements.
+    usesAppleSignIn: true,
     // Hands-free Cook mode (modules/coquina-voice): the Flutter app's own words.
     infoPlist: {
       NSMicrophoneUsageDescription: 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.',
@@ -125,7 +141,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
-    '@react-native-google-signin/google-signin',
+    iosUrlScheme() === '' ? '@react-native-google-signin/google-signin' : ['@react-native-google-signin/google-signin', { iosUrlScheme: iosUrlScheme() }],
+    // Sign in with Apple's sheet (iPhone only; nothing on Android).
+    'expo-apple-authentication',
     // React Native Firebase on iOS needs static frameworks; Android matches Flutter's minSdk 26 / targetSdk 36.
     // Kotlin 2.4: firebase-auth 25 (Firebase BOM 35.2.0, React Native Firebase 27) ships Kotlin 2.4 metadata and does
     // not compile against React Native 0.88's default Kotlin 2.2.

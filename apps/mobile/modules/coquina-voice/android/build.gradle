@@ -11,6 +11,8 @@ android {
   defaultConfig {
     versionCode 1
     versionName "1.0.0"
+    // Keep rules the app's R8 needs for Vosk and JNA (release builds minify).
+    consumerProguardFiles "proguard-rules.pro"
   }
 }
 

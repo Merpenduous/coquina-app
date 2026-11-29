@@ -4,6 +4,7 @@
 import { FirebaseAuthService, toAuthUser, type AuthBackend, type GoogleSheet, type GoogleSheetResult } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import {
+  AppleAuthProvider,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -12,7 +13,10 @@ import {
   signOut,
 } from '@react-native-firebase/auth';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import Constants from 'expo-constants';
+import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from 'expo-crypto';
+import { Platform } from 'react-native';
 
 const webClientId = (): string => {
   const v = (Constants.expoConfig?.extra as { webClientId?: unknown } | undefined)?.webClientId;
@@ -31,8 +35,30 @@ function firebaseBackend(): AuthBackend | null {
     onUserChanged: (cb) => onAuthStateChanged(auth, (u) => cb(toAuthUser(u))),
     signInWithGoogleIdToken: async (idToken) => toAuthUser((await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))).user),
     signInWithEmailAndPassword: async (email, password) => toAuthUser((await signInWithEmailAndPassword(auth, email, password)).user),
+    // Phase 7 (iPhone): Sign in with Apple straight into Firebase (Flutter signInWithProvider(AppleAuthProvider)). The
+    // nonce Apple signs is the SHA-256 of one only this phone knows, which Firebase checks.
+    ...(Platform.OS === 'ios' ? { signInWithApple: () => appleSignIn(auth) } : {}),
     signOut: () => signOut(auth),
   };
+}
+
+async function appleSignIn(auth: ReturnType<typeof getAuth>) {
+  const raw = Array.from(getRandomBytes(32), (b) => b.toString(16).padStart(2, '0')).join('');
+  const nonce = await digestStringAsync(CryptoDigestAlgorithm.SHA256, raw);
+  let token: string | null;
+  try {
+    const c = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      nonce,
+    });
+    token = c.identityToken;
+  } catch (e) {
+    // The core's codes: a closed sheet is "canceled", anything else from the sheet "failed".
+    const code = (e as { code?: unknown }).code;
+    throw Object.assign(new Error('apple'), { code: code === 'ERR_REQUEST_CANCELED' ? 'canceled' : 'failed' });
+  }
+  if (token === null) throw Object.assign(new Error('apple'), { code: 'invalid-response' });
+  return toAuthUser((await signInWithCredential(auth, AppleAuthProvider.credential(token, raw))).user);
 }
 
 function googleSheet(clientId: string): GoogleSheet {
@@ -68,6 +94,6 @@ export function authService(): FirebaseAuthService {
   if (service !== null) return service;
   const backend = firebaseBackend();
   const clientId = webClientId();
-  service = new FirebaseAuthService(backend, backend !== null && clientId !== '' ? googleSheet(clientId) : null);
+  service = new FirebaseAuthService(backend, backend !== null && clientId !== '' ? googleSheet(clientId) : null, { apple: Platform.OS === 'ios' });
   return service;
 }

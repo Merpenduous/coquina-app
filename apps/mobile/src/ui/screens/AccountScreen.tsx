@@ -9,6 +9,7 @@ import type { Cloud } from '../../services/cloud';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BackBar, Button } from '../components';
+import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
@@ -95,7 +96,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
             <Text style={{ color: t.onSurfaceVariant }}>
               Sign in to back up your recipes and share them with your groups. Everything else works without an account.
             </Text>
-            {busy ? <ActivityIndicator color={t.primary} /> : <Button label="Sign in with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} />}
+            {busy ? (<ActivityIndicator color={t.primary} />) : (<><AppleSignInButton auth={auth} onPress={() => void run(() => auth.signInWithApple(null))} /><Button label="Sign in with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} /></>)}
             {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
             {problem !== null && message === null && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Last try: {problem}</Text>}
             <Pressable onPress={() => setReviewer(!reviewer)} accessibilityRole="button">
