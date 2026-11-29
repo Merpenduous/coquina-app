@@ -51,3 +51,5 @@ export * from './grocery/krogerMatch';
 export * from './grocery/meijerSearch';
 export * from './grocery/aislePath';
 export * from './grocery/storeBook';
+export * from './suggest/suggestions';
+export * from './photo/photoBackup';
