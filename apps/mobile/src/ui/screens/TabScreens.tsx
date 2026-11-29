@@ -17,7 +17,7 @@ import {
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Empty, TabBar } from '../components';
-import { useObserved } from '../hooks';
+import { useObserved, useStateFlow } from '../hooks';
 import { FillWeek } from './FillWeek';
 import { radius, space, useTheme } from '../theme';
 
@@ -126,9 +126,10 @@ export function PlanScreen({ data, onOpen }: { data: DataContainer; onOpen: (id:
 
 const LEVEL_BARS: Record<PantryLevel, number> = { FULL: 3, HALF: 2, LOW: 1, OUT: 0 };
 
-export function PantryScreen({ data }: { data: DataContainer }) {
+export function PantryScreen({ data, onOpenStarter }: { data: DataContainer; onOpenStarter: () => void }) {
   const t = useTheme();
   const items = useObserved<PantryItem[]>((cb) => data.pantry.observe(cb), [], [data]);
+  const starterDone = useStateFlow(data.settings.starterDone);
   const [name, setName] = useState('');
   const sections = useMemo(() => {
     const by = new Map<string, PantryItem[]>();
@@ -157,7 +158,20 @@ export function PantryScreen({ data }: { data: DataContainer }) {
         />
         <Button label="Add" onPress={add} />
       </View>
-      {items.length === 0 ? (
+      {items.length === 0 && !starterDone ? (
+        <View style={[styles.starterCard, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', textAlign: 'center' }} accessibilityRole="header">
+            STOCK YOUR SPICE RACK IN A MINUTE
+          </Text>
+          <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>
+            Tap what's already in your kitchen from a ready-made list. Recipes can then tell you what you have.
+          </Text>
+          <Button label="Start" onPress={onOpenStarter} />
+          <Pressable onPress={() => data.settings.setStarterDone(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }}>
+            <Text style={{ color: t.primary }}>Add things myself</Text>
+          </Pressable>
+        </View>
+      ) : items.length === 0 ? (
         <Empty title="Your pantry is empty" body="Add what you keep on hand, and recipes show what you already have." />
       ) : (
         <SectionList
@@ -274,6 +288,7 @@ export function GroupsScreen() {
 }
 
 const styles = StyleSheet.create({
+  starterCard: { margin: 16, borderWidth: 1, borderRadius: 16, padding: 24, gap: 12 },
   fill: { flex: 1 },
   weekRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
   arrow: { fontSize: 32, paddingHorizontal: space.sm },

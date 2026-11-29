@@ -1,0 +1,215 @@
+// First run (Flutter features/firstrun/welcome_screen.dart), shown only while settings.firstRunDone is false: Welcome ->
+// optional Continue with Google (a clear Skip) -> the herb & spice starter -> the 3 sample recipes. The samples are
+// seeded when the last step opens; onDone runs only after firstRunDone is saved. Same words as Flutter.
+import {
+  AuthMessages,
+  FIRST_RUN_WORDS,
+  GROCERY_STORE_LABELS,
+  KotlinRandom,
+  pickWelcomeCards,
+  RecipePhotos,
+  samplesHeadlineFor,
+  type AuthResult,
+  type AuthService,
+  type DataContainer,
+  type FirstRunStep,
+  type GroceryStorePreference,
+  type Recipe,
+  type WelcomeCard,
+} from '@coquina/core';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Button, Chip, photoSource, RecipeTile } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+import { StarterScreen } from './StarterScreen';
+
+export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
+  const [step, setStep] = useState<FirstRunStep>('WELCOME');
+  const user = useStateFlow(auth.signedInUser);
+  const [arrivedSignedOut, setArrivedSignedOut] = useState(true);
+
+  // Move on from the sign-in step on the auth state, not only on the button's answer.
+  useEffect(() => {
+    if (step === 'SIGN_IN' && arrivedSignedOut && user !== null) {
+      setArrivedSignedOut(false);
+      setStep('STARTER');
+    }
+  }, [step, user, arrivedSignedOut]);
+
+  if (step === 'WELCOME')
+    return (
+      <Hero
+        data={data}
+        onStart={() => {
+          setArrivedSignedOut(auth.signedInUser.value === null);
+          setStep('SIGN_IN');
+        }}
+      />
+    );
+  if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('STARTER')} onBack={() => setStep('WELCOME')} />;
+  if (step === 'STARTER') return <StarterScreen data={data} onDone={() => setStep('SAMPLES')} onClose={() => setStep('SAMPLES')} />;
+  return <SamplesStep data={data} onDone={onDone} />;
+}
+
+function Hero({ data, onStart }: { data: DataContainer; onStart: () => void }) {
+  const t = useTheme();
+  // A new seed each launch, so the cards are re-picked (Kotlin Random.nextLong()).
+  const cards = useMemo((): WelcomeCard[] => {
+    const seed = BigInt(Math.floor(Math.random() * 2 ** 31)) * BigInt(2 ** 32) + BigInt(Math.floor(Math.random() * 2 ** 32));
+    return pickWelcomeCards(data.recipes.all(), KotlinRandom.ofLong(BigInt.asIntN(64, seed)), { photoExists: (p) => RecipePhotos.fileOk(p) });
+  }, [data]);
+  return (
+    <View style={[styles.fill, { backgroundColor: t.primary }]}>
+      <ScrollView contentContainerStyle={styles.hero}>
+        <Text style={styles.brand} accessibilityRole="header">
+          COQUINA
+        </Text>
+        <View style={styles.band}>
+          <Text style={styles.promise}>{FIRST_RUN_WORDS.promise}</Text>
+        </View>
+        <View style={styles.cards} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {cards.map((c, i) => {
+            const src = photoSource(c.photo);
+            return src === null ? null : <Image key={c.photo} source={src} style={[styles.card, { transform: [{ rotate: `${(i - 1) * 6}deg` }] }]} />;
+          })}
+        </View>
+        <View style={[styles.panel, { backgroundColor: t.surface }]}>
+          <Text style={{ color: t.onSurface, fontSize: 16 }}>{FIRST_RUN_WORDS.intro}</Text>
+          <Button label="Get started" onPress={onStart} />
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function StepFrame({ headline, intro, children, bottom }: { headline: string; intro: string; children?: React.ReactNode; bottom: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <ScrollView contentContainerStyle={styles.body}>
+        <Text style={[styles.headline, { color: t.primary }]} accessibilityRole="header">
+          {headline.toUpperCase()}
+        </Text>
+        <Text style={{ color: t.onSurfaceVariant }}>{intro}</Text>
+        {children}
+      </ScrollView>
+      <View style={styles.bottom}>{bottom}</View>
+    </View>
+  );
+}
+
+function SignInStep({ auth, onNext, onBack }: { auth: AuthService; onNext: () => void; onBack: () => void }) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await attempt();
+      if (r.kind === 'Error' || r.kind === 'NotConfigured') setMessage(r.message);
+    } catch {
+      setMessage(AuthMessages.GENERIC);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <StepFrame
+      headline={FIRST_RUN_WORDS.signInHeadline}
+      intro={FIRST_RUN_WORDS.signInIntro}
+      bottom={
+        user === null ? (
+          <>
+            {busy ? <ActivityIndicator color={t.primary} /> : <Button label="Continue with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} />}
+            <Button label="Skip for now" kind="outlined" onPress={onNext} />
+            <Pressable onPress={onBack} accessibilityRole="button" style={styles.link}>
+              <Text style={{ color: t.primary }}>Back</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Text style={{ color: t.onSurfaceVariant }}>Signed in as {user.displayName ?? user.email ?? 'you'}</Text>
+            <Button label="Next" onPress={onNext} />
+          </>
+        )
+      }
+    >
+      <Text style={{ color: t.onSurface }}>Share recipes with your groups, plan meals together, and keep your box backed up on every phone you sign in on.</Text>
+      {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
+    </StepFrame>
+  );
+}
+
+function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void }) {
+  const t = useTheme();
+  const [samples, setSamples] = useState<Recipe[] | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const store = useStateFlow(data.settings.storePreference);
+  useEffect(() => {
+    let live = true;
+    data
+      .seedFirstRunSamples()
+      .catch(() => [] as Recipe[])
+      .then((s) => live && setSamples(s));
+    return () => {
+      live = false;
+    };
+  }, [data]);
+  const count = samples?.length ?? null;
+  const intro =
+    count === null ? 'Just a moment.' : count === 0 ? FIRST_RUN_WORDS.noSamplesIntro : count === 1 ? "It's in your recipe box now. Keep it, change it or delete it." : "They're in your recipe box now. Keep them, change them or delete them.";
+  return (
+    <StepFrame
+      headline={count === null ? 'Setting up your recipe box' : samplesHeadlineFor(count)}
+      intro={intro}
+      bottom={
+        <Button
+          label="Open my recipe box"
+          kind={samples !== null && !finishing ? 'filled' : 'outlined'}
+          onPress={() => {
+            if (samples === null || finishing) return;
+            setFinishing(true);
+            data.settings.setFirstRunDone(true);
+            onDone();
+          }}
+        />
+      }
+    >
+      {(samples ?? []).map((r) => (
+        <View key={r.id} style={styles.sample}>
+          <RecipeTile recipe={r} size={56} />
+          <Text style={{ color: t.onSurface, fontWeight: '600', flex: 1 }}>{r.title}</Text>
+        </View>
+      ))}
+      <Text style={[styles.h2, { color: t.onSurface }]} accessibilityRole="header">
+        Where do you shop?
+      </Text>
+      <View style={styles.pills}>
+        {(Object.keys(GROCERY_STORE_LABELS) as GroceryStorePreference[]).map((s) => (
+          <Chip key={s} label={GROCERY_STORE_LABELS[s]} selected={s === store} onPress={() => data.settings.setStorePreference(s)} />
+        ))}
+      </View>
+    </StepFrame>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  hero: { padding: space.lg, paddingTop: space.xl * 2, gap: space.lg, alignItems: 'center' },
+  brand: { color: '#FFFFFF', fontSize: 64, fontWeight: '900', letterSpacing: 2 },
+  band: { backgroundColor: 'rgba(0,0,0,0.20)', paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.md },
+  promise: { color: '#FFFFFF', fontSize: 18, fontStyle: 'italic' },
+  cards: { flexDirection: 'row', justifyContent: 'center', gap: space.sm, height: 140, alignItems: 'center' },
+  card: { width: 110, height: 130, borderRadius: radius.md, borderWidth: 3, borderColor: '#FFFFFF' },
+  panel: { alignSelf: 'stretch', borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  body: { padding: space.lg, paddingTop: space.xl * 2, gap: space.md },
+  bottom: { padding: space.lg, gap: space.sm },
+  headline: { fontSize: 26, fontWeight: '800' },
+  h2: { fontSize: 16, fontWeight: '600', marginTop: space.md },
+  link: { alignSelf: 'center', padding: space.sm },
+  sample: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+});

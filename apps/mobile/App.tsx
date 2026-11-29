@@ -16,11 +16,14 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
+import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { space, useTheme } from './src/ui/theme';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
+const FIRST_RUN_DONE = new MutableStateFlow(true);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
 const TABS: readonly { tab: Tab; icon: string }[] = [
@@ -50,6 +53,9 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
+  const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
+  /** The herb & spice starter, opened from Pantry. */
+  const [starter, setStarter] = useState(false);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -73,11 +79,8 @@ export default function App() {
   useEffect(() => {
     if (!('data' in opened)) return;
     // First launch: the starter samples (the Welcome flow comes later; until then the first open seeds and is done).
-    if (!opened.data.settings.firstRunDone.value) {
-      void opened.data.seedFirstRunSamples().then(() => opened.data.settings.setFirstRunDone(true));
-    } else {
-      void opened.data.seedIfNeeded();
-    }
+    // First run is the Welcome flow (it seeds the samples itself); after that this is only a safety net.
+    if (opened.data.settings.firstRunDone.value) void opened.data.seedIfNeeded();
   }, [opened]);
 
   // Share -> Coquina from Chrome or any app that shares a link as text (Flutter app.dart: SharedText.firstUrl).
@@ -101,6 +104,10 @@ export default function App() {
         setEditor(null);
         return true;
       }
+      if (starter) {
+        setStarter(false);
+        return true;
+      }
       if (tidy !== null) {
         setTidy(tidy === 'HOME' ? null : 'HOME');
         return true;
@@ -120,7 +127,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, tidy, account, recipeId, tab]);
+  }, [editor, starter, tidy, account, recipeId, tab]);
 
   if ('error' in opened) {
     return (
@@ -138,6 +145,23 @@ export default function App() {
     setTidy(null);
     setAccount(true);
   };
+
+  if (!firstRunDone) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <StatusBar style="auto" />
+        <WelcomeScreen data={data} auth={auth} onDone={() => setTab('Recipes')} />
+      </View>
+    );
+  }
+  if (starter) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <StatusBar style="auto" />
+        <StarterScreen data={data} onDone={() => setStarter(false)} onClose={() => setStarter(false)} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -173,7 +197,7 @@ export default function App() {
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} />
         ) : tab === 'Pantry' ? (
-          <PantryScreen data={data} />
+          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} />
         ) : tab === 'List' ? (
           <ListScreen data={data} />
         ) : (
