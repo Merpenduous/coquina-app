@@ -3,9 +3,9 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { InlineAmounts, KitchenTimers, kotlinLowercase, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { notificationPermission, timers as timerManager } from '../../services/notifications';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
@@ -32,7 +32,12 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   const units = useStateFlow(data.settings.unitSystem);
   const textPercent = useStateFlow(data.settings.readingTextPercent);
   const steps = recipe.simplifiedSteps ?? recipe.steps;
+  // 0..n-1 are the steps; n is the "You made it!" page (Flutter's last pager page).
   const [index, setIndex] = useState(0);
+  const [ease, setEase] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [madeItAt, setMadeItAt] = useState<number | null>(null);
   const timers = useStateFlow(timerManager.timers);
   const pending = useStateFlow(timerManager.pending);
   const [now, setNow] = useState(Date.now());
@@ -52,7 +57,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   // Cook Together: report the step for the host's progress view.
   const onPage = together?.onPage;
   useEffect(() => {
-    onPage?.(index, steps.length);
+    if (index < steps.length) onPage?.(index, steps.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, steps.length]);
 
@@ -78,10 +83,34 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   const keyOf = (f: DetectedTimer): string => `${prefix}:${index}:${f.start}`;
   const pendingRows = found.filter((f) => !timers.some((it) => !KitchenTimers.isFinished(it, now) && it.sourceKey === keyOf(f)));
 
+  const onMadeIt = index >= steps.length;
+  const toMadeIt = (): void => {
+    setMadeItAt((at) => at ?? Date.now());
+    setIndex(steps.length);
+  };
+
+  /** Save on the "You made it!" page: log the cook (ease on the recipe, this cook's time), draw the pantry down, and
+   * say what it used with an Undo (Flutter saveCook + PantryUsedContent). */
   const finish = (): void => {
-    const seconds = Math.round((Date.now() - started) / 1000);
-    data.recipes.logCook({ id: '', recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: null, photo: null }, { makeSeconds: seconds >= 60 ? seconds : null });
-    data.pantry.drawDown(recipe, factor);
+    if (saving) return;
+    setSaving(true);
+    const trimmed = note.trim();
+    data.recipes.logCook(
+      { id: '', recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo: null },
+      { ease, makeSeconds: MakeTime.secondsBetween(started, madeItAt ?? Date.now()) },
+    );
+    // The cook is logged; a pantry hiccup must not make the cook log it twice.
+    try {
+      const uses = data.pantry.drawDown(recipe, factor);
+      if (uses.length > 0) {
+        Alert.alert('Pantry', `Used from your pantry: ${uses.map((u) => u.after.name).join(', ')}`, [
+          { text: 'Undo', onPress: () => data.pantry.undoDraw(uses) },
+          { text: 'Done', style: 'cancel' },
+        ]);
+      }
+    } catch {
+      // nothing drawn
+    }
     if (together !== undefined) {
       together.onMadeIt(steps.length);
       if (!together.saved) {
@@ -115,6 +144,54 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
           <Text style={{ color: t.onSurface }}>👥 {together.banner}</Text>
         </View>
       )}
+      {onMadeIt ? (
+        <ScrollView contentContainerStyle={[styles.body, { alignItems: 'stretch' }]} keyboardShouldPersistTaps="handled">
+          <Text style={{ color: t.primary, fontSize: 30, fontWeight: '800', textAlign: 'center', letterSpacing: 1 }} accessibilityRole="header">
+            YOU MADE IT!
+          </Text>
+          <Text style={{ color: t.onSurface, fontSize: 18, textAlign: 'center' }}>How easy was {recipe.title} to make?</Text>
+          <View style={styles.easeRow}>
+            {EASE_LEVELS.map((l) => {
+              const picked = EaseLevels.of(ease) === l;
+              return (
+                <Pressable
+                  key={l}
+                  onPress={() => setEase(EaseLevels.stored(l))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`How easy: ${EaseLevels.label(l)}`}
+                  accessibilityState={{ selected: picked }}
+                  style={[styles.ease, { borderColor: picked ? t.primary : 'transparent', opacity: ease === null || picked ? 1 : 0.45 }]}
+                >
+                  <Text style={{ fontSize: picked ? 28 : 24 }}>{'😄'.repeat(EaseLevels.faces(l))}</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{EaseLevels.label(l)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? 'Pick one, or just save.' : `${EaseLevels.label(EaseLevels.of(ease)!)} to make`}</Text>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            multiline
+            placeholder="What would you change next time?"
+            placeholderTextColor={t.onSurfaceVariant}
+            accessibilityLabel="Note to self"
+            style={[styles.note, { color: t.onSurface, borderColor: t.outline }]}
+          />
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <View style={{ flex: 1 }}>
+              <Button label="Last step" kind="outlined" onPress={() => !saving && setIndex(Math.max(0, steps.length - 1))} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button label={saving ? 'Saving…' : 'Save'} onPress={finish} />
+            </View>
+          </View>
+          <Pressable onPress={() => !saving && onDone(false)} accessibilityRole="button" style={{ alignSelf: 'center', padding: space.md }}>
+            <Text style={{ color: t.primary, fontWeight: '600' }}>Finish without saving</Text>
+          </Pressable>
+        </ScrollView>
+      ) : (
+        <>
       <Text style={[styles.progress, { color: t.onSurfaceVariant }]} accessibilityLiveRegion="polite">
         {steps.length === 0 ? 'No steps' : `Step ${index + 1} of ${steps.length}`}
       </Text>
@@ -173,9 +250,11 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
       <View style={styles.nav}>
         <View style={{ flex: 1 }}>{index > 0 && <Button label="Back" kind="outlined" onPress={() => setIndex(index - 1)} />}</View>
         <View style={{ flex: 1 }}>
-          {index < steps.length - 1 ? <Button label="Next" onPress={() => setIndex(index + 1)} /> : <Button label="I made this" onPress={finish} />}
+          {index < steps.length - 1 ? <Button label="Next" onPress={() => setIndex(index + 1)} /> : <Button label="I made this" onPress={toMadeIt} />}
         </View>
       </View>
+        </>
+      )}
     </View>
   );
 }
@@ -243,6 +322,9 @@ function TimerCard({ timer, now, highlighted }: { timer: KitchenTimer; now: numb
 }
 
 const styles = StyleSheet.create({
+  easeRow: { flexDirection: 'row', justifyContent: 'center', gap: space.sm },
+  ease: { alignItems: 'center', borderWidth: 2, borderRadius: radius.lg, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  note: { borderWidth: 1, borderRadius: radius.md, minHeight: 80, padding: space.md, textAlignVertical: 'top', fontSize: 16 },
   fill: { flex: 1 },
   progress: { paddingHorizontal: space.lg, paddingTop: space.md, fontSize: 14 },
   body: { padding: space.lg, gap: space.lg },
