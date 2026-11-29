@@ -4,7 +4,7 @@
 // Recipe Keeper export can also put photos back onto recipes that lost them. Undo of recent imports is on the first page.
 //
 // Not here yet: learning an unknown layout with advanced features (Flutter 1.0.11 LearnedFormatBook), and merging a
-// Coquina export's stores (this app has no store book yet). Thumbnails are a camera mark, not the picture.
+// Coquina export's stores (this app has no store book yet). Each row shows the recipe's first photo from the file.
 import {
   COURSE_LABELS,
   FileImports,
@@ -34,7 +34,7 @@ import {
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
 import { Intake, type SharedFile } from '../../../modules/coquina-intake';
@@ -432,6 +432,51 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
 
   const setPreview = (change: (p: Preview) => Preview): void => setState((s) => (s.kind === 'Preview' ? change(s) : s));
 
+  /** The first photo of a row as a file the Image can show (Flutter thumbnail): a small LRU, so a long list never
+   * holds every photo at once. Null = nothing to show (the letter tile). The files go with the copy's work folder. */
+  const thumbs = useRef<{ session: ImportSession | null; files: Map<string, string | null>; n: number }>({ session: null, files: new Map(), n: 0 });
+  const thumb = (r: ImportedRecipe): string | null => {
+    const open = session.current;
+    const c = copy.current;
+    const photo = r.photos[0];
+    if (photo === undefined || open === null || c === null) return null;
+    const cache = thumbs.current;
+    if (cache.session !== open) {
+      cache.session = open;
+      cache.files = new Map();
+    }
+    if (cache.files.has(r.key)) {
+      const hit = cache.files.get(r.key) ?? null;
+      cache.files.delete(r.key);
+      cache.files.set(r.key, hit);
+      return hit;
+    }
+    let uri: string | null = null;
+    try {
+      const bytes = open.photoBytes(photo);
+      if (bytes !== null) {
+        const path = `${c.workDir}/thumbs/${++cache.n}.img`;
+        expoFiles.write(path, bytes);
+        uri = `file://${path}`;
+      }
+    } catch {
+      uri = null;
+    }
+    cache.files.set(r.key, uri);
+    while (cache.files.size > THUMB_CACHE) {
+      const [oldest, old] = cache.files.entries().next().value as [string, string | null];
+      cache.files.delete(oldest);
+      if (old !== null) {
+        try {
+          expoFiles.delete(old.substring('file://'.length));
+        } catch {
+          // a cache file
+        }
+      }
+    }
+    return uri;
+  };
+
   const importChecked = (): void => {
     if (state.kind !== 'Preview' || state.restoring) return;
     const open = session.current;
@@ -609,7 +654,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
       );
       break;
     case 'Preview':
-      body = <PreviewView s={state} busy={run !== null && run.result === null} onTreatAs={(f) => void read(f)} onToggle={(k) => setPreview((p) => ({ ...p, checked: toggled(p.checked, k) }))} onToggleOpen={(k) => setPreview((p) => ({ ...p, open: toggled(p.open, k) }))} onSelect={(all) => setPreview((p) => ({ ...p, checked: all ? new Set(p.fresh) : new Set() }))} onRestore={() => void restorePhotos()} onImport={importChecked} />;
+      body = <PreviewView s={state} busy={run !== null && run.result === null} onTreatAs={(f) => void read(f)} onToggle={(k) => setPreview((p) => ({ ...p, checked: toggled(p.checked, k) }))} onToggleOpen={(k) => setPreview((p) => ({ ...p, open: toggled(p.open, k) }))} onSelect={(all) => setPreview((p) => ({ ...p, checked: all ? new Set(p.fresh) : new Set() }))} onRestore={() => void restorePhotos()} onImport={importChecked} thumb={thumb} />;
       break;
   }
   return (
@@ -636,7 +681,9 @@ function PreviewView({
   onSelect,
   onRestore,
   onImport,
+  thumb,
 }: {
+  thumb: (r: ImportedRecipe) => string | null;
   s: Preview;
   busy: boolean;
   onTreatAs: (f: ImportFormat | null) => void;
@@ -700,7 +747,7 @@ function PreviewView({
         data={s.rows}
         keyExtractor={(it) => it.recipe.key}
         ListHeaderComponent={head}
-        renderItem={({ item }) => <RowView row={item} checked={s.checked.has(item.recipe.key)} open={s.open.has(item.recipe.key)} onToggle={() => !s.restoring && onToggle(item.recipe.key)} onToggleOpen={() => onToggleOpen(item.recipe.key)} />}
+        renderItem={({ item }) => <RowView thumb={thumb} row={item} checked={s.checked.has(item.recipe.key)} open={s.open.has(item.recipe.key)} onToggle={() => !s.restoring && onToggle(item.recipe.key)} onToggleOpen={() => onToggleOpen(item.recipe.key)} />}
       />
       <View style={{ padding: space.lg, gap: space.xs }}>
         {busy && <Small text="Another import is still going on." />}
@@ -710,7 +757,35 @@ function PreviewView({
   );
 }
 
-function RowView({ row, checked, open, onToggle, onToggleOpen }: { row: Row; checked: boolean; open: boolean; onToggle: () => void; onToggleOpen: () => void }) {
+const THUMB_CACHE = 40;
+
+/** 56 px: the recipe's first photo out of the file, or its letter on a tile. */
+function Thumb({ recipe, thumb }: { recipe: ImportedRecipe; thumb: (r: ImportedRecipe) => string | null }) {
+  const t = useTheme();
+  const [uri, setUri] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUri(null);
+    // After the row is drawn: reading a photo out of a big zip must not hold up the scroll.
+    const id = setTimeout(() => {
+      const u = thumb(recipe);
+      if (live && u !== null) setUri(u);
+    }, 0);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipe.key]);
+  if (uri !== null) return <Image source={{ uri }} style={styles.thumb} resizeMode="cover" onError={() => setUri(null)} accessibilityIgnoresInvertColors />;
+  return (
+    <View style={[styles.thumb, { backgroundColor: t.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }]}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 22, fontWeight: '700' }}>{(recipe.title.trim()[0] ?? '?').toUpperCase()}</Text>
+    </View>
+  );
+}
+
+function RowView({ row, checked, open, onToggle, onToggleOpen, thumb }: { row: Row; checked: boolean; open: boolean; onToggle: () => void; onToggleOpen: () => void; thumb: (r: ImportedRecipe) => string | null }) {
   const t = useTheme();
   const r = row.recipe;
   return (
@@ -718,6 +793,7 @@ function RowView({ row, checked, open, onToggle, onToggleOpen }: { row: Row; che
       <View style={[styles.row, { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md }]}>
         <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={r.title} style={[styles.row, { flex: 1, gap: space.md }]}>
           <Text style={{ fontSize: 22, color: t.primary }}>{checked ? '☑' : '☐'}</Text>
+          <Thumb recipe={r} thumb={thumb} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }} numberOfLines={2}>
               {r.title}
@@ -730,7 +806,6 @@ function RowView({ row, checked, open, onToggle, onToggleOpen }: { row: Row; che
               </Text>
             ))}
           </View>
-          {r.photos.length > 0 && <Text style={{ color: t.onSurfaceVariant }}>📷</Text>}
         </Pressable>
         <Pressable onPress={onToggleOpen} accessibilityRole="button" accessibilityLabel={`${open ? 'Hide ' : 'Look at '}${r.title}`} hitSlop={8}>
           <Text style={{ color: t.primary, fontWeight: '600' }}>{open ? 'Hide' : 'Look'}</Text>
@@ -857,6 +932,7 @@ function Note({ text, bold, warn }: { text: string; bold?: string; warn?: boolea
 }
 
 const styles = StyleSheet.create({
+  thumb: { width: 56, height: 56, borderRadius: radius.sm },
   fill: { flex: 1 },
   pad: { padding: space.lg, gap: space.md },
   row: { flexDirection: 'row', alignItems: 'center' },
