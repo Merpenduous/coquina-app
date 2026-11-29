@@ -10,7 +10,11 @@ import { Base64DecodingStream, BufferedInputStream, ByteArrayInputStream, FileIn
 
 type Kind = 'jpeg' | 'png' | 'gif' | 'webp' | 'heic';
 
-const u = (b: Uint8Array, i: number): number => b[i]!;
+/** b[i], throwing past the end as Kotlin's array does (a typed array would answer undefined). */
+const u = (b: Uint8Array, i: number): number => {
+  if (i < 0 || i >= b.length) throw new RangeError(`index ${i}`);
+  return b[i]!;
+};
 const ascii = (b: Uint8Array, i: number, n: number): string => (i + n <= b.length ? String.fromCharCode(...b.subarray(i, i + n)) : '');
 const be16 = (b: Uint8Array, i: number): number => (u(b, i) << 8) | u(b, i + 1);
 /** Kotlin Int: may be negative. */
