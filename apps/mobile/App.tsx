@@ -245,7 +245,7 @@ export default function App() {
       <RateLaterPrompt data={data} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
-        {cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
+        {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
       </Modal>
       <View style={styles.fill}>
         {editor !== null ? (
