@@ -1,0 +1,18 @@
+{
+  "_source": "Room JSON (kotlinx-serialization 1.13.0, encodeDefaults=false) printed by the real Kotlin models: tools/parity/port-harnesses/kt/Probe.kt -> probe_out.txt, recorded 2026-11-24 against the frozen Kotlin tree.",
+  "room": {
+    "recipe1": "{\"id\":\"r1\",\"title\":\"Soup\"}",
+    "recipe2": "{\"id\":\"r2\",\"title\":\"Frittata\",\"description\":\"Eggs \\\"and\\\" greens\\n\",\"photo\":\"https://x.test/p.jpg\",\"photoRef\":\"users/u/recipes/r2/abc.jpg\",\"prepMinutes\":10,\"cookMinutes\":20,\"servings\":4,\"yieldText\":\"Makes 8 wedges\",\"sourceUrl\":\"https://x.test/f\",\"sourceName\":\"X\",\"ingredients\":[{\"raw\":\"6 eggs\",\"amount\":{\"min\":6.0},\"name\":\"eggs\"}],\"steps\":[{\"text\":\"Whisk.\",\"ingredientRefs\":[0]}],\"simplifiedSteps\":[{\"text\":\"Whisk and bake.\",\"detail\":\"eggs\"}],\"tags\":[\"Breakfast\",\"Quick\"],\"courses\":[\"BREAKFAST\",\"LUNCH\"],\"favorite\":true,\"rating\":5,\"notes\":\"Good\",\"boxId\":\"group-1\",\"cookedCount\":3,\"createdAt\":1700000000000,\"updatedAt\":1700000000001}",
+    "recipe3": "{\"id\":\"r3\",\"title\":\"Empty simplified\",\"simplifiedSteps\":[]}",
+    "pantry1": "{\"id\":\"p1\",\"name\":\"Salt\"}",
+    "pantry2": "{\"id\":\"p2\",\"name\":\"Flour\",\"category\":\"BAKING\",\"level\":\"HALF\",\"note\":\"About half\",\"usesSinceRestock\":2,\"updatedAt\":99}",
+    "pantry3": "{\"id\":\"p3\",\"name\":\"Milk\",\"category\":\"FRIDGE\",\"level\":\"LOW\",\"fraction\":0.25}",
+    "pantry4": "{\"id\":\"p4\",\"name\":\"Oil\",\"level\":\"OUT\"}",
+    "plan1": "{\"id\":\"e1\",\"epochDay\":20000,\"kind\":\"NOTE\",\"title\":\"Pizza night\"}",
+    "plan2": "{\"id\":\"e2\",\"epochDay\":-3,\"kind\":\"RECIPE\",\"title\":\"Soup\",\"recipeId\":\"r1\",\"servings\":6,\"note\":\"double it\",\"makesExtra\":true,\"course\":\"SNACK\"}",
+    "grocery1": "{\"id\":\"g1\",\"key\":\"egg\",\"name\":\"Eggs\"}",
+    "grocery2": "{\"id\":\"g2\",\"key\":\"roma tomato\",\"name\":\"Roma tomatoes\",\"amount\":{\"min\":4.5,\"max\":6.0},\"unit\":\"LB\",\"category\":\"PRODUCE\",\"fromRecipes\":[\"Salsa\",\"Soup\"],\"checked\":true,\"manual\":true,\"pantryNote\":\"From your pantry: low\",\"sources\":[\"plan:e2\",\"recipe:r1\"]}",
+    "cook1": "{\"id\":\"c1\",\"recipeId\":\"r1\",\"cookedAt\":1700000000000}",
+    "cook2": "{\"id\":\"c2\",\"recipeId\":\"r1\",\"cookedAt\":1700000000000,\"rating\":4,\"note\":\"Great\",\"photo\":\"/data/p.jpg\"}"
+  }
+}

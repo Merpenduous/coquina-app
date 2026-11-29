@@ -6,6 +6,7 @@
 // JSON: `xxxToJson(v, encodeDefaults)` is Room's form when false (a key equal to its Kotlin default is left out) and
 // sync's full field map when true. `xxxFromJson` follows kotlinx with ignoreUnknownKeys: missing keys take their
 // default; a wrong type, an unknown enum name or a null in a non-null field throws SerializationError.
+import { KDouble } from '../kotlin/json';
 import { javaMathRound, coerceIn, kotlinDoubleEquals, kotlinDoubleToString, kotlinToString } from '../kotlin/numbers';
 import { kotlinEqualsIgnoreCase, kotlinTrim } from '../kotlin/strings';
 import {
@@ -331,8 +332,9 @@ export function groceryItemToJson(g: GroceryItem, encodeDefaults = false): Json 
 }
 
 export function amountToJson(a: Amount, encodeDefaults = false): Json {
-  const out: Json = { min: a.min };
-  if (encodeDefaults || a.max !== null) out['max'] = a.max;
+  // Kotlin Doubles: KDouble so kotlinJsonEncode and kx.from print 6.0, not 6.
+  const out: Json = { min: new KDouble(a.min) };
+  if (encodeDefaults || a.max !== null) out['max'] = a.max === null ? null : new KDouble(a.max);
   return out;
 }
 
@@ -358,7 +360,7 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   if (d || p.usesSinceRestock !== 0) out['usesSinceRestock'] = p.usesSinceRestock;
   if (d || p.updatedAt !== 0) out['updatedAt'] = p.updatedAt;
   // The serialization plugin compares a Double default with Double.compare, so -0.0 differs from 0.0.
-  if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = p.fraction;
+  if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = new KDouble(p.fraction);
   return out;
 }
 

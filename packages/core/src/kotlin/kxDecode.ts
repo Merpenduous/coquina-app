@@ -2,6 +2,7 @@
 // by every model's `xxxFromJson`. kotlinx with ignoreUnknownKeys: a missing key takes its default; a wrong type, an
 // unknown enum name or a null in a non-null field throws SerializationError.
 
+import { KDouble } from './json';
 export class SerializationError extends Error {
   constructor(message: string) {
     super(message);
@@ -34,6 +35,7 @@ export const bool: Decoder<boolean> = (v, p) => {
   return v;
 };
 export const dbl: Decoder<number> = (v, p) => {
+  if (v instanceof KDouble) return v.value; // a model's own toJson output, read straight back
   if (typeof v !== 'number') throw new SerializationError(`${p}: expected a number`);
   return v;
 };
