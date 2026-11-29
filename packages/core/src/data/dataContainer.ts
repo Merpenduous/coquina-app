@@ -1,0 +1,110 @@
+// Port of the data half of coquina_flutter lib/data/data_container.dart (Kotlin AppContainer.kt): the database,
+// settings, the sync outbox writer, the repositories and first-run seeding, over the core's SqlPort and FilePort.
+// Firebase, auth and sync are wired around it by the app. Still to come here: the meal train repository, Tidy up's
+// store, the family route (until then the plan and list always sync to the person's own collections) and the takeover.
+import { FakeAuthService } from '../cloud/cloudFakes';
+import type { AuthService } from '../cloud/cloudContracts';
+import type { Recipe } from '../model/models';
+import { SettingsStore, PreferencesFile } from '../settings/settingsStore';
+import type { FilePort } from './filePort';
+import { RecipeDatabase } from './recipeDatabase';
+import { GroceryRepository, PantryRepository, PlanRepository, RecipeRepository } from './repositories';
+import { prepareRoomDatabase, type RoomOpenResult } from './roomSchema';
+import { SampleRecipes } from './sampleRecipes';
+import type { SqlPort } from './sqlPort';
+import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
+
+/** Where the app's files are (AppPaths): the settings file is `<filesDir>/datastore/settings.preferences_pb`. */
+export interface DataPaths {
+  readonly filesDir: string;
+}
+
+export class DataContainer {
+  readonly clock: Clock;
+  readonly auth: AuthService;
+  readonly syncOutbox: SyncOutboxWriter;
+  readonly recipes: RecipeRepository;
+  readonly pantry: PantryRepository;
+  readonly plan: PlanRepository;
+  readonly grocery: GroceryRepository;
+
+  constructor(
+    readonly db: RecipeDatabase,
+    readonly settings: SettingsStore,
+    o: {
+      clock?: Clock;
+      auth?: AuthService;
+      /** Signed in, the account's own recipes are pulled before seeding; false = the server couldn't be asked, so
+       * nothing is seeded yet. Null = true (no sync). */
+      accountPulledForSeeding?: (uid: string) => Promise<boolean>;
+    } = {},
+  ) {
+    this.clock = o.clock ?? (() => Date.now());
+    this.auth = o.auth ?? new FakeAuthService();
+    this.accountPulledForSeeding = o.accountPulledForSeeding ?? null;
+    this.syncOutbox = new SyncOutboxWriter(db, () => this.auth.signedInUser.value?.uid ?? null, this.clock);
+    this.recipes = new RecipeRepository(db, this.clock, this.syncOutbox);
+    this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
+    this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
+    this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
+  }
+
+  private readonly accountPulledForSeeding: ((uid: string) => Promise<boolean>) | null;
+
+  /** The real app: recipe.db opened in place (created, upgraded or checked as Room would), the settings file in place. */
+  static open(
+    sql: SqlPort,
+    scratch: SqlPort,
+    files: FilePort,
+    paths: DataPaths,
+    o: { clock?: Clock; auth?: AuthService; accountPulledForSeeding?: (uid: string) => Promise<boolean> } = {},
+  ): { container: DataContainer; room: RoomOpenResult } {
+    const room = prepareRoomDatabase(sql, scratch);
+    const settings = new SettingsStore(new PreferencesFile(files, `${paths.filesDir}/datastore/settings.preferences_pb`));
+    return { container: new DataContainer(new RecipeDatabase(sql), settings, o), room };
+  }
+
+  /** Kotlin AppContainer.inMemory: a fresh database and memory-only settings, fakes for every cloud seam. */
+  static inMemory(sql: SqlPort, scratch: SqlPort, o: { clock?: Clock; auth?: AuthService } = {}): DataContainer {
+    prepareRoomDatabase(sql, scratch, { wal: false });
+    return new DataContainer(new RecipeDatabase(sql), SettingsStore.inMemory(), { clock: o.clock ?? (() => 1700000000000), auth: o.auth });
+  }
+
+  /** Called at app start. The first-run flow owns seeding, so this does nothing until first run is done; after that
+   * it is only a safety net. Never re-seeds after the person deletes the samples. */
+  async seedIfNeeded(): Promise<void> {
+    if (!this.settings.firstRunDone.value) return;
+    await this.seedFirstRunSamples();
+  }
+
+  private seeding: Promise<void> | null = null;
+
+  /** First launch only: the three starter samples, and only into an empty box. Returns the samples now in the box.
+   * Idempotent: the seeded flag makes it seed once ever. */
+  async seedFirstRunSamples(): Promise<Recipe[]> {
+    const samples = SampleRecipes.starters();
+    // One at a time (Kotlin's seed Mutex): a second caller waits for the first.
+    while (this.seeding !== null) await this.seeding;
+    this.seeding = (async () => {
+      if (!this.settings.isSeeded() && (await this.accountPulled())) {
+        if (this.recipes.count() === 0) this.recipes.saveAll(samples);
+        this.settings.setSeeded();
+      }
+    })();
+    try {
+      await this.seeding;
+    } finally {
+      this.seeding = null;
+    }
+    return samples.flatMap((s) => {
+      const r = this.recipes.get(s.id);
+      return r === null ? [] : [r];
+    });
+  }
+
+  private async accountPulled(): Promise<boolean> {
+    const user = this.auth.signedInUser.value;
+    if (user === null || this.accountPulledForSeeding === null) return true;
+    return this.accountPulledForSeeding(user.uid);
+  }
+}

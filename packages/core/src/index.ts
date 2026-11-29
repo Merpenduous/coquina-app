@@ -65,3 +65,5 @@ export * from './data/syncOutboxWriter';
 export * from './data/repositories';
 export * from './data/filePort';
 export * from './settings/settingsStore';
+export * from './data/sampleRecipes';
+export * from './data/dataContainer';
