@@ -223,6 +223,16 @@ export function kotlinDoubleCompare(a: number, b: number): number {
  * trailing f/F/d/D; hex floats are not used here), after Java's trim of characters up to U+0020. */
 export function kotlinToDoubleOrNull(s: string): number | null {
   const t = s.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  const hex = /^([+-]?)0[xX]([0-9a-fA-F]*)(?:\.([0-9a-fA-F]*))?[pP]([+-]?\d+)[fFdD]?$/.exec(t);
+  if (hex !== null) {
+    // Java's HexFloatingPointLiteral ("0x1p2" is 4.0): digits on at least one side of the point, a binary exponent.
+    const [, sign, whole = '', frac = '', exp = '0'] = hex;
+    if (whole === '' && frac === '') return null;
+    let m = 0;
+    for (const ch of whole + frac) m = m * 16 + parseInt(ch, 16);
+    const v = m * 2 ** (Number(exp) - 4 * frac.length);
+    return sign === '-' ? -v : v;
+  }
   if (!/^[+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdD]?)$/.test(t)) return null;
   return Number(t.replace(/[fFdD]$/, ''));
 }

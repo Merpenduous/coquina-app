@@ -4,7 +4,7 @@
 // Deviation from the Dart port: Kotlin streams Recipe Keeper and Copy Me That pages block by block with jsoup's
 // StreamParser, and Dart imitates that with its own tag tokenizer (html_blocks.dart). Here the page is parsed whole with
 // the jsoup port (the same tree builder Kotlin's StreamParser runs) and each finished block is handed over innermost
-// first and then removed from its parent, as jsoup's removals leave it. Memory is the page, not one recipe; the page is
+// first; then everything before it is removed and it is emptied, as jsoup's removals leave it. Memory is the page, not one recipe; the page is
 // already bounded by the file size limit.
 import { defaultTreeAdapter } from 'parse5';
 import { KxArray, KxObject, type JsonElement } from '../../kotlin/jsonElement';
@@ -64,7 +64,7 @@ function readAll(src: TextSource, ctx: Ctx, max: number | null): string {
   });
 }
 
-/** Each finished element matching css, innermost first, each removed from its parent once handed over. */
+/** Each finished element matching css, innermost first; once handed over, it is emptied and everything before it goes. */
 function blocks(src: TextSource, ctx: Ctx, css: string, each: (el: JElement) => void): void {
   const doc = Jsoup.parse(readAll(src, ctx, null), '');
   const matches = new Set(J.select(doc, css));
@@ -77,7 +77,16 @@ function blocks(src: TextSource, ctx: Ctx, css: string, each: (el: JElement) => 
   for (const el of post) {
     ctx.budget.check();
     each(el);
-    defaultTreeAdapter.detachNode(el);
+    // As HtmlFormats does after selectNext: everything before the block goes, and the block is emptied (an outer block
+    // then holds the inner one empty and nothing that came before it).
+    for (let n: JNode = el; ; ) {
+      const parent: JNode | null | undefined = (n as { parentNode?: JNode | null }).parentNode;
+      if (parent === null || parent === undefined) break;
+      const siblings = (parent as { childNodes: JNode[] }).childNodes;
+      for (const before of siblings.slice(0, siblings.indexOf(n))) defaultTreeAdapter.detachNode(before as never);
+      n = parent;
+    }
+    for (const c of [...((el as { childNodes?: JNode[] }).childNodes ?? [])]) defaultTreeAdapter.detachNode(c as never);
   }
 }
 
