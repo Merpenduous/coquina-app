@@ -58,7 +58,7 @@ export default function App() {
   /** The herb & spice starter, opened from Pantry. */
   const [starter, setStarter] = useState(false);
   /** A group, or one recipe in its shared box. */
-  const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null } | null>(null);
+  const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null; fromLibrary?: boolean } | null>(null);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -125,7 +125,7 @@ export default function App() {
         return true;
       }
       if (groupView !== null) {
-        setGroupView(groupView.recipeId !== null ? { id: groupView.id, recipeId: null } : null);
+        setGroupView(groupView.recipeId !== null && groupView.fromLibrary !== true ? { id: groupView.id, recipeId: null } : null);
         return true;
       }
       if (tidy !== null) {
@@ -215,7 +215,7 @@ export default function App() {
             auth={auth}
             groupId={groupView.id}
             recipeId={groupView.recipeId}
-            onBack={() => setGroupView({ id: groupView.id, recipeId: null })}
+            onBack={() => setGroupView(groupView.fromLibrary === true ? null : { id: groupView.id, recipeId: null })}
             onOpenOwn={(id) => {
               setGroupView(null);
               setRecipeId(id);
@@ -235,7 +235,7 @@ export default function App() {
         ) : recipeId !== null ? (
           <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} extra={(r) => (cloud === null ? null : <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />)} />
         ) : tab === 'Recipes' ? (
-          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} signedInName={user === null ? null : signedInUserName(auth)} />
+          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} groups={cloud?.groups ?? null} onOpenGroupRecipe={(gid, rid) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true })} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} />
         ) : tab === 'Pantry' ? (

@@ -1,11 +1,16 @@
 // The Recipes tab (Flutter features/library): the recipe box, searched and filtered with the core's RecipeFinder and
-// sorted as the settings say.
+// sorted as the settings say. Signed in with groups, a row of boxes switches between My box and each group's shared
+// box (the group's copies open on the group recipe page).
 import {
+  GroupsRepository,
   LibrarySorts,
+  MutableStateFlow,
+  MY_BOX,
   RecipeFinder,
   RecipeSearchIndex,
   RecipeSearchQueries,
   sortRecipes,
+  type Box,
   type DataContainer,
   type Recipe,
   type RecipeSearchQuery,
@@ -15,6 +20,11 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { space, useTheme } from '../theme';
+import { useGroupRecipes } from './GroupsScreens';
+
+const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+/** Stands in for the hook's fixed call order when there is no Firebase; it is never asked for a group. */
+const NO_GROUPS = { recipesNow: () => [], observeRecipes: () => ({ close: () => {} }) } as unknown as GroupsRepository;
 
 const minutes = (r: Recipe): string | null => {
   const m = r.totalMinutes ?? (r.prepMinutes !== null || r.cookMinutes !== null ? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) : null);
@@ -28,6 +38,8 @@ export function LibraryScreen({
   onAccount,
   onTidyUp,
   signedInName,
+  groups,
+  onOpenGroupRecipe,
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
@@ -35,9 +47,17 @@ export function LibraryScreen({
   onAccount: () => void;
   onTidyUp: () => void;
   signedInName: string | null;
+  /** Null without Firebase: only My box. */
+  groups: GroupsRepository | null;
+  onOpenGroupRecipe: (groupId: string, recipeId: string) => void;
 }) {
   const t = useTheme();
-  const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
+  const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
+  const boxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  const [boxId, setBoxId] = useState<string>(MY_BOX);
+  const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
+  const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
+  const recipes = useMemo((): Recipe[] | null => (box.isGroup ? shared.map((r) => r.recipe) : own), [box.isGroup, shared, own]);
   const sort = useStateFlow(data.settings.librarySort);
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
   const finder = useMemo(() => new RecipeFinder(new RecipeSearchIndex()), []);
@@ -59,6 +79,13 @@ export function LibraryScreen({
           </Pressable>
         }
       />
+      {boxes.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {boxes.map((b) => (
+            <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
+          ))}
+        </ScrollView>
+      )}
       <View style={styles.searchRow}>
         <TextInput
           value={query.text}
@@ -86,7 +113,11 @@ export function LibraryScreen({
         </Pressable>
       </View>
       {recipes !== null && recipes.length === 0 ? (
-        <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
+        box.isGroup ? (
+          <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
+        ) : (
+          <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
+        )
       ) : (
         <FlatList
           data={shown as Recipe[]}
@@ -94,7 +125,7 @@ export function LibraryScreen({
           contentContainerStyle={{ paddingBottom: space.xl }}
           renderItem={({ item }) => (
             <Pressable
-              onPress={() => onOpen(item.id)}
+              onPress={() => (box.isGroup ? onOpenGroupRecipe(box.id, item.id) : onOpen(item.id))}
               accessibilityRole="button"
               accessibilityLabel={item.title}
               style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.surfaceContainerLow : 'transparent' }]}
