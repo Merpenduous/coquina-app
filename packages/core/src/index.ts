@@ -103,3 +103,4 @@ export * from './importer/jsonLd';
 export * from './importer/microdata';
 export * from './importer/heuristic';
 export * from './importer/webImporter';
+export * from './safety/safety';
