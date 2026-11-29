@@ -63,6 +63,8 @@ export * from './grocery/storeBook';
 export * from './suggest/suggestions';
 export * from './photo/photoBackup';
 export * from './photo/cloudPhotos';
+export * from './photo/sha256';
+export * from './photo/photoUpload';
 export * from './misc/boundedCache';
 export * from './misc/accountDeletion';
 export * from './kotlin/stateFlow';
