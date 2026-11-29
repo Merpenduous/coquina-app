@@ -55,6 +55,24 @@ export type AisleCategory =
   | 'PRODUCE' | 'BAKERY' | 'MEAT_SEAFOOD' | 'DAIRY_EGGS' | 'BAKING' | 'SPICES' | 'CANNED_JARRED' | 'PASTA_GRAINS'
   | 'CONDIMENTS' | 'SNACKS' | 'FROZEN' | 'BEVERAGES' | 'OTHER';
 
+/** Kotlin AisleCategory, in declaration (store walk) order, with its label. */
+export const AISLE_LABELS: Readonly<Record<AisleCategory, string>> = {
+  PRODUCE: 'Produce',
+  BAKERY: 'Bakery',
+  MEAT_SEAFOOD: 'Meat & seafood',
+  DAIRY_EGGS: 'Dairy & eggs',
+  BAKING: 'Baking',
+  SPICES: 'Spices',
+  CANNED_JARRED: 'Canned & jarred',
+  PASTA_GRAINS: 'Pasta, rice & grains',
+  CONDIMENTS: 'Oils & condiments',
+  SNACKS: 'Snacks',
+  FROZEN: 'Frozen',
+  BEVERAGES: 'Beverages',
+  OTHER: 'Other',
+};
+export const AISLE_CATEGORIES = Object.keys(AISLE_LABELS) as AisleCategory[];
+
 /** Grocery aisles in walking order for a typical store, with their labels. */
 export const AISLES: readonly (readonly [AisleCategory, string])[] = [
   ['PRODUCE', 'Produce'], ['BAKERY', 'Bakery'], ['MEAT_SEAFOOD', 'Meat & seafood'], ['DAIRY_EGGS', 'Dairy & eggs'],

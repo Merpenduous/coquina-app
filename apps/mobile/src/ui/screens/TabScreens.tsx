@@ -1,5 +1,9 @@
 // The Plan, Pantry, List and Groups tabs (Flutter features/plan, pantry, grocery, groups), on the core repositories.
 import {
+  AisleCategorizer,
+  AISLE_CATEGORIES,
+  GroceryMerger,
+  AISLE_LABELS,
   IngredientFormatter,
   ingredient,
   LocalDate,
@@ -195,7 +199,7 @@ export function ListScreen({ data }: { data: DataContainer }) {
     const n = name.trim();
     if (n === '') return;
     data.grocery.addItems([
-      { id: `manual-${data.clock()}`, key: n.toLowerCase(), name: n, amount: null, unit: null, unitText: null, category: 'OTHER', fromRecipes: [], checked: false, manual: true, pantryNote: null, sources: [], store: null },
+      { id: `manual-${data.clock()}`, key: GroceryMerger.keyOf(n), name: n, amount: null, unit: null, unitText: null, category: AisleCategorizer.categorize(n), fromRecipes: [], checked: false, manual: true, pantryNote: null, sources: [], store: null },
     ]);
     setName('');
   };
@@ -218,9 +222,12 @@ export function ListScreen({ data }: { data: DataContainer }) {
       {items.length === 0 ? (
         <Empty title="Your list is empty" body="Add a recipe's ingredients from its page, or type an item above." />
       ) : (
-        <FlatList
-          data={items}
+        <SectionList
+          sections={AISLE_CATEGORIES.map((c) => ({ title: AISLE_LABELS[c], data: items.filter((i) => !i.checked && i.category === c) }))
+            .filter((sec) => sec.data.length > 0)
+            .concat(checked > 0 ? [{ title: 'In the cart', data: items.filter((i) => i.checked) }] : [])}
           keyExtractor={(g) => g.id}
+          renderSectionHeader={({ section }) => <Text style={[styles.section, { color: t.onSurfaceVariant, backgroundColor: t.background }]}>{section.title}</Text>}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => data.grocery.setChecked(item.id, !item.checked)}
