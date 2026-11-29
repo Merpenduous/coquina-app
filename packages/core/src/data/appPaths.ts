@@ -50,6 +50,10 @@ export class AppPaths {
   get recipePhotosDir(): string {
     return join(this.filesDir, 'recipe-photos');
   }
+  /** Photo backup's memory of which account each photo was uploaded for. */
+  get photoMemoryFile(): string {
+    return join(this.recipePhotosDir, 'by-account.json');
+  }
   get cookPhotosDir(): string {
     return join(this.filesDir, 'cook-photos');
   }

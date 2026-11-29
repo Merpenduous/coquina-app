@@ -127,9 +127,11 @@ export const RoomSchema = {
  */
 export function prepareRoomDatabase(db: SqlPort, scratch: SqlPort, opts: { wal?: boolean } = {}): RoomOpenResult {
   // Room's default journal mode is WAL on every phone that is not "low RAM"; a WAL file stays WAL (header).
-  if (opts.wal ?? true) db.all('PRAGMA journal_mode=WAL');
+  // The version is read first, so a file from a newer app is refused with not one byte changed (setting WAL on a
+  // file in another journal mode rewrites its header).
   const before = userVersion(db);
   if (before > RoomSchema.version) throw new DatabaseTooNewError(before);
+  if (opts.wal ?? true) db.all('PRAGMA journal_mode=WAL');
   if (before === RoomSchema.version) {
     checkIdentity(db, scratch);
     return { versionBefore: before, created: false, migrated: false };

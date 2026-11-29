@@ -26,7 +26,9 @@ export const expoFiles: FilePort = {
   isDirectory: (path) => new Directory(uri(path)).exists,
   rename(from, to) {
     ensureDir(parentOf(to));
-    new File(uri(from)).moveSync(new File(uri(to)), { overwrite: true });
+    const dir = new Directory(uri(from));
+    if (dir.exists) dir.moveSync(new Directory(uri(to)));
+    else new File(uri(from)).moveSync(new File(uri(to)), { overwrite: true });
   },
   copy(from, to) {
     ensureDir(parentOf(to));
