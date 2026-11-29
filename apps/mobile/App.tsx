@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
-import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
+import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -27,7 +27,8 @@ import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScree
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
-import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { GroupsScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
+import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { space, useTheme } from './src/ui/theme';
 
@@ -52,6 +53,8 @@ export default function App() {
   const [account, setAccount] = useState(false);
   /** Your actions (the packs), opened over anything when an advanced feature finds no actions left. */
   const [packs, setPacks] = useState(false);
+  // The barcode scanner (Flutter BarcodeScanScreen), from the List or the Pantry.
+  const [scan, setScan] = useState<ScanTarget | null>(null);
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
@@ -244,6 +247,9 @@ export default function App() {
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
       <RateLaterPrompt data={data} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
+      <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
+        {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
+      </Modal>
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
         {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
       </Modal>
@@ -344,9 +350,9 @@ export default function App() {
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />
         ) : tab === 'Pantry' ? (
-          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} />
+          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} onScan={() => setScan('pantry')} />
         ) : tab === 'List' ? (
-          <ListScreen data={data} family={cloud?.family ?? null} />
+          <ListScreen data={data} family={cloud?.family ?? null} onScan={() => setScan('grocery')} />
         ) : (
           cloud !== null ? (
             <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />

@@ -1,0 +1,789 @@
+// The List tab (Flutter features/grocery/grocery_screen.dart, shop_stores_screen.dart and barcode_scan_screen.dart, app
+// 1.0.44), over core GroceryController. "All" is the master list: one add box (amounts read: "2 lb chicken"; earlier items
+// offered as you type), items by aisle under headings that fold, each with a store chip. On All the checkbox selects
+// ("Add N to store"); in a store's list it marks the item bought, which takes it off All, fills the pantry and teaches
+// the store's path. Hold a row for more (put in a store, search at Kroger/Meijer, remove), hold a store for rename /
+// move / delete. Every change says what it did, with Undo.
+//
+// Deviations: no swipes (React Native has no Dismissible without a gesture library; the chip and the hold menu do the
+// same two things), and a store's own order is fixed with Move up / Move down in the hold menu instead of a drag.
+import {
+  AISLE_LABELS,
+  ALL_STORES,
+  GroceryController,
+  GroceryUi,
+  OpenFoodFactsLookup,
+  SHOP_THE_LIST,
+  STORE_SORTS,
+  ScanWords,
+  ShopStores,
+  StoreBook,
+  addScanned,
+  isProductBarcode,
+  scanIntoPantry,
+  setScannedAmount,
+  storeChainOf,
+  type DataContainer,
+  type FamilyService,
+  type GroceryItem,
+  type GroceryRow,
+  type GroceryUiState,
+  type ScanTarget,
+  type StoreBookFile,
+} from '@coquina/core';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { storeBook } from '../../services/storeBook';
+import { BackBar, Button, TabBar } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+import { FamilyToggle } from './FamilyParts';
+
+/** What the List needs to offer "Send to Kroger cart" on a Kroger store's list (null = not for this account). */
+export interface KrogerCartLink {
+  readonly enabled: boolean;
+  open(items: readonly GroceryItem[], onSent: (sent: readonly GroceryItem[]) => void): void;
+}
+
+const lookup = new OpenFoodFactsLookup();
+
+// ------------------------------------------------------------------------------------------------ small parts
+
+interface Snack {
+  readonly text: string;
+  readonly undo: readonly GroceryItem[] | null;
+  readonly n: number;
+}
+
+function SnackBar({ snack, onUndo, onClose }: { snack: Snack | null; onUndo: () => void; onClose: () => void }) {
+  const t = useTheme();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (snack === null) return;
+    const h = setTimeout(() => close.current(), snack.undo === null ? 3000 : 5000);
+    return () => clearTimeout(h);
+  }, [snack]);
+  if (snack === null) return null;
+  return (
+    <View style={[styles.snack, { backgroundColor: t.onSurface }]} accessibilityLiveRegion="polite">
+      <Text style={{ color: t.surface, flex: 1 }}>{snack.text}</Text>
+      {snack.undo !== null && (
+        <Pressable onPress={onUndo} accessibilityRole="button" style={{ padding: space.sm }}>
+          <Text style={{ color: t.primaryContainer, fontWeight: '700' }}>Undo</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export interface MenuOption {
+  readonly label: string;
+  readonly detail?: string;
+  readonly onPick: () => void;
+}
+
+/** A bottom sheet of choices (Flutter's showModalBottomSheet of ListTiles). */
+export function MenuSheet({ title, options, onClose }: { title: string; options: readonly MenuOption[]; onClose: () => void }) {
+  const t = useTheme();
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
+        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingVertical: space.md, maxHeight: '80%' }}>
+          <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700', paddingHorizontal: space.xl, paddingBottom: space.sm }}>{title}</Text>
+          <ScrollView>
+            {options.map((o) => (
+              <Pressable
+                key={o.label}
+                onPress={() => {
+                  onClose();
+                  o.onPick();
+                }}
+                accessibilityRole="button"
+                style={{ paddingHorizontal: space.xl, paddingVertical: space.md, minHeight: 48, justifyContent: 'center' }}
+              >
+                <Text style={{ color: t.onSurface, fontSize: 16 }}>{o.label}</Text>
+                {o.detail !== undefined && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{o.detail}</Text>}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Store name: Meijer, Costco, Aldi... (Flutter _NameDialog). */
+function NameDialog({ title, initial, confirm, onDone }: { title: string; initial: string; confirm: string; onDone: (name: string | null) => void }) {
+  const t = useTheme();
+  const [text, setText] = useState(initial);
+  const ok = StoreBook.clean(text) !== null;
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => onDone(null)}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
+        <View style={{ backgroundColor: t.surface, borderRadius: 24, padding: space.xl, gap: space.md }}>
+          <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{title}</Text>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            autoFocus
+            placeholder="Meijer, Costco, Aldi…"
+            placeholderTextColor={t.onSurfaceVariant}
+            accessibilityLabel="Store name"
+            returnKeyType="done"
+            onSubmitEditing={() => ok && onDone(text)}
+            style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+          />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.lg }}>
+            <Pressable onPress={() => onDone(null)} accessibilityRole="button" style={{ padding: space.sm }}>
+              <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={() => ok && onDone(text)} disabled={!ok} accessibilityRole="button" style={{ padding: space.sm }}>
+              <Text style={{ color: ok ? t.primary : t.onSurfaceVariant, fontWeight: '600' }}>{confirm}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function Check({ on, round = false }: { on: boolean; round?: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.box, { borderRadius: round ? 12 : 6, borderColor: on ? t.primary : t.outline, backgroundColor: on ? t.primary : 'transparent' }]}>
+      {on && <Text style={{ color: t.onPrimary, fontSize: 14 }}>✓</Text>}
+    </View>
+  );
+}
+
+function AddItemRow({ onAdd, suggest, hint = 'Add an item' }: { onAdd: (t: string) => void; suggest: (typed: string) => string[]; hint?: string }) {
+  const t = useTheme();
+  const [text, setText] = useState('');
+  const offers = suggest(text);
+  const submit = (v?: string): void => {
+    const s = (v ?? text).trim();
+    if (s === '') return;
+    onAdd(s);
+    setText('');
+  };
+  return (
+    <View style={{ paddingTop: space.xs, gap: space.xs }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          onSubmitEditing={() => submit()}
+          returnKeyType="done"
+          placeholder={hint}
+          placeholderTextColor={t.onSurfaceVariant}
+          style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+        />
+        <Pressable onPress={() => submit()} disabled={text.trim() === ''} accessibilityRole="button" accessibilityLabel="Add to the list" style={{ padding: space.sm }}>
+          <Text style={{ fontSize: 26, color: text.trim() === '' ? t.outlineVariant : t.primary }}>＋</Text>
+        </Pressable>
+      </View>
+      {offers.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+          {offers.map((o) => (
+            <Pressable key={o} onPress={() => submit(o)} accessibilityRole="button" style={[styles.pill, { borderColor: t.outline }]}>
+              <Text style={{ color: t.onSurface }}>{o}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {text.trim() !== '' && offers.length === 0 && <Text style={{ color: t.onSurfaceVariant, fontSize: 12, marginLeft: space.xs }}>Amounts work too: "2 lb chicken"</Text>}
+    </View>
+  );
+}
+
+function Tab({ label, selected, onPress, onLongPress, outlined = false }: { label: string; selected: boolean; onPress: () => void; onLongPress?: () => void; outlined?: boolean }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityHint={onLongPress === undefined ? undefined : 'Hold to rename, move or delete'}
+      style={[
+        styles.tab,
+        { backgroundColor: selected ? t.primary : outlined ? 'transparent' : t.surfaceContainerHigh, borderColor: outlined ? t.outline : 'transparent' },
+      ]}
+    >
+      <Text style={{ color: selected ? t.onPrimary : t.onSurface, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ the List tab
+
+export function ListScreen({
+  data,
+  family,
+  kroger = null,
+  onScan,
+}: {
+  data: DataContainer;
+  family?: FamilyService | null;
+  kroger?: KrogerCartLink | null;
+  onScan?: () => void;
+}) {
+  const t = useTheme();
+  const stores = storeBook();
+  const vm = useMemo(() => new GroceryController(data, stores), [data, stores]);
+  useEffect(() => () => vm.dispose(), [vm]);
+  const state = useStateFlow(vm.state);
+  useStateFlow(stores.history); // re-render the offers as names are typed
+  const [snack, setSnack] = useState<Snack | null>(null);
+  const serial = useRef(0);
+  const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
+  const [ask, setAsk] = useState<{ title: string; initial: string; confirm: string; then: (name: string) => void } | null>(null);
+  const [shopping, setShopping] = useState(false);
+
+  const say = (text: string, undo: readonly GroceryItem[] | null = null): void => setSnack({ text, undo, n: ++serial.current });
+  const open = (url: string, failure: string): void => void Linking.openURL(url).catch(() => say(failure));
+
+  // ---- stores
+  const newStore = (thenPush?: readonly GroceryItem[]): void =>
+    setAsk({
+      title: 'New store',
+      initial: '',
+      confirm: 'Add',
+      then: (name) => {
+        if (!vm.addStore(name)) {
+          say(StoreBook.clean(name) === null ? 'Give the store a short name.' : `You already have ${name.trim()}.`);
+          return;
+        }
+        if (thenPush !== undefined && thenPush.length > 0) pushTo(thenPush, StoreBook.clean(name));
+      },
+    });
+
+  const storeMenu = (store: string): void =>
+    setMenu({
+      title: store,
+      options: [
+        {
+          label: 'Rename',
+          onPick: () =>
+            setAsk({ title: `Rename ${store}`, initial: store, confirm: 'Rename', then: (to) => !vm.renameStore(store, to) && say("Couldn't rename it: pick another name.") }),
+        },
+        { label: 'Move left', onPick: () => vm.moveStore(store, -1) },
+        { label: 'Move right', onPick: () => vm.moveStore(store, 1) },
+        {
+          label: 'Delete store',
+          detail: 'Its items go back to All.',
+          onPick: () => {
+            vm.deleteStore(store);
+            say(`Deleted ${store}. Its items are back on All.`);
+          },
+        },
+      ],
+    });
+
+  const pushTo = (items: readonly GroceryItem[], store: string | null): void => {
+    const before = vm.snapshot();
+    vm.push(items, store);
+    const what = items.length === 1 ? items[0]!.name : `${items.length} items`;
+    say(store === null ? `${what} back on All` : `Put ${what} in ${store}`, before);
+  };
+
+  /** Which store? Suggested one first, then every store, a new one, and (for items in a store) back to All. */
+  const pickStore = (items: readonly GroceryItem[]): void => {
+    if (items.length === 0) return;
+    const b = vm.book;
+    const suggested = items.length === 1 ? b.suggest(items[0]!) : null;
+    const anyInStore = items.some((it) => it.store !== null);
+    const options: MenuOption[] = [];
+    if (suggested !== null) options.push({ label: suggested, detail: 'Where it went last time', onPick: () => pushTo(items, suggested) });
+    for (const s of b.stores) if (s !== suggested) options.push({ label: s, onPick: () => pushTo(items, s) });
+    options.push({ label: 'New store…', onPick: () => newStore(items) });
+    if (anyInStore) options.push({ label: 'Back to All', onPick: () => pushTo(items, null) });
+    setMenu({ title: items.length === 1 ? `Put ${items[0]!.name} in…` : `Put ${items.length} items in…`, options });
+  };
+
+  const check = (item: GroceryItem, checked: boolean): void => {
+    const before = vm.snapshot();
+    vm.setChecked(item, checked);
+    if (checked) say(`Bought ${item.name}`, before);
+  };
+
+  const removeAll = (items: readonly GroceryItem[]): void => {
+    if (items.length === 0) return;
+    const before = vm.snapshot();
+    vm.removeAll(items);
+    say(items.length === 1 ? `Removed ${items[0]!.name}` : `Removed ${items.length} items`, before);
+  };
+
+  const remove = (item: GroceryItem): void => {
+    const before = vm.snapshot();
+    vm.remove(item);
+    say(`Removed ${item.name}`, before);
+  };
+
+  const clearAll = (view: string | null): void => {
+    const items = vm.clearAllTargets();
+    if (items.length === 0) {
+      say(view === null ? 'All is already empty.' : `${view} is already empty.`);
+      return;
+    }
+    const count = items.length === 1 ? '1 item' : `${items.length} items`;
+    Alert.alert(view === null ? 'Clear All?' : `Clear ${view}?`, view === null ? `Takes ${count} off the list. Items in your stores stay.` : `Takes ${count} off the ${view} list.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: `Clear ${count}`,
+        onPress: () => {
+          const before = vm.snapshot();
+          vm.removeAll(items);
+          say(`Cleared ${count}`, before);
+        },
+      },
+    ]);
+  };
+
+  const rowMenu = (row: GroceryRow, index: number): void => {
+    const item = row.item;
+    const store = vm.book.find(item.store);
+    const chain = store === null ? 'other' : storeChainOf(store);
+    const isKroger = chain === 'kroger' || (chain === 'other' && state.store === 'KROGER');
+    const searchName = isKroger ? 'Kroger' : 'Meijer';
+    const options: MenuOption[] = [{ label: 'Put in a store…', onPick: () => pickStore([item]) }];
+    if (state.view !== null) {
+      options.push({ label: 'Select', onPick: () => vm.select(item) });
+      if (index > 0) options.push({ label: 'Move up', onPick: () => vm.reorder(index, index - 1) });
+      if (index >= 0 && index < state.storeRows.length - 1) options.push({ label: 'Move down', onPick: () => vm.reorder(index, index + 1) });
+    }
+    options.push({ label: `Search at ${searchName}`, onPick: () => open(isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item), `No app on this phone can open ${searchName}.`) });
+    options.push({ label: 'Remove from the list', onPick: () => remove(item) });
+    setMenu({ title: item.name, options });
+  };
+
+  const share = (): void => {
+    if (state.toBuy.length === 0) say('Nothing left to send.');
+    else void Share.share({ title: 'Grocery list', message: vm.shareText() });
+  };
+
+  const onAll = state.view === null;
+  const selecting = GroceryUi.selecting(state);
+
+  const renderRow = (row: GroceryRow, index: number, muted = false): ReactNode => {
+    const item = row.item;
+    const picked = state.selected.has(item.id);
+    const tap = (): void => (onAll || selecting ? vm.select(item) : check(item, !item.checked));
+    return (
+      <Pressable
+        key={`grocery-${item.id}`}
+        onPress={tap}
+        onLongPress={() => (selecting && !onAll ? vm.select(item) : rowMenu(row, index))}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: onAll || selecting ? picked : item.checked }}
+        accessibilityHint={`Hold for more for ${item.name}`}
+        style={styles.listRow}
+      >
+        {onAll || !selecting ? <Check on={onAll || selecting ? picked : item.checked} /> : <Check on={picked} round />}
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: muted ? t.onSurfaceVariant : t.onSurface, fontSize: 16, textDecorationLine: muted ? 'line-through' : 'none' }}>{row.text}</Text>
+          {!muted && row.detail !== null && row.detail.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{row.detail}</Text>}
+        </View>
+        {onAll && !muted && (
+          <Pressable
+            onPress={() => pickStore([item])}
+            accessibilityRole="button"
+            accessibilityLabel={item.store === null ? `Put ${item.name} in a store` : `Move ${item.name}`}
+            style={item.store === null ? { padding: space.sm } : [styles.chip, { borderColor: t.outline }]}
+          >
+            <Text style={{ color: t.onSurfaceVariant, fontSize: item.store === null ? 18 : 12 }}>{item.store === null ? '🛒' : item.store}</Text>
+          </Pressable>
+        )}
+      </Pressable>
+    );
+  };
+
+  const checkedSection = (): ReactNode =>
+    state.checked.length === 0 ? null : (
+      <View>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Pressable onPress={() => vm.toggleChecked()} accessibilityRole="button" style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
+            <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
+              CHECKED · {state.checked.length} {state.showChecked ? '▴' : '▾'}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => vm.clearChecked()} accessibilityRole="button" style={{ padding: space.sm }}>
+            <Text style={{ color: t.primary, fontWeight: '600' }}>Clear checked</Text>
+          </Pressable>
+        </View>
+        {state.showChecked && state.checked.map((r) => renderRow(r, -1, true))}
+      </View>
+    );
+
+  const master = (): ReactNode => {
+    const skipped = state.skipped.length;
+    return (
+      <>
+        {family != null && <FamilyToggle family={family} />}
+        <AddItemRow onAdd={(s) => vm.addManual(s)} suggest={(s) => stores.suggestions(s)} />
+        {state.loaded && GroceryUi.isEmpty(state) && (
+          <View style={{ alignItems: 'center', paddingVertical: space.xl * 2, gap: space.sm }}>
+            <Text style={{ fontSize: 44 }}>🧺</Text>
+            <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800' }}>YOUR LIST IS EMPTY</Text>
+            <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>Type above to add something, add a recipe from its page, or tap Make list on your plan.</Text>
+          </View>
+        )}
+        {state.loaded && !GroceryUi.isEmpty(state) && state.groups.length === 0 && (
+          <Text style={{ color: t.onSurfaceVariant, paddingVertical: space.lg }}>Everything is in a store. Tap a store above to see its list.</Text>
+        )}
+        {skipped > 0 && (
+          <Pressable onPress={() => vm.toggleSkipped()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+              🏠 Skipped {skipped} thing{skipped === 1 ? '' : 's'} you have at home · {state.showSkipped ? 'Hide' : 'Show'}
+            </Text>
+          </Pressable>
+        )}
+        {state.groups.length > 0 && state.stores.length === 0 && !selecting && (
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, paddingTop: space.xs }}>Tip: check items, then Add to store. Hold one for more.</Text>
+        )}
+        {state.groups.map(([aisle, rows]) => (
+          <View key={aisle}>
+            <Pressable onPress={() => vm.toggleAisle(aisle)} accessibilityRole="button" accessibilityLabel={`${AISLE_LABELS[aisle]}, ${rows.length}. ${state.collapsed.has(aisle) ? 'Show' : 'Hide'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
+                {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} {state.collapsed.has(aisle) ? '▾' : '▴'}
+              </Text>
+            </Pressable>
+            {!state.collapsed.has(aisle) && rows.map((r) => renderRow(r, -1))}
+          </View>
+        ))}
+        {checkedSection()}
+        {state.showSkipped && state.skipped.length > 0 && (
+          <View>
+            <Text style={[styles.heading, { color: t.onSurfaceVariant, paddingVertical: space.sm }]}>AT HOME</Text>
+            {state.skipped.map((r) => (
+              <View key={`skipped-${r.item.id}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.onSurfaceVariant }}>{r.text}</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>You have this at home</Text>
+                </View>
+                <Pressable onPress={() => vm.addAnyway(r.item)} accessibilityRole="button" style={{ padding: space.sm }}>
+                  <Text style={{ color: t.primary, fontWeight: '600' }}>Add anyway</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+      </>
+    );
+  };
+
+  const storeView = (): ReactNode => {
+    const store = state.view!;
+    const sortLabel = STORE_SORTS.find((s) => s.wire === state.sort)?.label ?? '';
+    return (
+      <>
+        <AddItemRow onAdd={(s) => vm.addManual(s)} suggest={(s) => stores.suggestions(s)} hint={`Add to ${store}`} />
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ flex: 1, color: t.onSurfaceVariant, fontSize: 13 }}>
+            {state.sort === 'path' ? (state.learned ? 'Sorted by your usual path · hold to move one' : 'Sorted by aisle until it learns your path') : `Sorted ${sortLabel}`}
+          </Text>
+          <Pressable
+            onPress={() => setMenu({ title: `Sort ${store}`, options: STORE_SORTS.map((s) => ({ label: s.wire === state.sort ? `${s.label} ✓` : s.label, onPick: () => vm.sortBy(s.wire) })) })}
+            accessibilityRole="button"
+            accessibilityLabel={`Sort ${store}`}
+            style={{ padding: space.sm }}
+          >
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>⇅</Text>
+          </Pressable>
+        </View>
+        {state.storeRows.length > 0 ? (
+          <Text style={{ color: t.onSurfaceVariant, fontWeight: '600' }}>{state.storeRows.length} left to buy</Text>
+        ) : (
+          <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>
+            {state.checked.length > 0 ? `All done at ${store}. Everything here is bought.` : `Nothing in ${store} yet. On All, check items and tap Add to store.`}
+          </Text>
+        )}
+        {state.storeRows.map((r, i) => renderRow(r, i))}
+        {checkedSection()}
+      </>
+    );
+  };
+
+  // ---- the bottom buttons
+  const krogerHere = kroger !== null && kroger.enabled && state.view !== null && storeChainOf(state.view) === 'kroger';
+  let actions: ReactNode = null;
+  if (selecting) {
+    const picked = state.toBuy.filter((it) => state.selected.has(it.id));
+    actions = (
+      <>
+        <Pressable onPress={() => vm.clearSelection()} accessibilityRole="button" accessibilityLabel="Cancel" style={{ padding: space.sm }}>
+          <Text style={{ color: t.onSurface, fontSize: 20 }}>✕</Text>
+        </Pressable>
+        <Pressable onPress={() => removeAll(picked)} accessibilityRole="button" accessibilityLabel={`Remove ${picked.length}`} style={{ padding: space.sm }}>
+          <Text style={{ color: t.onSurface, fontSize: 20 }}>🗑</Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Button label={onAll ? `Add ${picked.length} to store` : `Put ${picked.length} in…`} onPress={() => pickStore(picked)} />
+        </View>
+      </>
+    );
+  } else if (!state.loaded || GroceryUi.isEmpty(state)) {
+    actions = null;
+  } else if (onAll && GroceryUi.unpushed(state) > 0) {
+    const unpushed = state.onAll;
+    actions = (
+      <>
+        <View style={{ flex: 1 }}>
+          <Button label={state.stores.length === 0 ? 'Add store' : 'Put all in…'} kind="outlined" onPress={() => (state.stores.length === 0 ? newStore(unpushed) : pickStore(unpushed))} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button label={SHOP_THE_LIST} onPress={() => setShopping(true)} />
+        </View>
+      </>
+    );
+  } else if (krogerHere) {
+    const items = state.storeRows.map((r) => r.item);
+    actions = (
+      <>
+        <View style={{ flex: 1 }}>
+          <Button label={SHOP_THE_LIST} kind="outlined" onPress={() => setShopping(true)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            label="Send to Kroger cart"
+            onPress={() => (items.length === 0 ? say('Nothing left to send.') : kroger!.open(items, (sent) => sent.forEach((g) => vm.setChecked(g, true))))}
+          />
+        </View>
+      </>
+    );
+  } else {
+    actions = (
+      <View style={{ flex: 1 }}>
+        <Button label={SHOP_THE_LIST} onPress={() => setShopping(true)} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <TabBar
+        title="Grocery list"
+        right={
+          <View style={{ flexDirection: 'row' }}>
+            {state.loaded && !GroceryUi.isEmpty(state) && (
+              <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 18 }}>🧹</Text>
+              </Pressable>
+            )}
+            <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 18 }}>⤴</Text>
+            </Pressable>
+          </View>
+        }
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs }}>
+        <Tab label={state.onAll.length === 0 ? ALL_STORES : `${ALL_STORES} · ${state.onAll.length}`} selected={onAll} onPress={() => vm.show(null)} />
+        {state.stores.map((s) => {
+          const n = state.counts.get(s) ?? 0;
+          return <Tab key={`tab-${s}`} label={n === 0 ? s : `${s} · ${n}`} selected={state.view === s} onPress={() => vm.show(s)} onLongPress={() => storeMenu(s)} />;
+        })}
+        <Tab label="+ Store" selected={false} outlined onPress={() => newStore()} />
+      </ScrollView>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
+        {onAll ? master() : storeView()}
+      </ScrollView>
+      {onScan !== undefined && (
+        <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primaryContainer, bottom: actions === null ? space.lg : 80 }]}>
+          <Text style={{ color: t.onPrimaryContainer, fontSize: 22 }}>▥</Text>
+        </Pressable>
+      )}
+      <SnackBar snack={snack} onClose={() => setSnack(null)} onUndo={() => {
+        if (snack?.undo != null) vm.restore(snack.undo);
+        setSnack(null);
+      }} />
+      {actions !== null && <View style={[styles.actions, { borderTopColor: t.outlineVariant, backgroundColor: t.background }]}>{actions}</View>}
+      {menu !== null && <MenuSheet title={menu.title} options={menu.options} onClose={() => setMenu(null)} />}
+      {ask !== null && (
+        <NameDialog
+          title={ask.title}
+          initial={ask.initial}
+          confirm={ask.confirm}
+          onDone={(name) => {
+            const then = ask.then;
+            setAsk(null);
+            if (name !== null) then(name);
+          }}
+        />
+      )}
+      {shopping && (
+        <Modal visible animationType="slide" onRequestClose={() => setShopping(false)}>
+          <ShopStoresScreen
+            state={state}
+            onBack={() => setShopping(false)}
+            onOpen={(s) => {
+              setShopping(false);
+              vm.show(s);
+            }}
+          />
+        </Modal>
+      )}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ Shop the list
+
+function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; onBack: () => void; onOpen: (store: string) => void }) {
+  const t = useTheme();
+  const unpushed = ShopStores.notInStore(GroceryUi.unpushed(state));
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={SHOP_THE_LIST} onBack={onBack} />
+      {state.stores.length === 0 ? (
+        <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, gap: space.md }}>
+          <Text style={{ fontSize: 44, textAlign: 'center' }}>🏪</Text>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', textAlign: 'center' }}>NO STORES YET</Text>
+          <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>On the list, check the things you want and tap Add to store.</Text>
+          <Button label="Back to the list" onPress={onBack} />
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.sm }}>
+          <Text style={{ color: t.onSurfaceVariant, fontWeight: '600' }}>Pick a store to shop</Text>
+          {state.stores.map((s) => {
+            const left = state.counts.get(s) ?? 0;
+            return (
+              <Pressable key={`shop-store-${s}`} onPress={() => onOpen(s)} accessibilityRole="button" style={[styles.storeRow, { backgroundColor: t.surfaceContainerHigh }]}>
+                <Text style={{ color: t.primary, fontSize: 22 }}>{left === 0 ? '✓' : '🏪'}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '600' }}>{s}</Text>
+                  <Text style={{ color: t.onSurfaceVariant }}>{ShopStores.line(left)}</Text>
+                </View>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 22 }}>›</Text>
+              </Pressable>
+            );
+          })}
+          {unpushed !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{unpushed}</Text>}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ barcode scanner
+
+export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }: { data: DataContainer; target: ScanTarget; onBack: () => void; stores?: StoreBookFile }) {
+  const t = useTheme();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const lastCode = useRef<string | null>(null);
+  const [added, setAdded] = useState<string[]>([]);
+  const [last, setLast] = useState<{ id: string; name: string } | null>(null);
+  const [bars, setBars] = useState(5);
+  const toMaster = useStateFlow(stores.scansToMaster);
+
+  useEffect(() => {
+    if (permission !== null && !permission.granted && permission.canAskAgain) void requestPermission();
+  }, [permission, requestPermission]);
+
+  const onCode = async (raw: string | undefined): Promise<void> => {
+    const code = (raw ?? '').trim();
+    // noDuplicates, as Flutter's DetectionSpeed: the same code held in front of the camera is taken once.
+    if (busyRef.current || !isProductBarcode(code) || code === lastCode.current) return;
+    busyRef.current = true;
+    lastCode.current = code;
+    setBusy(true);
+    try {
+      if (target === 'pantry') {
+        const r = await scanIntoPantry(data, lookup, code);
+        setAdded((a) => [r.line, ...a]);
+        setLast({ id: r.id, name: r.name });
+        setBars(5);
+      } else {
+        const line = await addScanned(data, lookup, code, stores);
+        setAdded((a) => [line, ...a]);
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={ScanWords.title(target)} onBack={onBack} />
+      <View style={{ flex: 1, backgroundColor: '#000' }}>
+        {permission?.granted ? (
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'] }}
+            onBarcodeScanned={(r) => void onCode(r.data)}
+          />
+        ) : permission !== null ? (
+          <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, gap: space.md }}>
+            <Text style={{ color: '#FFFFFF', textAlign: 'center', fontSize: 16 }}>{ScanWords.noCamera}</Text>
+            {permission.canAskAgain ? (
+              <Button label="Allow the camera" onPress={() => void requestPermission()} />
+            ) : (
+              <Button label="Open settings" onPress={() => void Linking.openSettings()} />
+            )}
+          </View>
+        ) : null}
+        {busy && (
+          <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          </View>
+        )}
+      </View>
+      <View style={{ padding: space.lg, gap: space.sm }}>
+        <Text style={{ color: t.onSurface }}>{added.length === 0 ? ScanWords.idle : ScanWords.added(added)}</Text>
+        {last !== null && (
+          <>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMuch(last.name)}</Text>
+            <View style={{ flexDirection: 'row', gap: space.xs }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Pressable
+                  key={n}
+                  onPress={() => {
+                    setBars(n);
+                    setScannedAmount(data, last.id, n);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={n === 5 ? 'Full' : `${n} of 5`}
+                  accessibilityState={{ selected: n === bars }}
+                  style={{ flex: 1, height: 36, justifyContent: 'center' }}
+                >
+                  <View style={{ height: 14, borderRadius: 999, backgroundColor: n <= bars ? t.primary : t.surfaceContainerHigh }} />
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
+        {target === 'grocery' && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>{ScanWords.toMaster}</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{toMaster ? ScanWords.toMasterOn : ScanWords.toMasterOff}</Text>
+            </View>
+            <Switch value={toMaster} onValueChange={(on) => stores.setScansToMaster(on)} accessibilityLabel={ScanWords.toMaster} />
+          </View>
+        )}
+        <Button label="Done" onPress={onBack} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+  heading: { fontSize: 13, fontWeight: '700' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 56 },
+  box: { width: 24, height: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  pill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
+  tab: { borderRadius: 999, borderWidth: 1, paddingHorizontal: space.md, height: 40, justifyContent: 'center' },
+  snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
+  fab: { position: 'absolute', right: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
+  storeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: 16, minHeight: 72, paddingHorizontal: space.md, paddingVertical: space.sm },
+});

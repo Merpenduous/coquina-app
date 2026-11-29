@@ -128,5 +128,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
     ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: false }],
+    // The barcode scanner (List and Pantry). The camera text is the Flutter app's NSCameraUsageDescription; no audio.
+    ['expo-camera', {
+      cameraPermission: 'Coquina uses the camera only if you choose to take a photo of a recipe or a dish, or to scan a barcode onto your grocery list.',
+      microphonePermission: false,
+      recordAudioAndroid: false,
+    }],
   ],
 });
