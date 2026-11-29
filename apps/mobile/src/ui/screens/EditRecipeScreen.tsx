@@ -2,6 +2,7 @@
 // is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
 // are the core's recipeEditor and importer.
 import {
+  AdvancedFeatures,
   checkedRecipe,
   checkFieldsOf,
   COURSE_LABELS,
@@ -15,6 +16,7 @@ import {
   splitPaste,
   typedToRecipe,
   WebRecipeImporter,
+  type AiGate,
   type CheckFields,
   type Course,
   type DataContainer,
@@ -23,15 +25,17 @@ import {
   type RecipePart,
 } from '@coquina/core';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useStateFlow } from '../hooks';
 import { BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
+import { SnapScreen } from './SnapScreen';
 import type { SharedFile } from '../../../modules/coquina-intake';
 
 type Mode = 'paste' | 'type';
-type Start = 'choose' | 'link' | 'own' | 'file';
+type Start = 'choose' | 'link' | 'own' | 'file' | 'snap-cookbook' | 'snap-handwritten';
 
 const PART_WORDS: Record<RecipePart, string> = {
   TITLE: 'title',
@@ -57,6 +61,7 @@ export function EditRecipeScreen({
   onDone,
   initialUrl,
   initialFile,
+  ai,
 }: {
   data: DataContainer;
   editingId: string | null;
@@ -65,6 +70,8 @@ export function EditRecipeScreen({
   initialUrl?: string | null;
   /** A file shared or opened with Coquina: opens straight on Import from a file. */
   initialFile?: SharedFile | null;
+  /** Advanced features (Snap's handwritten card); null signed out or without the cloud. */
+  ai?: AiGate | null;
 }) {
   const editing = editingId === null ? null : data.recipes.get(editingId);
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
@@ -73,22 +80,39 @@ export function EditRecipeScreen({
   if (start === 'link')
     return <ImportLink initialUrl={initialUrl ?? ''} onClose={() => onDone(null)} onWriteOwn={() => setStart('own')} onNext={(recipe, note) => setBase({ recipe, note })} />;
   if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} />;
+  if (start === 'snap-cookbook' || start === 'snap-handwritten')
+    return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={() => setStart('choose')} onDraft={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
-  return <Choose onClose={() => onDone(null)} onPick={setStart} />;
+  return <Choose data={data} ai={ai ?? null} onClose={() => onDone(null)} onPick={setStart} />;
 }
 
-function Choose({ onClose, onPick }: { onClose: () => void; onPick: (s: Start) => void }) {
+function Choose({ data, ai, onClose, onPick }: { data: DataContainer; ai: AiGate | null; onClose: () => void; onPick: (s: Start) => void }) {
   const t = useTheme();
+  // Todd's change (1.0.15): a handwritten card needs Advanced features, so it goes while they are off.
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const advancedOff = useStateFlow(data.settings.advancedOff);
+  const snapOn = advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') && ai !== null;
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Add a recipe" onBack={onClose} />
       <View style={styles.body}>
-        <Button label="Import from a link" onPress={() => onPick('link')} />
-        <Button label="Write my own" onPress={() => onPick('own')} />
-        <Button label="Import from a file" kind="outlined" onPress={() => onPick('file')} />
-        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Paste a link from any recipe site, or paste or type a recipe yourself.</Text>
+        <AddOption label="Import from a recipe site" note="Paste a link, or tap Share in Chrome" onPress={() => onPick('link')} />
+        <AddOption label="Snap a cookbook page" note="Read on your phone; keeps the photo" onPress={() => onPick('snap-cookbook')} />
+        {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
+        <AddOption label="Write my own" note="Type it in, or paste the whole recipe" onPress={() => onPick('own')} />
+        <AddOption label="Import from another app" note="Recipe Keeper, Paprika, Mealie and more: Coquina works out which" onPress={() => onPick('file')} />
       </View>
     </View>
+  );
+}
+
+function AddOption({ label, note, onPress }: { label: string; note: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityHint={note} style={{ paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, backgroundColor: t.surfaceContainerHigh }}>
+      <Text style={{ color: t.onSurface, fontSize: 16, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{note}</Text>
+    </Pressable>
   );
 }
 

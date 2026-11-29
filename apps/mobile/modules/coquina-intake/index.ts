@@ -7,6 +7,8 @@ interface NativeIntake {
   takeSharedFile(): SharedFile | null;
   copyFile(uri: string, dir: string, maxBytes: number): Promise<{ path?: string; name?: string; error?: 'tooBig' | 'failed' }>;
   cancelLegacyWork(names: string[], tags: string[]): boolean;
+  prepareJpeg(inPath: string, outPath: string, quarterTurns: number, crop: number[], maxSide: number, quality: number): Promise<boolean>;
+  readText(path: string): Promise<string>;
   addListener(event: 'onSharedText', listener: (e: { text: string }) => void): EventSubscription;
   addListener(event: 'onSharedFile', listener: (e: SharedFile) => void): EventSubscription;
 }
@@ -63,6 +65,26 @@ export const Intake = {
       return { kind: r.error === 'tooBig' ? 'tooBig' : 'failed' };
     } catch {
       return { kind: 'failed' };
+    }
+  },
+
+  /** Snap: the photo upright, turned, cropped and scaled, as a JPEG at outPath. False when it can't. */
+  async prepareJpeg(inPath: string, outPath: string, quarterTurns: number, crop: readonly number[], maxSide: number, quality: number): Promise<boolean> {
+    if (native === null) return false;
+    try {
+      return await native.prepareJpeg(inPath, outPath, quarterTurns, [...crop], maxSide, quality);
+    } catch {
+      return false;
+    }
+  },
+
+  /** Snap: the text in a photo, read on the phone; "" when there is none, null when the phone can't read text. */
+  async readText(path: string): Promise<string | null> {
+    if (native === null) return null;
+    try {
+      return (await native.readText(path)) ?? '';
+    } catch {
+      return null;
     }
   },
 

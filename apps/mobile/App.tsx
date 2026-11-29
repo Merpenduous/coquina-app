@@ -220,6 +220,7 @@ export default function App() {
             editingId={editor.id}
             initialUrl={editor.url ?? null}
             initialFile={editor.file ?? null}
+            ai={cloud?.ai ?? null}
             onDone={(saved) => {
               setEditor(null);
               if (saved !== null) setRecipeId(saved);

@@ -1,5 +1,13 @@
 package digital.bluegrass.coquina.intake
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import expo.modules.kotlin.Promise
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -57,6 +65,39 @@ class CoquinaIntakeModule : Module() {
       runCatching { copy(context, Uri.parse(uri), File(dir), maxBytes.toLong()) }.getOrElse { mapOf("error" to "failed") }
     }
 
+    /**
+     * Snap a recipe (Flutter snap_photos.dart prepareJpeg): the photo upright (EXIF), turned quarterTurns more,
+     * cropped to left, top, right, bottom (0..1 of the turned photo), its longest side at most maxSide, written as a
+     * JPEG to outPath. False when it can't be read.
+     */
+    AsyncFunction("prepareJpeg") { inPath: String, outPath: String, quarterTurns: Int, crop: List<Double>, maxSide: Int, quality: Int ->
+      runCatching { prepare(inPath, outPath, quarterTurns, crop, maxSide, quality) }.getOrDefault(false)
+    }
+
+    /** The text in a photo, read on the phone with ML Kit's bundled Latin recognizer (blocks joined by newlines). */
+    AsyncFunction("readText") { path: String, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("ocr", "no context", null)
+        return@AsyncFunction
+      }
+      try {
+        val image = InputImage.fromFilePath(context, Uri.fromFile(File(path)))
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(image)
+          .addOnSuccessListener { text ->
+            promise.resolve(text.textBlocks.joinToString("\n") { it.text })
+            recognizer.close()
+          }
+          .addOnFailureListener { e ->
+            promise.reject("ocr", e.javaClass.simpleName, null)
+            recognizer.close()
+          }
+      } catch (e: Exception) {
+        promise.reject("ocr", e.javaClass.simpleName, null)
+      }
+    }
+
     /** Cancels unique work by name and work by tag. False when there is no context yet. */
     Function("cancelLegacyWork") { names: List<String>, tags: List<String> ->
       val context = appContext.reactContext ?: return@Function false
@@ -65,6 +106,38 @@ class CoquinaIntakeModule : Module() {
       tags.forEach { wm.cancelAllWorkByTag(it) }
       true
     }
+  }
+
+  private fun prepare(inPath: String, outPath: String, quarterTurns: Int, crop: List<Double>, maxSide: Int, quality: Int): Boolean {
+    // Decoded at most about twice the size asked for, so a 50 MP photo never sits in memory whole.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(inPath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide * 2) sample *= 2
+    val decoded = BitmapFactory.decodeFile(inPath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return false
+    val exif = runCatching { ExifInterface(inPath).rotationDegrees }.getOrDefault(0)
+    val m = Matrix()
+    val degrees = (exif + 90 * (((quarterTurns % 4) + 4) % 4)) % 360
+    if (degrees != 0) m.postRotate(degrees.toFloat())
+    var im: Bitmap = if (degrees != 0) Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true) else decoded
+    fun c(i: Int): Double = (crop.getOrNull(i) ?: if (i < 2) 0.0 else 1.0).coerceIn(0.0, 1.0)
+    val x = Math.round(c(0) * im.width).toInt()
+    val y = Math.round(c(1) * im.height).toInt()
+    val w = Math.round((c(2) - c(0)) * im.width).toInt()
+    val h = Math.round((c(3) - c(1)) * im.height).toInt()
+    if (w > 8 && h > 8 && (w < im.width || h < im.height)) {
+      im = Bitmap.createBitmap(im, x.coerceIn(0, im.width - 1), y.coerceIn(0, im.height - 1), w.coerceAtMost(im.width - x), h.coerceAtMost(im.height - y))
+    }
+    val longest = maxOf(im.width, im.height)
+    if (longest > maxSide) {
+      val scale = maxSide.toDouble() / longest
+      im = Bitmap.createScaledBitmap(im, maxOf(1, Math.round(im.width * scale).toInt()), maxOf(1, Math.round(im.height * scale).toInt()), true)
+    }
+    val out = File(outPath)
+    out.parentFile?.mkdirs()
+    out.outputStream().use { im.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(1, 100), it) }
+    return true
   }
 
   private fun takeText(intent: Intent?): String? {

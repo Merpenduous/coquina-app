@@ -17,4 +17,8 @@ android {
 dependencies {
   // The old app's background jobs are androidx WorkManager jobs; cancelling them needs WorkManager itself.
   implementation "androidx.work:work-runtime:2.11.2"
+  // Snap a recipe (Todd's change 1.0.10): the text in a photo, read on the phone (Flutter OcrChannel.kt), and the
+  // photo turned upright from its EXIF orientation.
+  implementation "com.google.mlkit:text-recognition:16.0.1"
+  implementation "androidx.exifinterface:exifinterface:1.4.1"
 }

@@ -121,6 +121,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
-    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: false, microphonePermission: false }],
+    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: false }],
   ],
 });
