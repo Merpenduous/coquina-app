@@ -21,7 +21,7 @@ const minutes = (r: Recipe): string | null => {
   return m === null || m <= 0 ? null : m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`;
 };
 
-export function LibraryScreen({ data, onOpen }: { data: DataContainer; onOpen: (id: string) => void }) {
+export function LibraryScreen({ data, onOpen, onAccount, signedInName }: { data: DataContainer; onOpen: (id: string) => void; onAccount: () => void; signedInName: string | null }) {
   const t = useTheme();
   const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const sort = useStateFlow(data.settings.librarySort);
@@ -37,7 +37,14 @@ export function LibraryScreen({ data, onOpen }: { data: DataContainer; onOpen: (
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <TabBar title="Recipes" />
+      <TabBar
+        title="Recipes"
+        right={
+          <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={10} style={[styles.avatar, { backgroundColor: 'rgba(255,255,255,0.25)' }]}>
+            <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{(signedInName?.trim()[0] ?? '☰').toUpperCase()}</Text>
+          </Pressable>
+        }
+      />
       <View style={styles.searchRow}>
         <TextInput
           value={query.text}
@@ -95,6 +102,7 @@ export function LibraryScreen({ data, onOpen }: { data: DataContainer; onOpen: (
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   searchRow: { paddingHorizontal: space.lg, paddingTop: space.md },
   search: { borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm },

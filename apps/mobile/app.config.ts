@@ -3,6 +3,9 @@
 // suffix the Flutter and Kotlin debug builds used, already registered in Firebase recipe-14bb2).
 //
 // Version: Expo starts at 2.0.0 (1000) so it is always newer than Flutter, which is at 1.0.44 (144) and still shipping.
+// The config runs in Node (no @types/node in this app, so typed by hand).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { existsSync, readFileSync } = require('fs') as { existsSync(p: string): boolean; readFileSync(p: string, enc: 'utf8'): string };
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const VERSION = '2.0.0';
@@ -11,6 +14,21 @@ const BUILD = 1000;
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
 const id = isDev ? 'digital.bluegrass.coquina.dev' : 'digital.bluegrass.coquina';
+
+const googleServicesJson = process.env.GOOGLE_SERVICES_JSON ?? './google-services.json';
+
+/** The OAuth web client (client_type 3) Google sign-in asks for an id token for, as Kotlin's BuildConfig.WEB_CLIENT_ID
+ * and Flutter's firebase config did. Not a secret (it is in google-services.json); empty = sign-in "being set up". */
+function webClientId(): string {
+  try {
+    if (!existsSync(googleServicesJson)) return process.env.WEB_CLIENT_ID ?? '';
+    const json = JSON.parse(readFileSync(googleServicesJson, 'utf8')) as { client?: { oauth_client?: { client_id: string; client_type: number }[] }[] };
+    for (const c of json.client ?? []) for (const o of c.oauth_client ?? []) if (o.client_type === 3) return o.client_id;
+  } catch {
+    // fall through
+  }
+  return process.env.WEB_CLIENT_ID ?? '';
+}
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -25,7 +43,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
   // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
-  extra: { eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' } },
+  extra: { eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' }, webClientId: webClientId() },
   updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
   ios: {
     bundleIdentifier: id,
@@ -38,7 +56,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: id,
     versionCode: BUILD,
-    googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? './google-services.json',
+    googleServicesFile: googleServicesJson,
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/android-icon-foreground.png',
@@ -50,6 +68,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
+    '@react-native-google-signin/google-signin',
     // React Native Firebase on iOS needs static frameworks; Android matches Flutter's minSdk 26 / targetSdk 36.
     // Kotlin 2.4: firebase-auth 25 (Firebase BOM 35.2.0, React Native Firebase 27) ships Kotlin 2.4 metadata and does
     // not compile against React Native 0.88's default Kotlin 2.2.

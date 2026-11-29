@@ -68,3 +68,4 @@ export * from './settings/settingsStore';
 export * from './data/sampleRecipes';
 export * from './data/dataContainer';
 export * from './data/takeover';
+export * from './cloud/firebaseAuthService';

@@ -1,0 +1,110 @@
+// Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
+// the per-phone settings that matter on every screen (units, the Advanced features switch).
+import { AuthMessages, type AuthResult, type AuthService, type DataContainer } from '@coquina/core';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { BackBar, Button } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+
+export function AccountScreen({ data, auth, onBack }: { data: DataContainer; auth: AuthService; onBack: () => void }) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const problem = useStateFlow(auth.lastSignInProblem);
+  const units = useStateFlow(data.settings.unitSystem);
+  const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [reviewer, setReviewer] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await attempt();
+      if (r.kind === 'Error' || r.kind === 'NotConfigured') setMessage(r.message);
+      if (r.kind === 'Success') setPassword('');
+    } catch {
+      setMessage(AuthMessages.GENERIC);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Account and settings" onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Text style={[styles.h2, { color: t.onSurface }]}>Account</Text>
+        {user !== null ? (
+          <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
+            <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '600' }}>{user.displayName ?? user.email ?? 'Signed in'}</Text>
+            {user.email !== null && user.displayName !== null && <Text style={{ color: t.onSurfaceVariant }}>{user.email}</Text>}
+            <Button label="Sign out" kind="outlined" onPress={() => void auth.signOut()} />
+          </View>
+        ) : (
+          <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
+            <Text style={{ color: t.onSurfaceVariant }}>
+              Sign in to back up your recipes and share them with your groups. Everything else works without an account.
+            </Text>
+            {busy ? <ActivityIndicator color={t.primary} /> : <Button label="Sign in with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} />}
+            {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
+            {problem !== null && message === null && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Last try: {problem}</Text>}
+            <Pressable onPress={() => setReviewer(!reviewer)} accessibilityRole="button">
+              <Text style={{ color: t.primary }}>{reviewer ? 'Hide reviewer sign-in' : 'Reviewer sign-in'}</Text>
+            </Pressable>
+            {reviewer && (
+              <View style={{ gap: space.sm }}>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  keyboardType="email-address"
+                  placeholder="Email"
+                  placeholderTextColor={t.onSurfaceVariant}
+                  style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
+                />
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  autoComplete="password"
+                  placeholder="Password"
+                  placeholderTextColor={t.onSurfaceVariant}
+                  style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
+                />
+                <Button label="Sign in" kind="outlined" onPress={() => void run(() => auth.signInWithEmailAndPassword(email, password))} />
+              </View>
+            )}
+          </View>
+        )}
+
+        <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
+        <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Metric units</Text>
+          <Switch value={units === 'METRIC'} onValueChange={(on) => data.settings.setUnitSystem(on ? 'METRIC' : 'US')} />
+        </View>
+        <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Off: no AI help is offered and nothing is sent for it.</Text>
+          </View>
+          <Switch value={advanced} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
+        </View>
+        <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>Coquina 2.0.0 (1000)</Text>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 2 },
+  h2: { fontSize: 20, fontWeight: '700', marginTop: space.md },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, gap: space.md },
+});

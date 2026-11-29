@@ -4,8 +4,11 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { DataContainer } from '@coquina/core';
+import { signedInUserName, type DataContainer } from '@coquina/core';
 import { openData } from './src/data/openData';
+import { authService } from './src/services/auth';
+import { useStateFlow } from './src/ui/hooks';
+import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
@@ -22,9 +25,12 @@ const TABS: readonly { tab: Tab; icon: string }[] = [
 
 export default function App() {
   const t = useTheme();
+  const auth = useMemo(() => authService(), []);
+  const user = useStateFlow(auth.signedInUser);
+  const [account, setAccount] = useState(false);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
-      return { data: openData() };
+      return { data: openData(auth) };
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
     }
@@ -44,6 +50,10 @@ export default function App() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (account) {
+        setAccount(false);
+        return true;
+      }
       if (recipeId !== null) {
         setRecipeId(null);
         return true;
@@ -55,7 +65,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [recipeId, tab]);
+  }, [account, recipeId, tab]);
 
   if ('error' in opened) {
     return (
@@ -70,12 +80,14 @@ export default function App() {
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <StatusBar style={recipeId !== null ? 'auto' : 'light'} />
+      <StatusBar style={recipeId !== null || account ? 'auto' : 'light'} />
       <View style={styles.fill}>
-        {recipeId !== null ? (
+        {account ? (
+          <AccountScreen data={data} auth={auth} onBack={() => setAccount(false)} />
+        ) : recipeId !== null ? (
           <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} />
         ) : tab === 'Recipes' ? (
-          <LibraryScreen data={data} onOpen={setRecipeId} />
+          <LibraryScreen data={data} onOpen={setRecipeId} onAccount={() => setAccount(true)} signedInName={user === null ? null : signedInUserName(auth)} />
         ) : tab === 'Plan' ? (
           <PlanScreen data={data} onOpen={setRecipeId} />
         ) : tab === 'Pantry' ? (
@@ -86,7 +98,7 @@ export default function App() {
           <GroupsScreen />
         )}
       </View>
-      {recipeId === null && (
+      {recipeId === null && !account && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;
