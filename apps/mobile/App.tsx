@@ -228,6 +228,7 @@ export default function App() {
             groups={cloud.groups}
             data={data}
             auth={auth}
+            safety={cloud.safety}
             groupId={groupView.id}
             recipeId={groupView.recipeId}
             onBack={() => setGroupView(groupView.fromLibrary === true ? null : { id: groupView.id, recipeId: null })}
@@ -260,7 +261,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && data.recipes.get(recipeId) === null && cloud.family.snapshots.value.has(recipeId) ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} extra={(r) =>
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} extra={(r) =>
               cloud === null ? null : (
                 <>
                   <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />
@@ -278,7 +279,7 @@ export default function App() {
           <ListScreen data={data} family={cloud?.family ?? null} />
         ) : (
           cloud !== null ? (
-            <GroupsTab groups={cloud.groups} auth={auth} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+            <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           ) : (
             <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
           )

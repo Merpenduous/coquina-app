@@ -1,6 +1,7 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi } from '@coquina/core';
+import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety } from '@coquina/core';
+import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { BackBar, Button, useRecipePhoto } from '../components';
@@ -28,6 +29,7 @@ export function RecipeScreen({
   ai,
   advanced,
   extra,
+  safety = null,
 }: {
   data: DataContainer;
   id: string;
@@ -39,6 +41,8 @@ export function RecipeScreen({
   advanced: boolean;
   /** More actions under the recipe (Share with a group). */
   extra?: (r: Recipe) => React.ReactNode;
+  /** "Report this answer" under the simplified steps (App Store 5.1.2). */
+  safety?: Safety | null;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
@@ -229,6 +233,9 @@ export function RecipeScreen({
               </View>
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </View>
+          )}
+          {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
+            <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
           {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
           {steps.map((s, i) => (

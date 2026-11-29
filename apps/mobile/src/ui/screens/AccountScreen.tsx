@@ -2,6 +2,9 @@
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
 import { AuthMessages, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
 import { MutableStateFlow } from '@coquina/core';
+
+/** No cloud: nobody blocked. */
+const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
 import type { Cloud } from '../../services/cloud';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -10,6 +13,7 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
 import { PhotoBackupSection } from './PhotoBackupSection';
+import { BlockedPeopleSection } from '../safetyUi';
 
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
@@ -17,6 +21,7 @@ const SYNC_TEXT = (s: SyncStatus): string =>
 export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
+  const blocked = useStateFlow(cloud?.safety.blocked ?? NO_BLOCKED);
   const problem = useStateFlow(auth.lastSignInProblem);
   const units = useStateFlow(data.settings.unitSystem);
   const syncStatus = useStateFlow(cloud?.sync.status ?? NOT_SYNCING);
@@ -109,6 +114,7 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
         )}
 
         {cloud !== null && <PhotoBackupSection data={data} photos={cloud.photos} />}
+        {cloud !== null && user !== null && <BlockedPeopleSection safety={cloud.safety} blocked={blocked} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
         {cloud !== null && (
           <Pressable onPress={() => setFamilyOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>

@@ -11,7 +11,12 @@ import {
   Ratings,
   MY_BOX,
   copyRecipe,
+  ContentFilter,
+  ContentReports,
+  GroupResults,
+  type AccountAgreements,
   type AuthService,
+  type Safety,
   type DataContainer,
   type Group,
   type GroupInvite,
@@ -23,6 +28,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
+import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -68,8 +74,10 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 // ------------------------------------------------------------------------------------------------ the tab
 
-export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge }: {
+export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agreements }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
+  /** The Terms of Use are agreed once before the first create or join (1.0.13, UGC). */
+  agreements?: AccountAgreements;
   /** Under a group's name, e.g. "Cooking now". */
   badge?: (g: Group) => ReactNode;
 }) {
@@ -93,6 +101,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge }: {
 
   const act = async (run: () => Promise<GroupResult>, then?: (r: GroupResult) => void): Promise<void> => {
     if (busy) return;
+    if (agreements !== undefined && !(await ensureTermsAccepted(agreements, user?.uid ?? null))) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -154,7 +163,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge }: {
                   label="Create a group"
                   onPress={() =>
                     void act(
-                      () => groups.create(name),
+                      () => (ContentFilter.flags(name) ? Promise.resolve(GroupResults.failed(ContentFilter.message)) : groups.create(name)),
                       (r) => {
                         if (r.kind === 'Ok' && r.group !== null) {
                           setName('');
@@ -393,6 +402,7 @@ export function GroupRecipeScreen({
   recipeId,
   onBack,
   onOpenOwn,
+  safety,
 }: {
   groups: GroupsRepository;
   data: DataContainer;
@@ -401,6 +411,8 @@ export function GroupRecipeScreen({
   recipeId: string;
   onBack: () => void;
   onOpenOwn: (id: string) => void;
+  /** Report someone else's shared recipe, or block them (1.0.13, UGC). */
+  safety?: Safety;
 }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
@@ -410,6 +422,7 @@ export function GroupRecipeScreen({
   const g = groups.group(groupId);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   if (gr === null) {
     return (
@@ -467,6 +480,24 @@ export function GroupRecipeScreen({
           </Text>
         ))}
         {!mine && <Button label={saving ? 'Saving…' : 'Save a copy to My box'} onPress={saveCopy} />}
+        {!mine && user !== null && safety !== undefined && (
+          <View style={styles.row}>
+            <Pressable onPress={() => setReporting(true)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center', paddingRight: space.md }}>
+              <Text style={{ color: t.primary, fontWeight: '600' }}>⚑ Report</Text>
+            </Pressable>
+            <Pressable onPress={() => confirmBlock(safety, gr.ownerUid, gr.ownerName ?? '', (done) => done && onBack())} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={{ color: t.primary, fontWeight: '600' }}>{`⊘ Block ${gr.ownerName ?? 'them'}`}</Text>
+            </Pressable>
+          </View>
+        )}
+        {reporting && safety !== undefined && (
+          <ReportModal
+            safety={safety}
+            base={ContentReports.of('groupRecipe', `groups/${groupId}/recipes/${recipeId}`, { targetOwnerUid: gr.ownerUid, excerpt: r.title })}
+            title="Report this recipe"
+            onClose={() => setReporting(false)}
+          />
+        )}
         {canTakeOut && (
           <Button
             label="Take out"
