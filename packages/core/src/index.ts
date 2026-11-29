@@ -53,3 +53,5 @@ export * from './grocery/aislePath';
 export * from './grocery/storeBook';
 export * from './suggest/suggestions';
 export * from './photo/photoBackup';
+export * from './misc/boundedCache';
+export * from './misc/accountDeletion';
