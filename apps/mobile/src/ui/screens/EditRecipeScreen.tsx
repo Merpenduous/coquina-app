@@ -28,6 +28,7 @@ import { BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
+import type { SharedFile } from '../../../modules/coquina-intake';
 
 type Mode = 'paste' | 'type';
 type Start = 'choose' | 'link' | 'own' | 'file';
@@ -55,20 +56,23 @@ export function EditRecipeScreen({
   editingId,
   onDone,
   initialUrl,
+  initialFile,
 }: {
   data: DataContainer;
   editingId: string | null;
   onDone: (savedId: string | null) => void;
   /** A link shared into the app: opens straight on Import with it filled in. */
   initialUrl?: string | null;
+  /** A file shared or opened with Coquina: opens straight on Import from a file. */
+  initialFile?: SharedFile | null;
 }) {
   const editing = editingId === null ? null : data.recipes.get(editingId);
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
-  const [start, setStart] = useState<Start>(initialUrl ? 'link' : 'choose');
+  const [start, setStart] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
   if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} />;
   if (start === 'link')
     return <ImportLink initialUrl={initialUrl ?? ''} onClose={() => onDone(null)} onWriteOwn={() => setStart('own')} onNext={(recipe, note) => setBase({ recipe, note })} />;
-  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} />;
+  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} />;
   if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
   return <Choose onClose={() => onDone(null)} onPick={setStart} />;
 }
@@ -81,7 +85,7 @@ function Choose({ onClose, onPick }: { onClose: () => void; onPick: (s: Start) =
       <View style={styles.body}>
         <Button label="Import from a link" onPress={() => onPick('link')} />
         <Button label="Write my own" onPress={() => onPick('own')} />
-        <Button label="Import from Recipe Keeper" kind="outlined" onPress={() => onPick('file')} />
+        <Button label="Import from a file" kind="outlined" onPress={() => onPick('file')} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Paste a link from any recipe site, or paste or type a recipe yourself.</Text>
       </View>
     </View>

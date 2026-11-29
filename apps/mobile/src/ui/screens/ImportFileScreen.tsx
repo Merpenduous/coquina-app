@@ -1,289 +1,757 @@
-// Import from a file (Flutter features/importfile: recipe_keeper_controller.dart + recipe_keeper_screen.dart). For now
-// it reads a Recipe Keeper export zip: what is in it, which ones the box already has (left unticked), the recipes that
-// lost their photo and this export can give back, then saves the picked ones through the recipe repository (the normal
-// save path, so they sync). The other formats the Flutter file importer reads come with the file importer port.
+// Import from a file (Flutter features/importfile: import_file_controller.dart + import_file_screen.dart). Any export
+// file: it is copied into private storage, recognised by its content (RecipeFileImporter), shown with what the box
+// already has left unticked, and only when confirmed handed to FileImports, which goes on if this screen is left. A
+// Recipe Keeper export can also put photos back onto recipes that lost them. Undo of recent imports is on the first page.
+//
+// Not here yet: learning an unknown layout with advanced features (Flutter 1.0.11 LearnedFormatBook), and merging a
+// Coquina export's stores (this app has no store book yet). Thumbnails are a camera mark, not the picture.
 import {
   COURSE_LABELS,
+  FileImports,
+  ImportDuplicates,
+  ImportFormats,
   newId,
-  RECIPE_KEEPER_ERROR_MESSAGES,
-  RecipeKeeperImporter,
-  RecipeKeeperImports,
+  RecipeFileImporter,
   RecipeKeeperMapper,
   RecipeKeeperPhotoMatcher,
+  REFUSAL_MESSAGES,
   type DataContainer,
+  type FileImportResult,
+  type ImportBatch,
+  type ImportDuplicate,
+  type ImportedRecipe,
+  type ImportFormat,
+  type ImportRun,
+  type ImportSession,
+  type ImportUndo,
   type PhotoRestorePlan,
-  type RecipeKeeperDuplicate,
-  type RecipeKeeperImport,
-  type RecipeKeeperRecipe,
+  type Recipe,
+  type SkippedRecipe,
 } from '@coquina/core';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
+import { Intake, type SharedFile } from '../../../modules/coquina-intake';
+import { applyCoquinaExtras, fileImportsFor, importCopiesDir } from '../../services/fileImports';
 import { BackBar, Button } from '../components';
 import { radius, space, useTheme } from '../theme';
 
-const NO_FILE = 'No file was picked. Choose your Recipe Keeper export zip.';
-const READ_FAILED = "We couldn't open that file. Try exporting again from Recipe Keeper.";
-const NO_RECIPES = "We didn't find any recipes in that export.";
+const GONE = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
+const READABLE: readonly string[] = [
+  'Recipe Keeper',
+  'Paprika',
+  'RecipeSage',
+  'Tandoor',
+  'Mealie',
+  'Plan to Eat (CSV)',
+  'Meal-Master',
+  'Copy Me That',
+  'MasterCook (MXP, MX2)',
+  'Living Cookbook (FDX)',
+  'Recipe web pages and data files',
+  'Plain text',
+  'Coquina exports',
+];
+
+const recipesText = (n: number): string => (n === 1 ? '1 recipe' : `${n} recipes`);
+const few = <T,>(list: readonly T[], n: number, text: (t: T) => string): string => list.slice(0, n).map(text).join('\n') + (list.length > n ? `\nand ${list.length - n} more` : '');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateOf = (at: number): string => {
+  const d = new Date(at);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+};
+export const undoText = (u: ImportUndo): string => {
+  const out = u.removed === 1 ? '1 recipe was taken out again.' : `${u.removed} recipes were taken out again.`;
+  return u.leftAlone === 0 ? out : `${out} ${recipesText(u.leftAlone)} changed since, so kept.`;
+};
+const duplicateText = (d: ImportDuplicate): string => {
+  if (d.kind === 'IN_FILE') return `Twice in this file: ${d.first.title}`;
+  switch (d.reason) {
+    case 'SAME_IMPORT':
+      return 'Already imported';
+    case 'SAME_LINK':
+      return `You have one from this link: ${d.recipe.title}`;
+    case 'SAME_TITLE':
+      return 'You have one with this name';
+    case 'SIMILAR':
+      return `Much like one you have: ${d.recipe.title}`;
+  }
+};
+const yieldUi = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
 
 interface Row {
-  readonly recipe: RecipeKeeperRecipe;
+  readonly recipe: ImportedRecipe;
+  readonly duplicate: ImportDuplicate | null;
   readonly tags: readonly string[];
-  readonly duplicate: RecipeKeeperDuplicate | null;
-  readonly checked: boolean;
+}
+
+interface Preview {
+  readonly kind: 'Preview';
+  readonly headline: string;
+  readonly unsure: boolean;
+  readonly testedNote: string | null;
+  readonly format: ImportFormat;
+  readonly rows: readonly Row[];
+  readonly checked: ReadonlySet<string>;
+  readonly open: ReadonlySet<string>;
+  readonly warnings: readonly string[];
+  readonly skipped: readonly SkippedRecipe[];
+  readonly alternatives: readonly ImportFormat[];
+  readonly chosen: boolean;
+  readonly inBox: number;
+  readonly inFile: number;
+  readonly fresh: ReadonlySet<string>;
+  readonly photos: number;
+  readonly extraPhotos: boolean;
+  readonly restore: PhotoRestorePlan;
+  readonly restoring: boolean;
+  readonly restored: number | null;
+  readonly restoreFailed: readonly string[];
 }
 
 type State =
-  | { readonly kind: 'Pick' }
-  | { readonly kind: 'Loading' }
-  | { readonly kind: 'Failed'; readonly message: string }
-  | {
-      readonly kind: 'Ready';
-      readonly rows: readonly Row[];
-      readonly warnings: readonly string[];
-      readonly photos: PhotoRestorePlan;
-      readonly restoring: boolean;
-      readonly restored: number | null;
-      readonly restoreFailed: readonly string[];
-    }
-  | { readonly kind: 'Importing'; readonly done: number; readonly total: number }
-  | { readonly kind: 'Done'; readonly imported: number; readonly photos: number; readonly skipped: number; readonly failed: readonly string[] };
+  | { readonly kind: 'Start'; readonly message: string | null }
+  | { readonly kind: 'Reading' }
+  | { readonly kind: 'Refused'; readonly message: string; readonly detail: string | null; readonly canTreatAsText: boolean; readonly chosen: boolean }
+  | Preview
+  | { readonly kind: 'HandedOver' };
 
-const yieldUi = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** The private copy of the picked file, and the folder the importer may work in. */
+interface Copy {
+  readonly path: string;
+  readonly name: string;
+  readonly workDir: string;
+}
 
-export function ImportFileScreen({ data, onClose }: { data: DataContainer; onClose: () => void }) {
-  const t = useTheme();
-  const [state, setState] = useState<State>({ kind: 'Pick' });
-  const parsed = useRef<RecipeKeeperImport | null>(null);
-
-  /** The main photo only (a recipe holds one), copied to files/recipe-photos/<id>.jpg: its path, or null. */
-  const copyPhoto = (imp: RecipeKeeperImport, rk: RecipeKeeperRecipe): string | null => {
-    const bytes = RecipeKeeperImports.mainPhotoBytes(imp, rk);
-    if (bytes === null || bytes.length === 0) return null;
-    const path = `${phonePaths().recipePhotosDir}/${newId()}.jpg`;
-    expoFiles.write(path, bytes);
-    return path;
-  };
-  const drop = (path: string | null): void => {
+const release = (c: Copy | null): void => {
+  if (c === null) return;
+  for (const p of [c.path, c.workDir]) {
     try {
-      if (path !== null) expoFiles.delete(path);
+      if (expoFiles.exists(p)) expoFiles.delete(p);
     } catch {
-      // already gone
+      // File.delete() returns false
     }
-  };
+  }
+};
 
-  const pick = async (): Promise<void> => {
-    const r = await getDocumentAsync({ type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream', '*/*'], copyToCacheDirectory: true, multiple: false });
-    const uri = r.canceled ? null : (r.assets?.[0]?.uri ?? null);
-    if (uri === null) return setState({ kind: 'Failed', message: NO_FILE });
-    setState({ kind: 'Loading' });
-    await yieldUi();
+const workDirOf = (path: string): string => {
+  const dot = path.lastIndexOf('.');
+  return `${dot > path.lastIndexOf('/') ? path.substring(0, dot) : path}-work`;
+};
+
+/** Copies a picked (or shared) file into cacheDir/file-import, as `<id>.<ext>`. */
+function copyIn(uri: string, displayName: string): Copy | 'TOO_BIG' | 'FAILED' {
+  try {
+    const src = new File(uri);
+    const size = src.size ?? 0;
+    if (size > 250 * 2 ** 20) return 'TOO_BIG';
+    const bytes = src.bytesSync();
+    const dot = displayName.lastIndexOf('.');
+    const raw = dot < 0 ? '' : displayName.substring(dot + 1).toLowerCase();
+    const ext = /^[a-z0-9]{1,16}$/.test(raw) ? raw : 'bin';
+    const id = newId();
+    const dir = importCopiesDir();
+    const c: Copy = { path: `${dir}/${id}.${ext}`, name: displayName.length > 200 ? displayName.substring(0, 200) : displayName, workDir: `${dir}/${id}-work` };
+    expoFiles.write(c.path, bytes);
     try {
-      const f = new File(uri);
-      const bytes = f.bytesSync();
+      if (uri.includes('/cache/')) src.delete(); // the picker's own cache copy
+    } catch {
+      // kept by the system
+    }
+    return c;
+  } catch {
+    return 'FAILED';
+  }
+}
+
+/** Drops what a closed app left behind in the copy folder, except the copy in use. */
+function sweep(keep: Copy | null): void {
+  const dir = importCopiesDir();
+  try {
+    for (const n of expoFiles.list(dir)) {
+      const p = `${dir}/${n}`;
+      if (keep !== null && (p === keep.path || p === keep.workDir)) continue;
       try {
-        f.delete(); // the picker's cache copy
+        expoFiles.delete(p);
       } catch {
-        // kept by the system
+        // deleteRecursively() returns false
       }
-      const result = new RecipeKeeperImporter().import(bytes);
-      if (result.kind === 'Failure') return setState({ kind: 'Failed', message: RECIPE_KEEPER_ERROR_MESSAGES[result.error] });
-      const imp = result.import;
-      if (imp.recipes.length === 0) return setState({ kind: 'Failed', message: NO_RECIPES });
-      parsed.current = imp;
-      const existing = data.recipes.all();
-      const rows: Row[] = imp.recipes.map((rk) => {
-        const dup = RecipeKeeperMapper.findDuplicate(rk, existing);
-        // Preview line: courses first (Breakfast, Dinner...), then the tags that aren't courses.
-        return { recipe: rk, tags: [...RecipeKeeperMapper.coursesOf(rk).map((c) => COURSE_LABELS[c]), ...RecipeKeeperMapper.tagsOf(rk)], duplicate: dup, checked: dup === null };
-      });
-      setState({ kind: 'Ready', rows, warnings: imp.warnings, photos: RecipeKeeperPhotoMatcher.plan(imp.recipes, existing), restoring: false, restored: null, restoreFailed: [] });
+    }
+  } catch {
+    // listFiles() returns null
+  }
+}
+
+function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[]): Preview {
+  const dups = ImportDuplicates.find(s.recipes, box);
+  const rows: Row[] = s.recipes.map((r) => ({
+    recipe: r,
+    duplicate: dups.get(r.key) ?? null,
+    tags: r.recipeKeeper !== null ? [...RecipeKeeperMapper.coursesOf(r.recipeKeeper).map((c) => COURSE_LABELS[c]), ...RecipeKeeperMapper.tagsOf(r.recipeKeeper)] : r.tags,
+  }));
+  const rks = s.recipes.map((r) => r.recipeKeeper).filter((x): x is NonNullable<typeof x> => x !== null);
+  const fresh = new Set(rows.filter((it) => it.duplicate === null).map((it) => it.recipe.key));
+  let tested = ImportFormats.testedNote(s.format);
+  if (tested === null) {
+    for (const r of s.recipes) {
+      tested = ImportFormats.testedNote(r.format);
+      if (tested !== null) break;
+    }
+  }
+  const alternatives: ImportFormat[] = [];
+  for (const f of [...s.alternatives, ...(s.certainty === 'UNSURE' && !chosen ? (['PLAIN_TEXT'] as const) : [])]) {
+    if (f !== s.format && !alternatives.includes(f)) alternatives.push(f);
+  }
+  return {
+    kind: 'Preview',
+    headline: s.headline,
+    unsure: s.certainty === 'UNSURE',
+    testedNote: tested,
+    format: s.format,
+    rows,
+    checked: new Set(fresh),
+    // A guess is shown in full: it can't be judged by its name.
+    open: new Set(rows.filter((it) => it.recipe.needsReview).map((it) => it.recipe.key)),
+    warnings: s.warnings,
+    skipped: s.skipped,
+    alternatives,
+    chosen,
+    inBox: rows.filter((it) => it.duplicate?.kind === 'IN_BOX').length,
+    inFile: rows.filter((it) => it.duplicate?.kind === 'IN_FILE').length,
+    fresh,
+    photos: s.photoCount,
+    extraPhotos: rows.some((it) => it.recipe.photos.length > 1),
+    restore: rks.length === 0 ? { matches: [], unsure: [] } : RecipeKeeperPhotoMatcher.plan(rks, box),
+    restoring: false,
+    restored: null,
+    restoreFailed: [],
+  };
+}
+
+export function ImportFileScreen({ data, onClose, shared }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null }) {
+  const t = useTheme();
+  const imports = fileImportsFor(data);
+  const [state, setState] = useState<State>({ kind: 'Start', message: null });
+  const copy = useRef<Copy | null>(null);
+  const session = useRef<ImportSession | null>(null);
+  const job = useRef(0);
+  const run = useSyncExternalStore(
+    (f) => imports.listen(f),
+    () => imports.run,
+  );
+  const history = useSyncExternalStore(
+    (f) => imports.listen(f),
+    () => imports.history,
+  );
+
+  const discard = (): void => {
+    job.current++;
+    try {
+      session.current?.close();
     } catch {
-      setState({ kind: 'Failed', message: READ_FAILED });
+      // already closed
+    }
+    session.current = null;
+    release(copy.current);
+    copy.current = null;
+  };
+
+  useEffect(() => {
+    imports.load();
+    if (shared) void readShared(shared);
+    return () => discard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const read = async (format: ImportFormat | null): Promise<void> => {
+    const c = copy.current;
+    if (c === null) return;
+    try {
+      session.current?.close();
+    } catch {
+      // already closed
+    }
+    session.current = null;
+    setState({ kind: 'Reading' });
+    const me = ++job.current;
+    await yieldUi();
+    if (job.current !== me) return;
+    try {
+      if (imports.run === null || imports.run.result !== null) sweep(c); // never the copy of an import still going on
+      const outcome = new RecipeFileImporter(expoFiles).open(c.path, c.name, c.workDir, { treatAs: format, cancelled: () => job.current !== me });
+      if (job.current !== me) {
+        if (outcome.kind === 'Ready') outcome.session.close();
+        return;
+      }
+      if (outcome.kind === 'Cancelled') return;
+      if (outcome.kind === 'Refused') {
+        setState({ kind: 'Refused', message: REFUSAL_MESSAGES[outcome.reason], detail: outcome.detail, canTreatAsText: outcome.canTreatAsText, chosen: format !== null });
+        return;
+      }
+      session.current = outcome.session;
+      setState(previewOf(outcome.session, format !== null, data.recipes.all()));
+    } catch {
+      if (job.current === me) setState({ kind: 'Start', message: GONE });
     }
   };
 
+  const readUri = async (uri: string, name: string): Promise<void> => {
+    discard();
+    setState({ kind: 'Reading' });
+    await yieldUi();
+    const c = copyIn(uri, name);
+    if (c === 'TOO_BIG') return setState({ kind: 'Refused', message: REFUSAL_MESSAGES.TOO_BIG, detail: null, canTreatAsText: false, chosen: false });
+    if (c === 'FAILED') return setState({ kind: 'Start', message: GONE });
+    copy.current = c;
+    await read(null);
+  };
+
+  /** A file shared or opened with Coquina: copied natively first (its read grant is this activity's). */
+  const readShared = async (f: SharedFile): Promise<void> => {
+    discard();
+    setState({ kind: 'Reading' });
+    const me = job.current;
+    const r = await Intake.copyFile(f.uri, importCopiesDir(), 250 * 2 ** 20);
+    if (job.current !== me) {
+      if (r.kind === 'ok') release({ path: r.path, name: '', workDir: workDirOf(r.path) });
+      return;
+    }
+    if (r.kind === 'tooBig') return setState({ kind: 'Refused', message: REFUSAL_MESSAGES.TOO_BIG, detail: null, canTreatAsText: false, chosen: false });
+    if (r.kind === 'failed') return setState({ kind: 'Start', message: GONE });
+    copy.current = { path: r.path, name: r.name || f.name, workDir: workDirOf(r.path) };
+    await read(null);
+  };
+
+  const choose = async (): Promise<void> => {
+    // The picker shows everything: what a file is, is decided by its content.
+    const r = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
+    const asset = r.canceled ? null : (r.assets?.[0] ?? null);
+    if (asset === null) return;
+    await readUri(asset.uri, asset.name ?? 'file');
+  };
+
+  const cancelReading = (): void => {
+    discard();
+    setState({ kind: 'Start', message: null });
+  };
+
+  const setPreview = (change: (p: Preview) => Preview): void => setState((s) => (s.kind === 'Preview' ? change(s) : s));
+
+  const importChecked = (): void => {
+    if (state.kind !== 'Preview' || state.restoring) return;
+    const open = session.current;
+    if (open === null) return;
+    const picked = state.rows.filter((it) => state.checked.has(it.recipe.key));
+    if (picked.length === 0) return;
+    const recipes = picked.map((it) => it.recipe);
+    const c = copy.current;
+    const now = state;
+    const started = imports.start({
+      session: open,
+      recipes,
+      leftOut: state.rows.length - picked.length,
+      label: FileImports.label(state.format, picked.length),
+      onFinished: () => release(c),
+      afterSave:
+        state.format === 'COQUINA'
+          ? (ids) => {
+              const alreadyHere = new Map<string, string>();
+              for (const r of now.rows) {
+                const cq = r.recipe.coquina;
+                if (cq !== null && r.duplicate?.kind === 'IN_BOX' && !ids.has(r.recipe.key)) alreadyHere.set(cq.recipe.id, r.duplicate.recipe.id);
+              }
+              applyCoquinaExtras(data, open, recipes, ids, alreadyHere);
+            }
+          : undefined,
+    });
+    if (!started) return;
+    session.current = null;
+    copy.current = null;
+    setState({ kind: 'HandedOver' });
+  };
+
+  /** Recipe Keeper: the file's photos go back onto recipes that lost theirs; nothing else about them changes. */
   const restorePhotos = async (): Promise<void> => {
-    const imp = parsed.current;
-    if (state.kind !== 'Ready' || imp === null || state.restoring || state.photos.matches.length === 0) return;
-    setState({ ...state, restoring: true });
+    if (state.kind !== 'Preview' || state.restoring || state.restore.matches.length === 0) return;
+    const open = session.current;
+    if (open === null) return;
+    const matches = state.restore.matches;
+    setPreview((p) => ({ ...p, restoring: true }));
     await yieldUi();
     let restored = 0;
     const failed: string[] = [];
-    for (const m of state.photos.matches) {
+    for (const m of matches) {
       let path: string | null = null;
       try {
-        path = copyPhoto(imp, m.from);
-        if (path === null) failed.push(m.recipe.title);
-        else if (data.recipes.restorePhoto(m.recipe.id, path)) restored++;
-        else drop(path); // it got a photo meanwhile, or is gone
+        const bytes = open.photoBytesOf(m.from);
+        if (bytes === null) failed.push(m.recipe.title);
+        else {
+          path = `${phonePaths().recipePhotosDir}/${newId()}.jpg`;
+          expoFiles.write(path, bytes);
+          if (data.recipes.restorePhoto(m.recipe.id, path)) restored++;
+          else expoFiles.delete(path);
+        }
       } catch {
-        drop(path);
+        try {
+          if (path !== null && expoFiles.exists(path)) expoFiles.delete(path);
+        } catch {
+          // File.delete() returns false
+        }
         failed.push(m.recipe.title);
       }
     }
-    const left = RecipeKeeperPhotoMatcher.plan(imp.recipes, data.recipes.all());
-    setState({ ...state, restoring: false, restored: (state.restored ?? 0) + restored, restoreFailed: failed, photos: left });
+    setPreview((p) => {
+      const rks = p.rows.map((r) => r.recipe.recipeKeeper).filter((x): x is NonNullable<typeof x> => x !== null);
+      return { ...p, restoring: false, restored: (p.restored ?? 0) + restored, restoreFailed: failed, restore: RecipeKeeperPhotoMatcher.plan(rks, data.recipes.all()) };
+    });
   };
 
-  const importChecked = async (): Promise<void> => {
-    const imp = parsed.current;
-    if (state.kind !== 'Ready' || imp === null) return;
-    const picked = state.rows.filter((it) => it.checked);
-    if (picked.length === 0) return;
-    setState({ kind: 'Importing', done: 0, total: picked.length });
-    let imported = 0;
-    let photos = 0;
-    const failed: string[] = [];
-    for (let i = 0; i < picked.length; i++) {
-      const row = picked[i]!;
-      let path: string | null = null;
-      try {
-        path = copyPhoto(imp, row.recipe);
-        data.recipes.save(RecipeKeeperMapper.toRecipe(row.recipe, { photo: path }));
-        imported++;
-        if (path !== null) photos++;
-      } catch {
-        drop(path);
-        failed.push(row.recipe.draft.title);
-      }
-      setState({ kind: 'Importing', done: i + 1, total: picked.length });
-      await yieldUi();
-    }
-    setState({ kind: 'Done', imported, photos, skipped: state.rows.length - picked.length, failed });
+  const askUndo = (b: ImportBatch): void => {
+    Alert.alert(`Take out ${recipesText(b.items.length)}?`, `${b.label}, imported ${dateOf(b.at)}. The ones you changed since stay. This can't be taken back, but you can import the file again.`, [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Take out',
+        style: 'destructive',
+        onPress: () => {
+          try {
+            const u = imports.undo(b.id);
+            setUndone(u);
+          } catch {
+            setUndone(null);
+            Alert.alert("The undo didn't work. Try again.");
+          }
+        },
+      },
+    ]);
   };
+  const [undone, setUndone] = useState<ImportUndo | null>(null);
 
-  const setRows = (change: (rows: readonly Row[]) => Row[]): void => {
-    if (state.kind === 'Ready') setState({ ...state, rows: change(state.rows) });
-  };
+  // An import that is going on (or just finished) is what this screen shows, whatever else it was doing.
+  if (run !== null && (state.kind === 'HandedOver' || state.kind === 'Start')) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.surface }]}>
+        <BackBar title="Import" onBack={onClose} />
+        <RunView run={run} canUndo={run.result?.batchId != null && imports.undoable(history).some((b) => b.id === run.result?.batchId)} onCancel={() => imports.cancel()} onUndo={() => {
+          const b = imports.undoable(history).find((it) => it.id === run.result?.batchId);
+          if (b !== undefined) askUndo(b);
+        }} onDone={() => {
+          imports.dismiss();
+          setState({ kind: 'Start', message: null });
+          onClose();
+        }} />
+      </View>
+    );
+  }
 
   let body: React.ReactNode;
   switch (state.kind) {
-    case 'Pick':
+    case 'Start':
+    case 'HandedOver': {
+      const recent = imports.undoable(history);
       body = (
-        <View style={styles.pad}>
-          <Text style={{ color: t.onSurface, fontSize: 16 }}>
-            In Recipe Keeper, use Export all recipes, then pick the zip it made. You see what is in it before anything is saved.
-          </Text>
-          <Button label="Choose the export zip" onPress={() => void pick()} />
-        </View>
-      );
-      break;
-    case 'Loading':
-      body = <Busy text="Reading your export…" />;
-      break;
-    case 'Importing':
-      body = <Busy text={`Importing ${state.done} of ${state.total}… Keep this screen open until it's done.`} />;
-      break;
-    case 'Failed':
-      body = (
-        <View style={styles.pad}>
-          <Text style={{ color: t.onSurface, fontSize: 16 }}>{state.message}</Text>
-          <Button label="Choose another file" onPress={() => void pick()} />
-          <Button label="Close" kind="outlined" onPress={onClose} />
-        </View>
-      );
-      break;
-    case 'Done': {
-      const lines = [state.photos > 0 ? (state.photos === 1 ? '1 photo copied' : `${state.photos} photos copied`) : null, state.skipped > 0 ? `${state.skipped} left out` : null].filter((x): x is string => x !== null);
-      body = (
-        <View style={styles.pad}>
-          <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{state.imported === 1 ? 'Imported 1 recipe' : `Imported ${state.imported} recipes`}</Text>
-          {lines.length > 0 && <Text style={{ color: t.onSurface, fontSize: 16 }}>{lines.join(' · ')}</Text>}
-          {state.failed.length > 0 && <Note text={`Couldn't save: ${state.failed.join(', ')}`} warn />}
-          <Button label="Done" onPress={onClose} />
-        </View>
-      );
-      break;
-    }
-    case 'Ready': {
-      const n = state.rows.filter((it) => it.checked).length;
-      const allChecked = n === state.rows.length;
-      const pn = state.photos.matches.length;
-      body = (
-        <>
-          <View style={[styles.row, { paddingHorizontal: space.lg, paddingVertical: space.sm }]}>
-            <Text style={{ color: t.onSurface, flex: 1 }}>{`${state.rows.length} recipes in this export`}</Text>
-            <Pressable onPress={() => setRows((rows) => rows.map((it) => ({ ...it, checked: !allChecked })))} accessibilityRole="button" hitSlop={8}>
-              <Text style={{ color: t.primary, fontWeight: '600' }}>{allChecked ? 'Select none' : 'Select all'}</Text>
-            </Pressable>
-          </View>
-          {state.warnings.length > 0 && (
-            <View style={{ paddingHorizontal: space.lg }}>
-              <Note text={`Heads up. ${state.warnings.length} thing(s) in the export couldn't be read and were left out.`} warn />
-            </View>
+        <ScrollView contentContainerStyle={styles.pad}>
+          {state.kind === 'Start' && state.message !== null && <Note text={state.message} warn />}
+          {history.interrupted !== null && (
+            <Note bold="The last import didn't finish." text={`${history.interrupted}: Coquina was closed before it was saved, so nothing was added. You can import it again.`} warn />
           )}
-          <FlatList
-            data={state.rows}
-            keyExtractor={(it) => it.recipe.recipeId}
-            ListHeaderComponent={
-              <View style={{ paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm }}>
-                {state.restored !== null && <Note text={`${state.restored === 1 ? '1 photo restored.' : `${state.restored} photos restored.`} Nothing else about those recipes changed.`} />}
-                {state.restoreFailed.length > 0 && <Note text={`Couldn't restore: ${state.restoreFailed.join(', ')}`} warn />}
-                {pn > 0 && (
-                  <>
-                    <Note text={`${pn === 1 ? '1 recipe in your box lost its photo.' : `${pn} recipes in your box lost their photos.`} This export has them. Only the photo is put back: no second copies, and photos you still have stay.`} />
-                    <Button label={state.restoring ? 'Restoring…' : pn === 1 ? 'Restore photos for 1 recipe' : `Restore photos for ${pn} recipes`} onPress={() => void restorePhotos()} />
-                  </>
-                )}
-                {state.photos.unsure.length > 0 && (
-                  <Note text={`Not restored: ${state.photos.unsure.join(', ')}. More than one recipe fits, so we didn't guess. Merging duplicates in Tidy up first usually fixes this.`} warn />
-                )}
-              </View>
-            }
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => setRows((rows) => rows.map((it) => (it.recipe.recipeId === item.recipe.recipeId ? { ...it, checked: !it.checked } : it)))}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: item.checked }}
-                style={[styles.row, { paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.outlineVariant, gap: space.md }]}
-              >
-                <Text style={{ fontSize: 22, color: t.primary }}>{item.checked ? '☑' : '☐'}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{item.recipe.draft.title}</Text>
-                  {item.tags.length > 0 && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{item.tags.join(' · ')}</Text>}
-                  {item.duplicate !== null && (
-                    <Text style={{ color: t.tertiary, fontSize: 13, fontWeight: '600' }}>{item.duplicate.reason === 'SAME_RECIPE_KEEPER_ID' ? 'Already imported' : 'You have one with this name'}</Text>
-                  )}
+          <Text style={{ color: t.onSurface, fontSize: 16 }}>
+            Export your recipes from your other app and choose the file here. Coquina works out which app it came from and shows you what's inside. Nothing is added until you say so.
+          </Text>
+          <Button label="Choose a file" onPress={() => void choose()} />
+          {undone !== null && <Note bold="Undone." text={undoText(undone)} />}
+          {recent.length > 0 && (
+            <>
+              <Heading text="Recent imports" />
+              {recent.map((b) => (
+                <View key={b.id} style={styles.row}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: t.onSurface }}>{b.label}</Text>
+                    <Small text={dateOf(b.at)} />
+                  </View>
+                  <Pressable onPress={() => askUndo(b)} accessibilityRole="button" accessibilityLabel={`Undo ${b.label}, ${dateOf(b.at)}`} hitSlop={8}>
+                    <Text style={{ color: t.primary, fontWeight: '600' }}>Undo</Text>
+                  </Pressable>
                 </View>
-                {item.recipe.photoEntries.length > 0 && <Text style={{ color: t.onSurfaceVariant }}>📷</Text>}
-              </Pressable>
-            )}
-          />
-          <View style={{ padding: space.lg }}>
-            <Button label={n === 1 ? 'Import 1 recipe' : `Import ${n} recipes`} onPress={() => void importChecked()} kind={n === 0 ? 'outlined' : 'filled'} />
-          </View>
-        </>
+              ))}
+            </>
+          )}
+          <Heading text="What it can read" />
+          {READABLE.map((n) => (
+            <Text key={n} style={{ color: t.onSurface }}>
+              {n}
+            </Text>
+          ))}
+          <Small text="Sharing a file to Coquina, or opening it with Coquina, works too. Nothing is sent anywhere while a file is read." />
+        </ScrollView>
       );
       break;
     }
+    case 'Reading':
+      body = (
+        <View style={[styles.pad, { alignItems: 'center' }]} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={t.primary} />
+          <Text style={{ color: t.onSurface }}>Reading the file…</Text>
+          <Button label="Cancel" kind="outlined" onPress={cancelReading} />
+        </View>
+      );
+      break;
+    case 'Refused':
+      body = (
+        <ScrollView contentContainerStyle={styles.pad}>
+          <Note bold="Can't import this." text={state.message} warn />
+          {state.canTreatAsText && <Button label="Read it as plain text" kind="outlined" onPress={() => void read('PLAIN_TEXT')} />}
+          {state.chosen && <Button label="Work it out again" kind="outlined" onPress={() => void read(null)} />}
+          <Button label="Choose another file" onPress={() => void choose()} />
+        </ScrollView>
+      );
+      break;
+    case 'Preview':
+      body = <PreviewView s={state} busy={run !== null && run.result === null} onTreatAs={(f) => void read(f)} onToggle={(k) => setPreview((p) => ({ ...p, checked: toggled(p.checked, k) }))} onToggleOpen={(k) => setPreview((p) => ({ ...p, open: toggled(p.open, k) }))} onSelect={(all) => setPreview((p) => ({ ...p, checked: all ? new Set(p.fresh) : new Set() }))} onRestore={() => void restorePhotos()} onImport={importChecked} />;
+      break;
   }
   return (
     <View style={[styles.fill, { backgroundColor: t.surface }]}>
-      <BackBar title="Recipe Keeper" onBack={onClose} />
+      <BackBar title="Import" onBack={onClose} />
       {body}
     </View>
   );
 }
 
-function Busy({ text }: { text: string }) {
+const toggled = (s: ReadonlySet<string>, k: string): Set<string> => {
+  const out = new Set(s);
+  if (out.has(k)) out.delete(k);
+  else out.add(k);
+  return out;
+};
+
+function PreviewView({
+  s,
+  busy,
+  onTreatAs,
+  onToggle,
+  onToggleOpen,
+  onSelect,
+  onRestore,
+  onImport,
+}: {
+  s: Preview;
+  busy: boolean;
+  onTreatAs: (f: ImportFormat | null) => void;
+  onToggle: (key: string) => void;
+  onToggleOpen: (key: string) => void;
+  onSelect: (allNew: boolean) => void;
+  onRestore: () => void;
+  onImport: () => void;
+}) {
   const t = useTheme();
+  const facts = [
+    s.inBox > 0 ? `${s.inBox} already in your box` : null,
+    s.inFile > 0 ? `${s.inFile} twice in this file` : null,
+    s.photos > 0 ? (s.photos === 1 ? '1 photo' : `${s.photos} photos`) : null,
+  ].filter((x): x is string => x !== null);
+  const none = s.checked.size > 0;
+  const n = s.checked.size;
+  const pn = s.restore.matches.length;
+  const head = (
+    <View style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm }}>
+      {s.unsure ? (
+        <Note bold={`${s.headline}.`} text="Check each recipe before you import it." warn />
+      ) : (
+        <>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }} accessibilityRole="header">
+            {s.headline}
+          </Text>
+          {s.rows.some((it) => it.recipe.needsReview) && <Note text="Check each recipe before you import it." warn />}
+        </>
+      )}
+      {s.testedNote !== null && <Note bold={`${s.testedNote}.`} text="Look the recipes over before you import them." warn />}
+      {s.alternatives.map((f) => (
+        <Button key={f} kind="outlined" label={f === 'PLAIN_TEXT' ? 'Treat it as plain text' : f === 'SCHEMA_ORG' ? 'Read it as recipe data' : `Read it as ${ImportFormats.label(f)}`} onPress={() => !s.restoring && onTreatAs(f)} />
+      ))}
+      {s.chosen && <Button kind="outlined" label="Work it out again" onPress={() => !s.restoring && onTreatAs(null)} />}
+      {s.warnings.length > 0 && <Note bold="Heads up." text={few(s.warnings, 8, (it) => it)} warn />}
+      {s.skipped.length > 0 && <Note bold={s.skipped.length === 1 ? "1 couldn't be read:" : `${s.skipped.length} couldn't be read:`} text={few(s.skipped, 8, (it) => `${it.name}: ${it.reason}`)} warn />}
+      {s.extraPhotos && <Small text="Recipes here have one photo, so only the first of several comes in." />}
+      {s.restored !== null && <Note bold={s.restored === 1 ? '1 photo restored.' : `${s.restored} photos restored.`} text="Nothing else about those recipes changed." />}
+      {s.restoreFailed.length > 0 && <Note text={`Couldn't restore: ${few(s.restoreFailed, 8, (it) => it)}`} warn />}
+      {pn > 0 && (
+        <>
+          <Note bold={pn === 1 ? '1 recipe in your box lost its photo.' : `${pn} recipes in your box lost their photos.`} text="This file has them. Only the photo is put back: no second copies, and photos you still have stay." />
+          <Button kind="outlined" label={s.restoring ? 'Restoring…' : `Restore photos for ${recipesText(pn)}`} onPress={onRestore} />
+        </>
+      )}
+      {s.restore.unsure.length > 0 && <Note bold="Not restored:" text={`${few(s.restore.unsure, 8, (it) => it)}\nMore than one recipe fits, so we didn't guess. Merging duplicates in Tidy up first usually fixes this.`} warn />}
+      <View style={styles.row}>
+        <Text style={{ color: t.onSurface, flex: 1 }}>{facts.length === 0 ? 'Tick the ones you want' : facts.join(' · ')}</Text>
+        {(none || s.fresh.size > 0) && (
+          <Pressable onPress={() => onSelect(!none)} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: t.primary, fontWeight: '600' }}>{none ? 'Select none' : 'Select all new'}</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
   return (
-    <View style={[styles.pad, { alignItems: 'center' }]} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={t.primary} />
-      <Text style={{ color: t.onSurface, textAlign: 'center' }}>{text}</Text>
+    <>
+      <FlatList
+        data={s.rows}
+        keyExtractor={(it) => it.recipe.key}
+        ListHeaderComponent={head}
+        renderItem={({ item }) => <RowView row={item} checked={s.checked.has(item.recipe.key)} open={s.open.has(item.recipe.key)} onToggle={() => !s.restoring && onToggle(item.recipe.key)} onToggleOpen={() => onToggleOpen(item.recipe.key)} />}
+      />
+      <View style={{ padding: space.lg, gap: space.xs }}>
+        {busy && <Small text="Another import is still going on." />}
+        <Button label={`Import ${recipesText(n)}`} onPress={onImport} kind={n === 0 || busy || s.restoring ? 'outlined' : 'filled'} />
+      </View>
+    </>
+  );
+}
+
+function RowView({ row, checked, open, onToggle, onToggleOpen }: { row: Row; checked: boolean; open: boolean; onToggle: () => void; onToggleOpen: () => void }) {
+  const t = useTheme();
+  const r = row.recipe;
+  return (
+    <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.outlineVariant }}>
+      <View style={[styles.row, { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md }]}>
+        <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={r.title} style={[styles.row, { flex: 1, gap: space.md }]}>
+          <Text style={{ fontSize: 22, color: t.primary }}>{checked ? '☑' : '☐'}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }} numberOfLines={2}>
+              {r.title}
+            </Text>
+            {row.tags.length > 0 && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{row.tags.join(' · ')}</Text>}
+            {row.duplicate !== null && <Text style={{ color: t.primary, fontSize: 13 }}>{duplicateText(row.duplicate)}</Text>}
+            {r.warnings.slice(0, 5).map((w) => (
+              <Text key={w} style={{ color: t.error, fontSize: 13 }}>
+                {w}
+              </Text>
+            ))}
+          </View>
+          {r.photos.length > 0 && <Text style={{ color: t.onSurfaceVariant }}>📷</Text>}
+        </Pressable>
+        <Pressable onPress={onToggleOpen} accessibilityRole="button" accessibilityLabel={`${open ? 'Hide ' : 'Look at '}${r.title}`} hitSlop={8}>
+          <Text style={{ color: t.primary, fontWeight: '600' }}>{open ? 'Hide' : 'Look'}</Text>
+        </Pressable>
+      </View>
+      {open && <Details r={r} />}
     </View>
   );
 }
 
-function Note({ text, warn }: { text: string; warn?: boolean }) {
+const SHOWN = 2000;
+
+function Details({ r }: { r: ImportedRecipe }) {
+  const t = useTheme();
+  const facts = [
+    r.servings !== null ? `Serves ${r.servings}` : r.yieldText,
+    r.prepMinutes !== null ? `Prep ${r.prepMinutes} min` : null,
+    r.cookMinutes !== null ? `Cook ${r.cookMinutes} min` : null,
+    r.totalMinutes !== null ? `Total ${r.totalMinutes} min` : null,
+    r.rating !== null ? `rated ${r.rating} of 5` : null,
+    r.favorite ? 'Favorite' : null,
+    r.sourceName ?? r.sourceUrl,
+  ].filter((x): x is string => x !== null);
+  const lines = (title: string, ls: readonly { text: string; section: string | null }[]) => {
+    if (ls.length === 0) return null;
+    const out: React.ReactNode[] = [];
+    let section: string | null = null;
+    ls.forEach((l, i) => {
+      if (l.section !== null && l.section !== section) out.push(<Text key={`s${i}`} style={{ color: t.onSurface, fontWeight: '600', fontSize: 13 }}>{l.section}</Text>);
+      section = l.section;
+      out.push(
+        <Text key={i} style={{ color: t.onSurface, fontSize: 13 }}>
+          {l.text.length > SHOWN ? l.text.substring(0, SHOWN) : l.text}
+        </Text>,
+      );
+    });
+    return (
+      <>
+        <Text style={{ color: t.onSurface, fontWeight: '700' }}>{title}</Text>
+        {out}
+      </>
+    );
+  };
+  return (
+    <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md, gap: 2 }}>
+      {facts.length > 0 && <Small text={facts.join(' · ')} />}
+      {r.description.trim() !== '' && <Small text={r.description.length > 600 ? r.description.substring(0, 600) : r.description} />}
+      {lines('Ingredients', r.ingredients)}
+      {lines('Steps', r.steps)}
+      {(r.notes.trim() !== '' || r.photoLink !== null) && (
+        <>
+          <Text style={{ color: t.onSurface, fontWeight: '700' }}>Notes</Text>
+          {r.notes.trim() !== '' && <Text style={{ color: t.onSurface, fontSize: 13 }}>{r.notes.length > SHOWN ? `${r.notes.substring(0, SHOWN)}…` : r.notes}</Text>}
+          {r.photoLink !== null && <Text style={{ color: t.onSurface, fontSize: 13 }}>{`Photo: ${r.photoLink}`}</Text>}
+        </>
+      )}
+    </View>
+  );
+}
+
+function RunView({ run, canUndo, onCancel, onUndo, onDone }: { run: ImportRun; canUndo: boolean; onCancel: () => void; onUndo: () => void; onDone: () => void }) {
+  const t = useTheme();
+  const result: FileImportResult | null = run.result;
+  if (result === null) {
+    return (
+      <View style={[styles.pad, { alignItems: 'center' }]} accessibilityLiveRegion="polite">
+        <ActivityIndicator color={t.primary} />
+        <Text style={{ color: t.onSurface }}>{run.saving ? `Saving ${recipesText(run.total)}…` : `Importing ${run.done} of ${run.total}…`}</Text>
+        <Small text="You can leave this screen; it goes on while Coquina is open." />
+        {!run.saving && <Button label={run.cancelling ? 'Cancelling…' : 'Cancel'} kind="outlined" onPress={onCancel} />}
+      </View>
+    );
+  }
+  const facts = [result.photos > 0 ? (result.photos === 1 ? '1 photo copied' : `${result.photos} photos copied`) : null, result.leftOut > 0 ? `${result.leftOut} left out` : null].filter((x): x is string => x !== null);
+  return (
+    <ScrollView contentContainerStyle={styles.pad}>
+      {result.cancelled ? (
+        <Note bold="Cancelled." text="Nothing was added." />
+      ) : result.error !== null ? (
+        <Note text={result.error} warn />
+      ) : run.undone !== null ? (
+        <Note bold="Undone." text={undoText(run.undone)} />
+      ) : (
+        <>
+          <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }} accessibilityRole="header">{`Imported ${recipesText(result.imported)}`}</Text>
+          {facts.length > 0 && <Text style={{ color: t.onSurface, fontSize: 16 }}>{facts.join(' · ')}</Text>}
+          {result.photosFailed > 0 && <Small text={result.photosFailed === 1 ? "1 photo couldn't be read." : `${result.photosFailed} photos couldn't be read.`} />}
+          {result.notesOnly > 0 && <Small text={`${recipesText(result.notesOnly)} came in as notes. Open and edit to sort out ingredients and steps.`} />}
+          {result.tidyable > 0 && <Note bold="Want help tidying?" text="Advanced features can clean up the text in Tidy up. You pick the recipes and see every change first." />}
+          {result.failed.length > 0 && <Note bold="Couldn't save:" text={few(result.failed, 8, (it) => it)} warn />}
+          {result.batchId !== null && !canUndo && <Small text="To undo this import, sign in to the account it was imported with." />}
+          {canUndo && <Button label="Undo this import" kind="outlined" onPress={onUndo} />}
+        </>
+      )}
+      <Button label="Done" onPress={onDone} />
+    </ScrollView>
+  );
+}
+
+function Heading({ text }: { text: string }) {
+  const t = useTheme();
+  return (
+    <Text style={{ color: t.primary, fontWeight: '700', marginTop: space.md }} accessibilityRole="header">
+      {text}
+    </Text>
+  );
+}
+
+function Small({ text }: { text: string }) {
+  const t = useTheme();
+  return <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{text}</Text>;
+}
+
+function Note({ text, bold, warn }: { text: string; bold?: string; warn?: boolean }) {
   const t = useTheme();
   return (
     <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: warn ? t.tertiaryContainer : t.surfaceContainerHigh }}>
-      <Text style={{ color: t.onSurface }}>{text}</Text>
+      <Text style={{ color: t.onSurface }}>
+        {bold ? <Text style={{ fontWeight: '700' }}>{`${bold} `}</Text> : null}
+        {text}
+      </Text>
     </View>
   );
 }

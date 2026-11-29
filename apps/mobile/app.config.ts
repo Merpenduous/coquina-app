@@ -64,9 +64,51 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
-    // Share -> Coquina from Chrome or any app that shares a link as text (Flutter AndroidManifest; the module in
-    // modules/coquina-intake reads it). The file imports (zip, Open with) come with the file importer.
-    intentFilters: [{ action: 'SEND', category: ['DEFAULT'], data: [{ mimeType: 'text/plain' }] }],
+    // As the Flutter AndroidManifest (the module in modules/coquina-intake reads them): Share -> Coquina with a link
+    // as text; an export file shared, or opened with Coquina from a file manager or a download (copied, then the
+    // Import preview works out what it is from its content). Open with is NOT offered for every text file or web page,
+    // and only for content: and file:, never a web address; odd file types only by the names exports have.
+    intentFilters: [
+      { action: 'SEND', category: ['DEFAULT'], data: [{ mimeType: 'text/plain' }] },
+      {
+        action: 'SEND',
+        category: ['DEFAULT'],
+        data: [
+          'application/zip',
+          'application/x-zip-compressed',
+          'application/octet-stream',
+          'application/gzip',
+          'application/x-gzip',
+          'application/json',
+          'application/ld+json',
+          'application/xml',
+          'text/xml',
+          'text/html',
+          'text/csv',
+          'text/comma-separated-values',
+        ].map((mimeType) => ({ mimeType })),
+      },
+      {
+        action: 'VIEW',
+        category: ['DEFAULT'],
+        data: [
+          { scheme: 'content' },
+          { scheme: 'file' },
+          ...['application/zip', 'application/x-zip-compressed', 'application/gzip', 'application/x-gzip', 'application/json', 'application/ld+json', 'text/csv', 'text/comma-separated-values'].map((mimeType) => ({ mimeType })),
+        ],
+      },
+      {
+        action: 'VIEW',
+        category: ['DEFAULT'],
+        data: [
+          { scheme: 'content' },
+          { scheme: 'file' },
+          { host: '*' },
+          { mimeType: '*/*' },
+          ...['zip', 'paprikarecipes', 'paprikarecipe', 'mxp', 'mx2', 'mz2', 'mmf', 'fdx', 'fdxz', 'coquina'].flatMap((ext) => [{ pathPattern: `.*\\\\.${ext}` }, { pathPattern: `.*\\\\..*\\\\.${ext}` }]),
+        ],
+      },
+    ],
   },
   plugins: [
     '@react-native-firebase/app',

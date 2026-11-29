@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AdvancedFeatures, fakeRecipeAi, MutableStateFlow, SharedText, signedInUserName, type DataContainer } from '@coquina/core';
-import { Intake } from './modules/coquina-intake';
+import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
@@ -47,7 +47,7 @@ export default function App() {
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
-  const [editor, setEditor] = useState<{ id: string | null; url?: string } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -123,7 +123,21 @@ export default function App() {
       setEditor({ id: null, url });
     };
     open(Intake.takeSharedText());
-    return Intake.onSharedText(open);
+    const offText = Intake.onSharedText(open);
+    // An export file shared to Coquina or opened with it (Flutter app.dart: the Import preview).
+    const openFile = (file: SharedFile | null): void => {
+      if (file === null) return;
+      setAccount(false);
+      setTidy(null);
+      setRecipeId(null);
+      setEditor({ id: null, file });
+    };
+    openFile(Intake.takeSharedFile());
+    const offFile = Intake.onSharedFile(openFile);
+    return () => {
+      offText();
+      offFile();
+    };
   }, [opened]);
 
   useEffect(() => {
@@ -201,10 +215,11 @@ export default function App() {
       <View style={styles.fill}>
         {editor !== null ? (
           <EditRecipeScreen
-            key={`${editor.id ?? 'new'}|${editor.url ?? ''}`}
+            key={`${editor.id ?? 'new'}|${editor.url ?? ''}|${editor.file?.uri ?? ''}`}
             data={data}
             editingId={editor.id}
             initialUrl={editor.url ?? null}
+            initialFile={editor.file ?? null}
             onDone={(saved) => {
               setEditor(null);
               if (saved !== null) setRecipeId(saved);
