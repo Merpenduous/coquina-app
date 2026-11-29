@@ -31,6 +31,8 @@ export * from './data/mealTrainRepository';
 export * from './cooktogether/cookTogether';
 export * from './cooktogether/progressWriter';
 export * from './cooktogether/fakeCookTogetherRemote';
+export * from './cooktogether/cookTogetherDocs';
+export * from './cooktogether/cookTogetherRepository';
 export * from './ai/fakeRecipeAi';
 export * from './ai/functionsAiGateway';
 export * from './ai/aiGate';
