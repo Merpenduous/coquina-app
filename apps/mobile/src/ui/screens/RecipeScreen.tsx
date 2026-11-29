@@ -304,7 +304,8 @@ function logCook(data: DataContainer, r: Recipe): string {
 const styles = StyleSheet.create({
   simplify: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.md, padding: space.md },
   fill: { flex: 1 },
-  hero: { width: '100%', aspectRatio: 4 / 3 },
+  // height: undefined, or a bundled sample photo keeps its own pixel height and fills the screen.
+  hero: { width: '100%', height: undefined, aspectRatio: 4 / 3 },
   credit: { fontSize: 12, paddingHorizontal: space.lg, paddingTop: 4 },
   body: { padding: space.lg, gap: space.sm },
   h1: { fontSize: 26, fontWeight: '700' },

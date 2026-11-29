@@ -85,7 +85,7 @@ export function FamilyWishes({ family }: { family: FamilyService }) {
             </Pressable>
           </View>
           {planning?.id === w.id && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.row}>
               {Array.from({ length: 7 }, (_, i) => today + i).map((day) => (
                 <Chip
                   key={day}

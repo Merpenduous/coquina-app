@@ -2,6 +2,7 @@
 // browsers have; this fills it in only where the engine lacks it. UTF-8 only, decoded the WHATWG way (each maximal
 // invalid subpart becomes one U+FFFD, or a TypeError with fatal), so results match Node. Any other label throws a
 // RangeError, as a real TextDecoder does for a label it does not know; the core then uses its own decoders.
+import { getRandomValues } from 'expo-crypto';
 
 class Utf8Decoder {
   readonly encoding = 'utf-8';
@@ -96,5 +97,11 @@ function flush(cps: readonly number[]): string {
 
 const g = globalThis as { TextDecoder?: unknown };
 if (typeof g.TextDecoder === 'undefined') g.TextDecoder = Utf8Decoder;
+
+// Web Crypto's getRandomValues (the core's newId, invite codes and import staging names use it): Hermes has no
+// `crypto`, so every new id threw and took the whole app down (found on the first emulator run, starting a cook
+// timer). expo-crypto fills the array from the phone's secure random source.
+const c = globalThis as { crypto?: { getRandomValues?: unknown } };
+if (typeof c.crypto?.getRandomValues !== 'function') c.crypto = { ...(c.crypto ?? {}), getRandomValues };
 
 export {};

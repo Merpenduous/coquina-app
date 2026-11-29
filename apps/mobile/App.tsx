@@ -62,6 +62,13 @@ export default function App() {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
+  // First run is decided once, when the data opens, and ends only when the Welcome flow says so: firstRunDone also
+  // reads true as soon as the starter is saved (its fallback for phones from before the flag), which would close the
+  // flow before its last step seeds the sample recipes (found on the first emulator run: an empty recipe box).
+  const [inFirstRun, setInFirstRun] = useState<boolean | null>(null);
+  useEffect(() => {
+    if ('data' in opened) setInFirstRun((was) => was ?? !opened.data.settings.firstRunDone.value);
+  }, [opened]);
   /** The herb & spice starter, opened from Pantry. */
   const [starter, setStarter] = useState(false);
   /** A group, or one recipe in its shared box. */
@@ -200,11 +207,18 @@ export default function App() {
     setAccount(true);
   };
 
-  if (!firstRunDone) {
+  if (inFirstRun ?? !firstRunDone) {
     return (
       <View style={[styles.fill, { backgroundColor: t.background }]}>
         <StatusBar style="auto" />
-        <WelcomeScreen data={data} auth={auth} onDone={() => setTab('Recipes')} />
+        <WelcomeScreen
+          data={data}
+          auth={auth}
+          onDone={() => {
+            setInFirstRun(false);
+            setTab('Recipes');
+          }}
+        />
       </View>
     );
   }

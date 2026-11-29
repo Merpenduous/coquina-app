@@ -44,7 +44,7 @@ export function AddToDay({ data, recipe, factor, onDone }: { data: DataContainer
   return (
     <View style={[styles.panel, { backgroundColor: t.surfaceContainerLow }]}>
       <Text style={[styles.title, { color: t.onSurface }]}>Add to a day</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
         {Array.from({ length: 14 }, (_, i) => today + i).map((d) => {
           const selected = d === day;
           const letters = MEAL_SLOTS.filter((s) => entries.some((e) => e.epochDay === d && (e.course ?? 'DINNER') === s))

@@ -80,7 +80,7 @@ export function LibraryScreen({
         }
       />
       {boxes.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
           {boxes.map((b) => (
             <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
           ))}
@@ -97,7 +97,7 @@ export function LibraryScreen({
           returnKeyType="search"
         />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
         {[...result.chips, ...result.courseChips].map((c) => (
           <Chip key={c.label} label={c.label} selected={c.selected} onPress={() => setQuery(RecipeSearchQueries.toggle(query, c.filter))} />
         ))}
