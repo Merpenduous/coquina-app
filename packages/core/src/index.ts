@@ -104,3 +104,5 @@ export * from './importer/microdata';
 export * from './importer/heuristic';
 export * from './importer/webImporter';
 export * from './safety/safety';
+export * from './importer/recipekeeper/zipContents';
+export * from './importer/recipekeeper/recipeKeeper';
