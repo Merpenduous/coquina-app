@@ -349,7 +349,7 @@ test('cooks of a deleted recipe go with it', async () => {
   await b.runOnce();
   expect(store.objects.size).toBe(2);
   await sync.drainOnce();
-  cookDocs = [{ id: 'c1', doc: remote.doc('users/ann/cooks', 'c1')! }];
+  cookDocs = [{ id: 'c1', doc: remote.doc('users/ann/cooks', 'c1')!, modifiedMicros: null }];
   now += 10;
   c.recipes.delete('a');
   await b.runOnce();
