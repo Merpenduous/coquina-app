@@ -132,3 +132,102 @@ export const JavaRegex = {
   nonWhitespace: '[^ \\t\\n\\x0B\\f\\r]',
   whitespaceChars: ' \\t\\n\\x0B\\f\\r',
 };
+
+// ------------------------------------------------------------------------------------------------ Char tests
+
+const rxLetter = /^\p{L}$/u;
+const rxDigit = /^\p{Nd}$/u;
+const rxUpper = /^\p{Uppercase}$/u;
+const rxLower = /^\p{Lowercase}$/u;
+const isSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdfff;
+const charTest = (rx: RegExp, c: number): boolean => !isSurrogate(c) && rx.test(String.fromCharCode(c));
+
+/** Kotlin Char tests on one UTF-16 code unit (a lone surrogate is none of these, as in Java). */
+export const KotlinChar = {
+  isLetter: (c: number): boolean => (c < 0x80 ? (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) : charTest(rxLetter, c)),
+  isDigit: (c: number): boolean => (c < 0x80 ? c >= 0x30 && c <= 0x39 : charTest(rxDigit, c)),
+  isLetterOrDigit: (c: number): boolean => KotlinChar.isLetter(c) || KotlinChar.isDigit(c),
+  isWhitespace: isKotlinWhitespace,
+  /** Java Character.isUpperCase: Lu or Other_Uppercase. */
+  isUpperCase: (c: number): boolean => (c < 0x80 ? c >= 0x41 && c <= 0x5a : charTest(rxUpper, c)),
+  /** Java Character.isLowerCase: Ll or Other_Lowercase. */
+  isLowerCase: (c: number): boolean => (c < 0x80 ? c >= 0x61 && c <= 0x7a : charTest(rxLower, c)),
+};
+
+/** Kotlin `trimStart(vararg chars)`. */
+export function trimStartChars(s: string, chars: string): string {
+  let start = 0;
+  while (start < s.length && chars.includes(s[start]!)) start++;
+  return s.substring(start);
+}
+
+/** Kotlin `trim(vararg chars)`. */
+export const trimChars = (s: string, chars: string): string => trimEndChars(trimStartChars(s, chars), chars);
+
+/** Kotlin `substringBefore(delimiter)`: the whole string when the delimiter is missing. */
+export function substringBefore(s: string, delimiter: string): string {
+  const i = s.indexOf(delimiter);
+  return i < 0 ? s : s.substring(0, i);
+}
+
+/** Kotlin `replaceFirstChar { it.uppercaseChar() }` (simple one-unit mapping). */
+export function replaceFirstCharUppercase(s: string): string {
+  if (s === '') return s;
+  const up = s[0]!.toUpperCase();
+  return (up.length === 1 ? up : s[0]!) + s.substring(1);
+}
+
+/** Kotlin `lines()`: splits on \r\n, \n and \r only, and keeps a trailing empty line. */
+export function kotlinLines(s: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 0x0a) {
+      out.push(s.substring(start, i));
+      start = i + 1;
+    } else if (c === 0x0d) {
+      out.push(s.substring(start, i));
+      if (i + 1 < s.length && s.charCodeAt(i + 1) === 0x0a) i++;
+      start = i + 1;
+    }
+  }
+  out.push(s.substring(start));
+  return out;
+}
+
+/** Kotlin `split(" ")` on a literal delimiter (keeps empty strings, like Kotlin). */
+export const kotlinSplitLiteral = (s: string, delimiter: string): string[] => s.split(delimiter);
+
+const LEFT = '(?<=[A-Za-z0-9_]|[\\p{L}\\p{Nd}]\\p{Mn}+)';
+const NOT_LEFT = '(?<![A-Za-z0-9_]|[\\p{L}\\p{Nd}]\\p{Mn}+)';
+const RIGHT = '(?=[A-Za-z0-9_]|(?<=[\\p{L}\\p{Nd}]\\p{Mn}*)\\p{Mn})';
+const NOT_RIGHT = '(?![A-Za-z0-9_]|(?<=[\\p{L}\\p{Nd}]\\p{Mn}*)\\p{Mn})';
+
+/** More Java/Kotlin regex pieces (see JavaRegex above). */
+export const JavaRegexExt = {
+  /** Java `$` without MULTILINE: end of input, or before ONE final line terminator. */
+  dollar: '(?:$|(?=[\\r\\u0085\\u2028\\u2029]$)|(?<!\\r)(?=\\n$)|(?=\\r\\n$))',
+  /** Java `.` without DOTALL. */
+  dot: '[^\\n\\r\\u0085\\u2028\\u2029]',
+  /** Kotlin `[A-Za-z]` under IGNORE_CASE: the ASCII letters plus 'ſ', the Kelvin sign, 'İ' and 'ı'. */
+  ignoreCaseLetter: '[A-Za-z\\u017F\\u212A\\u0130\\u0131]',
+  /** A lower-case fragment with each letter spelled as Kotlin IGNORE_CASE matches it (use case-sensitively). */
+  ignoreCase: (fragment: string): string =>
+    fragment.replace(/[a-zé]/g, (c) => {
+      switch (c) {
+        case 'i':
+          return '[iI\\u0130\\u0131]';
+        case 'k':
+          return '[kK\\u212A]';
+        case 's':
+          return '[sS\\u017F]';
+        case 'é':
+          return '[éÉ]';
+        default:
+          return `[${c}${c.toUpperCase()}]`;
+      }
+    }),
+  /** JDK 21 `\b`; the RegExp needs the `u` flag. */
+  wordBoundary: `(?:${LEFT}${NOT_RIGHT}|${NOT_LEFT}${RIGHT})`,
+};
