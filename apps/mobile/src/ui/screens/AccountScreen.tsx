@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, Tex
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
+import { FamilyScreen } from './FamilyScreen';
 
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
@@ -26,6 +27,8 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
   const [reviewer, setReviewer] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  /** Settings > Family; opened at once by a family invite link. */
+  const [familyOpen, setFamilyOpen] = useState(() => cloud?.family.pendingCode.value != null);
 
   const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
     setBusy(true);
@@ -40,6 +43,8 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
       setBusy(false);
     }
   };
+
+  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} onBack={() => setFamilyOpen(false)} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -103,6 +108,15 @@ export function AccountScreen({ data, auth, cloud, onBack }: { data: DataContain
         )}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
+        {cloud !== null && (
+          <Pressable onPress={() => setFamilyOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>Family</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.</Text>
+            </View>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+          </Pressable>
+        )}
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Metric units</Text>
           <Switch value={units === 'METRIC'} onValueChange={(on) => data.settings.setUnitSystem(on ? 'METRIC' : 'US')} />

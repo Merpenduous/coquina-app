@@ -92,7 +92,9 @@ export default function App() {
     const c = cloudFor(opened.data, auth);
     if (c === null) return;
     const take = (url: string | null | undefined): void => {
-      if (url != null && c.groups.offerJoinLink(url)) setTab('Groups');
+      if (url == null) return;
+      if (c.groups.offerJoinLink(url)) setTab('Groups');
+      else if (c.family.offerLink(url)) setAccount(true);
     };
     void Linking.getInitialURL().then(take);
     const sub = Linking.addEventListener('url', (e) => take(e.url));

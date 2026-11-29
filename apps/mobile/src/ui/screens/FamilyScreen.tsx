@@ -1,0 +1,227 @@
+// Settings > Family (Flutter features/family/family_screen.dart): one meal plan and one grocery list for everyone at
+// home. Start or join a family, the switcher between families and "your own plan and list", invite, people, rename,
+// the family-wide Advanced features switch, leave; and the "add my plan and list to the family's?" question after
+// joining. Same words as Flutter.
+import {
+  FamilyException,
+  familyInviteShareText,
+  familySyncs,
+  InviteCodes,
+  type AuthService,
+  type FamilyInvite,
+  type FamilyService,
+} from '@coquina/core';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { BackBar, Button } from '../components';
+import { useStateFlow } from '../hooks';
+import { radius, space, useTheme } from '../theme';
+
+const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
+
+export function FamilyScreen({ family, auth, onBack }: { family: FamilyService; auth: AuthService; onBack: () => void }) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const f = useStateFlow(family.family);
+  const choices = useStateFlow(family.choices);
+  const routed = useStateFlow(family.routed);
+  const mergeOffer = useStateFlow(family.mergeOffer);
+  const pendingCode = useStateFlow(family.pendingCode);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [invite, setInvite] = useState<FamilyInvite | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingCode !== null && user !== null) setCode(family.consumeCode() ?? '');
+  }, [pendingCode, user, family]);
+
+  // The question after joining, while the person had a plan or list of their own.
+  useEffect(() => {
+    if (!mergeOffer) return;
+    Alert.alert(
+      "Add my plan and list to the family's?",
+      "Add your meal plan and grocery list to the family's? If you keep them for later, they come back when you leave the family.",
+      [
+        { text: 'Keep for later', style: 'cancel', onPress: () => family.keepForLater() },
+        { text: 'Add them', onPress: () => void family.mergeMine() },
+      ],
+      { cancelable: true, onDismiss: () => family.keepForLater() },
+    );
+  }, [mergeOffer, family]);
+
+  const act = async (run: () => Promise<unknown>, done?: string): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await run();
+      if (done !== undefined) setMessage(done);
+    } catch (e) {
+      setMessage(e instanceof FamilyException ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirm = (title: string, body: string, button: string, go: () => void): void =>
+    Alert.alert(title, body, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: button, style: 'destructive', onPress: go },
+    ]);
+
+  const me = user?.uid ?? null;
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Family" onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Text style={{ color: t.onSurface }}>One meal plan and one grocery list for everyone at home. Everyone keeps their own recipes.</Text>
+        {message !== null && <Note text={message} />}
+        {user === null ? (
+          <Note text="Sign in to share a meal plan and a grocery list with your family." />
+        ) : (
+          <>
+            {choices.length > 0 && (
+              <>
+                <Text style={[styles.h2, { color: t.onSurface }]}>Your families</Text>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                  {routed === null && f === null ? 'Showing your own plan and list. Tap a family to share its plan and list again.' : 'Tap a family to show its plan and list. You stay in all of them.'}
+                </Text>
+                {choices.map((c) => (
+                  <Pressable key={c.id} onPress={() => void act(() => family.switchTo(c.id))} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: f?.id === c.id ? t.primary : t.outlineVariant }]}>
+                    <Text style={{ color: t.onSurface, fontWeight: '600' }}>{c.name}</Text>
+                    {f?.id === c.id && <Text style={{ color: t.primary, fontSize: 13 }}>Showing now</Text>}
+                  </Pressable>
+                ))}
+                <Pressable onPress={() => void act(() => family.switchTo(null))} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: f === null ? t.primary : t.outlineVariant }]}>
+                  <Text style={{ color: t.onSurface, fontWeight: '600' }}>Your own plan and list</Text>
+                  {f === null && <Text style={{ color: t.primary, fontSize: 13 }}>Showing now</Text>}
+                </Pressable>
+              </>
+            )}
+
+            {f !== null && (
+              <>
+                <Text style={[styles.h2, { color: t.onSurface }]}>Your family</Text>
+                <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>{f.name}</Text>
+                <Text style={{ color: t.onSurfaceVariant }}>{familySyncs(f) ? 'You share one meal plan and one grocery list.' : FAMILY_NEEDS_PACK}</Text>
+
+                <Button label="Invite someone" onPress={() => void act(async () => setInvite(await family.invite()))} />
+                {invite !== null && (
+                  <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                    <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700', letterSpacing: 2 }}>{InviteCodes.display(invite.code)}</Text>
+                    <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Send this link, or have them enter the code in Coquina (Settings {'>'} Family). It works for 14 days.</Text>
+                    <Button label="Share invite" kind="outlined" onPress={() => void Share.share({ message: familyInviteShareText(invite, f.name) })} />
+                  </View>
+                )}
+
+                <Text style={[styles.h2, { color: t.onSurface }]}>People</Text>
+                {f.members.map((m) => (
+                  <View key={m.uid} style={styles.memberRow}>
+                    <Text style={{ color: t.onSurface, flex: 1 }}>{m.uid === me ? `${m.name} (you)` : m.name}</Text>
+                    {m.uid !== me && (
+                      <Pressable
+                        onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                      >
+                        <Text style={{ color: t.error }}>Remove</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ))}
+
+                <View style={styles.memberRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: t.onSurface, fontWeight: '600' }}>Advanced features for the whole family</Text>
+                    <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                      {f.advancedOff ? "Off for everyone in the family. Nothing is sent from anyone's phone." : "On. Turn off to hide clean up, simplify, organize and the rest on every member's phone."}
+                    </Text>
+                  </View>
+                  <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} />
+                </View>
+
+                {renaming === null ? (
+                  <Button label="Rename" kind="outlined" onPress={() => setRenaming(f.name)} />
+                ) : (
+                  <View style={{ gap: space.sm }}>
+                    <Field label="Family name" value={renaming} onChange={setRenaming} />
+                    <Button label="Save" onPress={() => void act(() => family.rename(renaming.trim()).then(() => setRenaming(null)))} />
+                  </View>
+                )}
+                <Button
+                  label="Leave the family"
+                  kind="outlined"
+                  onPress={() =>
+                    confirm(
+                      `Leave ${f.name}?`,
+                      choices.length > 1 ? 'The family keeps its plan and list. One of your other families shows next (pick Just me for your own).' : 'Your own meal plan and grocery list come back. The family keeps its plan and list.',
+                      'Leave',
+                      () => void act(() => family.leave(f.id)),
+                    )
+                  }
+                />
+              </>
+            )}
+
+            <Text style={[styles.h2, { color: t.onSurface }]}>{f === null && choices.length === 0 ? 'Start a family' : 'Another family'}</Text>
+            <Field label="Family name" value={name} onChange={setName} placeholder="The Clarks" />
+            <Button label="Start a family" onPress={() => name.trim() !== '' && void act(() => family.create(name.trim()).then(() => setName('')), 'Your family is ready. Invite them from the family card.')} />
+            <Text style={[styles.h2, { color: t.onSurface }]}>Have an invite code?</Text>
+            <Field label="Invite code" value={code} onChange={setCode} placeholder="ABCD-2345" />
+            <Button
+              label="Join"
+              onPress={() => {
+                const c = InviteCodes.normalize(code);
+                if (c === null) return setMessage("That code doesn't look right.");
+                void act(async () => {
+                  const joined = await family.join(c);
+                  setCode('');
+                  setMessage(`You joined ${joined}.`);
+                });
+              }}
+            />
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Note({ text }: { text: string }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh }]}>
+      <Text style={{ color: t.onSurface }}>{text}</Text>
+    </View>
+  );
+}
+
+function Field({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (s: string) => void; placeholder?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={t.onSurfaceVariant}
+        accessibilityLabel={label}
+        autoCapitalize={label === 'Invite code' ? 'characters' : 'words'}
+        style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
+  h2: { fontSize: 17, fontWeight: '700', marginTop: space.sm },
+  card: { borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: 4 },
+  note: { borderRadius: radius.md, padding: space.md },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+});

@@ -1,0 +1,260 @@
+// Family on Firestore plus the callables in Claude/firebase/functions/families.js (Flutter
+// services/family/firestore_family_remote.dart). Membership is never written from here (the rules refuse it): create,
+// invite, join, leave, switch and the entitlement check are callables. Recipe snapshots and wishes are plain writes that
+// Firestore's offline cache queues; a write is only waited on briefly, like the groups.
+import {
+  FamilyException,
+  FamilyLinks,
+  FamilyRecipes,
+  MealWishes,
+  family as makeFamily,
+  familyChoice,
+  familyInvite,
+  familyMember,
+  type Closeable,
+  type Family,
+  type FamilyChoice,
+  type FamilyMember,
+  type FamilyRecipe,
+  type FamilyRemote,
+  type MealWish,
+} from '@coquina/core';
+import { getApp } from '@react-native-firebase/app';
+import { collection, doc, getDoc, getFirestore, onSnapshot, setDoc, updateDoc } from '@react-native-firebase/firestore';
+import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+
+const WRITE_WAIT_MS = 4000;
+const CALL_TIMEOUT_S = 20;
+const FUNCTIONS_REGION = 'us-central1';
+const OFFLINE = "Can't reach Coquina right now. Check the connection and try again.";
+const DIDNT_WORK = "That didn't work. Try again.";
+
+const codeOf = (e: unknown): string => {
+  const c = (e as { code?: unknown })?.code;
+  return typeof c === 'string' ? c.replace(/^(firestore|functions)\//, '') : '';
+};
+const LATE = Symbol('late');
+function within<T>(p: Promise<T>, ms: number): Promise<T | typeof LATE> {
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => res(LATE), ms);
+    p.then(
+      (v) => (clearTimeout(t), res(v)),
+      (e) => (clearTimeout(t), rej(e)),
+    );
+  });
+}
+
+/** families/{fid}: {name, members: {uid: {name, photoUrl}}, memberUids, entitled, advancedOff}. */
+export function parseFamily(id: string, d: Readonly<Record<string, unknown>>): Family | null {
+  const members = d['members'];
+  if (members === null || typeof members !== 'object' || Array.isArray(members)) return null;
+  const list: FamilyMember[] = [];
+  for (const [uid, m] of Object.entries(members as Record<string, unknown>)) {
+    if (m === null || typeof m !== 'object') continue;
+    const n = (m as Record<string, unknown>)['name'];
+    const p = (m as Record<string, unknown>)['photoUrl'];
+    list.push(familyMember(uid, typeof n === 'string' && n !== '' ? n : 'Member', typeof p === 'string' ? p : null));
+  }
+  list.sort((a, b) => {
+    const x = a.name.toLowerCase();
+    const y = b.name.toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  const name = d['name'];
+  return makeFamily(id, typeof name === 'string' && name !== '' ? name : 'Our family', list, { entitled: d['entitled'] === true, advancedOff: d['advancedOff'] === true });
+}
+
+/** The server's own sentences for the cases it explains; a fixed line for the rest. */
+function messageOf(e: unknown): string {
+  const code = codeOf(e);
+  switch (code) {
+    case 'invalid-argument':
+    case 'not-found':
+    case 'failed-precondition':
+    case 'resource-exhausted': {
+      const raw = (e as { message?: unknown })?.message;
+      const m = typeof raw === 'string' ? raw.replace(/^\[[^\]]*\]\s*/, '') : '';
+      return m !== '' && m.length < 120 ? m : DIDNT_WORK;
+    }
+    case 'unavailable':
+    case 'deadline-exceeded':
+    case '':
+      return OFFLINE;
+    case 'unauthenticated':
+      return 'Sign in first.';
+    default:
+      return DIDNT_WORK;
+  }
+}
+
+async function call(name: string, data: Record<string, unknown>): Promise<unknown> {
+  try {
+    const fn = httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), name, { timeout: CALL_TIMEOUT_S * 1000 });
+    const r = await within(fn(data), (CALL_TIMEOUT_S + 5) * 1000);
+    if (r === LATE) throw new FamilyException(OFFLINE, 'unavailable');
+    return (r as { data: unknown }).data;
+  } catch (e) {
+    if (e instanceof FamilyException) throw e;
+    throw new FamilyException(messageOf(e), codeOf(e) || 'unavailable');
+  }
+}
+
+async function settle(task: Promise<unknown>): Promise<void> {
+  try {
+    const r = await within(task, WRITE_WAIT_MS);
+    if (r === LATE) task.catch(() => {}); // offline: Firestore keeps it queued
+  } catch (e) {
+    const code = codeOf(e);
+    throw new FamilyException(code === 'permission-denied' ? "You're not in that family any more." : OFFLINE, code);
+  }
+}
+
+export function firestoreFamilyRemote(now: () => number = () => Date.now()): FamilyRemote {
+  const db = getFirestore();
+  return {
+    listenFamily(uid, onFamily, onError): Closeable {
+      let familyUnsub: (() => void) | null = null;
+      let watching: string | null | undefined;
+      const memberUnsub = onSnapshot(
+        doc(db, 'familyMembers', uid),
+        (snap) => {
+          const fid = snap.data()?.['familyId'];
+          const id = typeof fid === 'string' && fid !== '' ? fid : null;
+          if (id === watching) return;
+          watching = id;
+          familyUnsub?.();
+          familyUnsub = null;
+          if (id === null) return onFamily(null);
+          familyUnsub = onSnapshot(
+            doc(db, 'families', id),
+            (f) => onFamily(f.exists() ? parseFamily(f.id, f.data() ?? {}) : null),
+            // Removed meanwhile: the rules stop the read before familyMembers says so. Treat it as no family.
+            () => onFamily(null),
+          );
+        },
+        (e) => onError(e instanceof Error ? e : new Error(String(e))),
+      );
+      return {
+        close: () => {
+          memberUnsub();
+          familyUnsub?.();
+        },
+      };
+    },
+
+    listenRecipes(familyId, onRecipes): Closeable {
+      const unsub = onSnapshot(
+        collection(db, `families/${familyId}/recipes`),
+        (snap) => {
+          const out = new Map<string, FamilyRecipe>();
+          for (const d of snap.docs) {
+            const r = FamilyRecipes.fromDoc(d.id, d.data() ?? {});
+            if (r !== null) out.set(d.id, r);
+          }
+          onRecipes(out);
+        },
+        () => {},
+      );
+      return { close: () => unsub() };
+    },
+
+    listenWishes(familyId, onWishes): Closeable {
+      const unsub = onSnapshot(
+        collection(db, `families/${familyId}/mealWishes`),
+        (snap) => {
+          const wishes: MealWish[] = [];
+          for (const d of snap.docs) {
+            const w = MealWishes.fromDoc(d.id, d.data() ?? {});
+            if (w !== null) wishes.push(w);
+          }
+          onWishes(wishes.sort((a, b) => b.wishedAt - a.wishedAt));
+        },
+        () => {},
+      );
+      return { close: () => unsub() };
+    },
+
+    async create(name) {
+      // 1.0.41: keep = add to the families the person is already in.
+      const d = await call('createFamily', { name, keep: true });
+      const id = d !== null && typeof d === 'object' ? (d as Record<string, unknown>)['familyId'] : null;
+      if (typeof id !== 'string') throw new FamilyException(DIDNT_WORK);
+      return id;
+    },
+
+    async invite() {
+      const d = await call('familyInvite', {});
+      if (d === null || typeof d !== 'object' || typeof (d as Record<string, unknown>)['code'] !== 'string') throw new FamilyException(DIDNT_WORK);
+      const o = d as Record<string, unknown>;
+      const code = o['code'] as string;
+      const at = o['expiresAt'];
+      const link = o['link'];
+      return familyInvite(code, typeof at === 'number' ? Math.trunc(at) : 0, typeof link === 'string' ? link : FamilyLinks.LINK_BASE + code);
+    },
+
+    async join(code) {
+      const d = await call('joinFamily', { code, keep: true });
+      const name = d !== null && typeof d === 'object' ? (d as Record<string, unknown>)['name'] : null;
+      return typeof name === 'string' ? name : 'the family';
+    },
+
+    async leave(f = {}) {
+      const data: Record<string, unknown> = {};
+      if (f.uid != null) data['uid'] = f.uid;
+      if (f.familyId != null) data['familyId'] = f.familyId;
+      await call('leaveFamily', data);
+    },
+
+    async switchTo(familyId) {
+      await call('switchFamily', { familyId });
+    },
+
+    listenChoices(uid, onChoices): Closeable {
+      let gen = 0;
+      const unsub = onSnapshot(
+        doc(db, 'familyMembers', uid),
+        (snap) => {
+          const d = snap.data();
+          const ids = (Array.isArray(d?.['familyIds']) ? (d!['familyIds'] as unknown[]) : []).filter((x): x is string => typeof x === 'string' && x !== '');
+          const cur = d?.['familyId'];
+          if (typeof cur === 'string' && cur !== '' && !ids.includes(cur)) ids.push(cur);
+          const n = ++gen;
+          void (async () => {
+            const out: FamilyChoice[] = [];
+            for (const id of ids) {
+              try {
+                const f = await getDoc(doc(db, 'families', id));
+                const name = f.data()?.['name'];
+                if (f.exists()) out.push(familyChoice(id, typeof name === 'string' && name !== '' ? name : 'Our family'));
+              } catch {
+                // removed meanwhile (the rules stop the read): left out
+              }
+            }
+            if (n === gen) onChoices(out);
+          })();
+        },
+        () => onChoices([]),
+      );
+      return { close: () => unsub() };
+    },
+
+    async refreshEntitlement() {
+      const d = await call('familyStatus', {});
+      return d !== null && typeof d === 'object' && (d as Record<string, unknown>)['entitled'] === true;
+    },
+
+    rename: (familyId, name) => settle(updateDoc(doc(db, 'families', familyId), { name })),
+
+    setAdvancedOff: (familyId, off) => settle(updateDoc(doc(db, 'families', familyId), { advancedOff: off })),
+
+    putRecipe: (familyId, r) => settle(setDoc(doc(db, `families/${familyId}/recipes`, r.id), FamilyRecipes.toDoc(r), { merge: true })),
+
+    putWish(familyId, w, deleted = false) {
+      const at = now();
+      const fields: Record<string, unknown> = deleted ? { isDeleted: true } : { ...MealWishes.fields(w), isDeleted: false };
+      // Per-field last write wins, like personal sync: each field carries its own stamp in _ts.
+      const data = { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((k) => [k, at])) };
+      return settle(setDoc(doc(db, `families/${familyId}/mealWishes`, w.id), data, { merge: true }));
+    },
+  };
+}

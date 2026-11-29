@@ -10,6 +10,8 @@ import {
   AiGate,
   CleanUpController,
   CloudSyncGate,
+  FamilyService,
+  FamilyTables,
   FileGroupsCache,
   GroupsRepository,
   OrganizeController,
@@ -35,6 +37,7 @@ import { askAiConsent } from '../ui/aiConsent';
 import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
+import { firestoreFamilyRemote } from './familyRemote';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
 const FUNCTIONS_REGION = 'us-central1';
@@ -52,6 +55,8 @@ export interface Cloud {
   readonly recipeAi: AiBackedRecipeAi;
   /** Groups: shared recipe boxes, votes, invites (follows the signed-in account). */
   readonly groups: GroupsRepository;
+  /** Family: one plan and one grocery list for a household (follows the signed-in account). */
+  readonly family: FamilyService;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -129,6 +134,11 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   };
   const groupsRemote = firestoreGroupsRemote();
   const groups = new GroupsRepository(auth, () => groupsRemote, new FileGroupsCache(expoFiles, files), data.syncOutbox, data.clock);
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups };
+  const family = new FamilyService(firestoreFamilyRemote(), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
+    // A family that syncs opens sync for a member without a pack of their own (only the family's plan and list).
+    onFamilySyncs: (on) => gate.setFamilySyncs(on),
+  });
+  family.start();
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family };
   return cloud;
 }
