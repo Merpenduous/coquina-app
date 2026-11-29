@@ -1109,3 +1109,10 @@ function compoundMatches(c: Compound, el: JElement): boolean {
   for (const a of c.attrs) if (!attrMatches(a, el)) return false;
   return true;
 }
+
+/** Node access for the extractors that walk the tree themselves. */
+export const JNodes = {
+  children: (n: JNode): JNode[] => kids(n),
+  /** A jsoup TextNode (not script/style content), and its text. */
+  textOf: (n: JNode): string | null => (isTextNode(n) ? n.value : null),
+};
