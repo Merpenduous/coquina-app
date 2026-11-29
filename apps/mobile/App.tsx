@@ -212,9 +212,9 @@ export default function App() {
         ) : tidy === 'PANTRY' ? (
           <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'ORGANIZE' && cloud !== null ? (
-          <OrganizeScreen vm={cloud.tidyRuns.organize} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+          <OrganizeScreen vm={cloud.tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'CLEAN_UP' && cloud !== null ? (
-          <CleanUpScreen vm={cloud.tidyRuns.cleanUp} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+          <CleanUpScreen vm={cloud.tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
           <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
         ) : cooking !== null && cloud !== null && (!cooking.host || cooking.along === true) ? (

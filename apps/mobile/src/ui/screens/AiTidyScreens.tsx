@@ -20,7 +20,9 @@ import {
   type OrganizeController,
   type OrganizeSuggestion,
   type Recipe,
+  type Safety,
 } from '@coquina/core';
+import { ReportAnswerButton } from '../safetyUi';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { BackBar, Button, Chip } from '../components';
@@ -171,7 +173,11 @@ function Running<T>({ vm, s }: { vm: AiTidyController<T>; s: AiTidyState<T> }) {
   );
 }
 
-function Review<T>({ vm, s, header, button, row, onDone }: { vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; button: string; row: (r: AiRow<T>) => ReactNode; onDone: () => void }) {
+function Review<T>({ vm, s, header, button, row, onDone, report }: {
+  vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; button: string; row: (r: AiRow<T>) => ReactNode; onDone: () => void;
+  /** 1.0.13 (App Store 5.1.2): each answer can be reported. */
+  report?: { safety: Safety; kind: string } | null;
+}) {
   const t = useTheme();
   const stoppedText = s.stopped === null ? null : s.stopped === FunctionsAiGateway.notOnYetMessage && s.used > 0 ? TIDY_NOT_ON : s.stopped;
   return (
@@ -189,6 +195,7 @@ function Review<T>({ vm, s, header, button, row, onDone }: { vm: AiTidyControlle
       {s.rows.map((r) => (
         <View key={r.recipe.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
           {row(r)}
+          {report != null && <ReportAnswerButton safety={report.safety} signedIn kind={report.kind} answer={() => `${r.recipe.title}: ${JSON.stringify(r.value)}`} />}
         </View>
       ))}
       {s.skipped.length > 0 && (
@@ -237,7 +244,7 @@ function Done<T>({ vm, s, onBack }: { vm: AiTidyController<T>; s: AiTidyState<T>
 const labels = (r: Recipe): string => [...r.courses.map((c) => COURSE_LABELS[c]), ...r.tags].join(' · ');
 const sameSet = (a: ReadonlySet<string>, b: readonly Recipe[]): boolean => a.size === b.length && b.every((r) => a.has(r.id));
 
-export function OrganizeScreen({ vm, onBack, onSignIn }: { vm: OrganizeController; onBack: () => void; onSignIn: () => void }) {
+export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: OrganizeController; onBack: () => void; onSignIn: () => void; safety?: Safety | null }) {
   const t = useTheme();
   const s = useStateFlow(vm.state);
   const missing = s.recipes.filter((r) => vm.startSelected(r));
@@ -264,6 +271,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn }: { vm: OrganizeControlle
       {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
       {s.stage === 'REVIEW' && (
         <Review<OrganizeSuggestion>
+          report={safety === null ? null : { safety, kind: 'organize' }}
           vm={vm}
           s={s}
           onDone={onBack}
@@ -294,7 +302,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn }: { vm: OrganizeControlle
   );
 }
 
-export function CleanUpScreen({ vm, onBack, onSignIn }: { vm: CleanUpController; onBack: () => void; onSignIn: () => void }) {
+export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: CleanUpController; onBack: () => void; onSignIn: () => void; safety?: Safety | null }) {
   const t = useTheme();
   const s = useStateFlow(vm.state);
   return (
@@ -319,6 +327,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn }: { vm: CleanUpController;
       {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
       {s.stage === 'REVIEW' && (
         <Review<CleanedText>
+          report={safety === null ? null : { safety, kind: 'tidy' }}
           vm={vm}
           s={s}
           onDone={onBack}
