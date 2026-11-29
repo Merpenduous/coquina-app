@@ -108,3 +108,4 @@ export * from './importer/recipekeeper/zipContents';
 export * from './importer/recipekeeper/recipeKeeper';
 export * from './importer/recipekeeper/recipeKeeperMapper';
 export * from './importer/file/importMarkers';
+export * from './importer/recipekeeper/recipeKeeperPhotoMatcher';
