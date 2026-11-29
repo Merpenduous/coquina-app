@@ -2,8 +2,7 @@
 // Same words and rules as Flutter. Trains that belong to none of the person's groups (signed out, no groups yet) live
 // under "On this phone", whose id has the local prefix, so the repository never syncs them.
 //
-// Not here yet: the day-before / morning-of reminders (notifications come with background jobs), and the "When and
-// where" card the recipient edits (MealTrainDelivery, read straight from Firestore).
+// Not here yet: the day-before / morning-of reminders (notifications come with background jobs).
 import {
   MealTrainLogic,
   MutableStateFlow,
@@ -15,15 +14,17 @@ import {
   type ClaimResult,
   type DataContainer,
   type Group,
+  type GroupMember,
   type GroupsRepository,
   type MealTrain,
   type MealTrainSlot,
   type Recipe,
 } from '@coquina/core';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
+import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';
 import { radius, space, useTheme } from '../theme';
 
 // ------------------------------------------------------------------------------------------------ common
@@ -313,7 +314,7 @@ export function MealTrainsEntry({ data, onOpen }: { data: DataContainer; onOpen:
 type MealRoute = { kind: 'LIST' } | { kind: 'CREATE'; groupId: string | null } | { kind: 'DETAIL'; id: string } | { kind: 'SUMMARY'; id: string };
 
 /** List, create, detail and summary, with their own back stack. */
-export function MealTrainsFlow({ data, groups, onClose }: { data: DataContainer; groups: GroupsRepository | null; onClose: () => void }) {
+export function MealTrainsFlow({ data, groups, delivery, onClose }: { data: DataContainer; groups: GroupsRepository | null; delivery: MealTrainDeliveryRemote | null; onClose: () => void }) {
   const [stack, setStack] = useState<MealRoute[]>([{ kind: 'LIST' }]);
   const top = stack[stack.length - 1]!;
   const push = (r: MealRoute): void => setStack((s) => [...s, r]);
@@ -324,7 +325,7 @@ export function MealTrainsFlow({ data, groups, onClose }: { data: DataContainer;
     case 'CREATE':
       return <MealTrainCreateScreen data={data} groups={groups} groupId={top.groupId} onBack={back} onCreated={(id) => setStack((s) => [...s.slice(0, -1), { kind: 'DETAIL', id }])} />;
     case 'DETAIL':
-      return <MealTrainDetailScreen data={data} trainId={top.id} onBack={back} onOpenSummary={() => push({ kind: 'SUMMARY', id: top.id })} />;
+      return <MealTrainDetailScreen data={data} groups={groups} delivery={delivery} trainId={top.id} onBack={back} onOpenSummary={() => push({ kind: 'SUMMARY', id: top.id })} />;
     case 'SUMMARY':
       return <MealTrainSummaryScreen data={data} trainId={top.id} onBack={back} />;
   }
@@ -475,7 +476,9 @@ function MealTrainCreateScreen({ data, groups, groupId, onBack, onCreated }: {
 
 // ------------------------------------------------------------------------------------------------ detail
 
-function MealTrainDetailScreen({ data, trainId, onBack, onOpenSummary }: { data: DataContainer; trainId: string; onBack: () => void; onOpenSummary: () => void }) {
+function MealTrainDetailScreen({ data, groups, delivery, trainId, onBack, onOpenSummary }: {
+  data: DataContainer; groups: GroupsRepository | null; delivery: MealTrainDeliveryRemote | null; trainId: string; onBack: () => void; onOpenSummary: () => void;
+}) {
   const t = useTheme();
   const repo = data.mealTrains;
   useStateFlow(data.auth.signedInUser); // identity can change while the screen shows
@@ -567,6 +570,9 @@ function MealTrainDetailScreen({ data, trainId, onBack, onOpenSummary }: { data:
         ) : (
           <Note bold="Address and drop-off details" text="are shared with you once you sign up for a day." />
         )}
+        {delivery !== null && train.groupId !== phoneGroupId && !train.groupId.startsWith(MealTrainRepository.localGroupPrefix) && (
+          <DeliveryPart remote={delivery} train={train} dayRows={dayRows} byDay={byDay} myIds={myIds} isOrganizer={isOrganizer} canSeePrivate={canSeePrivate} members={groups?.group(train.groupId)?.members ?? []} />
+        )}
         {message !== null && <Note bold="" text={message} warn />}
         <Section title="Calendar" right={<Text style={{ color: t.primary, fontWeight: '600' }}>{openText(openUpcoming.length)}</Text>} />
         <MealCalendar
@@ -653,6 +659,144 @@ function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode
       <View style={{ maxHeight: '90%', backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: space.md }}>
         {children}
       </View>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ when and where
+
+/** A small form in a sheet: a title, some fields, Cancel / Save. */
+function FormModal({ title, fields, onSave, onClose }: {
+  title: string; fields: readonly { key: string; label: string; value: string; multiline?: boolean; placeholder?: string }[];
+  onSave: (values: Record<string, string>) => void; onClose: () => void;
+}) {
+  const t = useTheme();
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.value])));
+  return (
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+      <Sheet onClose={onClose}>
+        <ScrollView contentContainerStyle={[styles.body, { paddingHorizontal: space.xl }]} keyboardShouldPersistTaps="handled">
+          <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{title}</Text>
+          {fields.map((f) => (
+            <Field key={f.key} label={f.label} value={values[f.key] ?? ''} multiline={f.multiline} placeholder={f.placeholder} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} />
+          ))}
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <View style={{ flex: 1 }}>
+              <Button label="Cancel" kind="outlined" onPress={onClose} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button label="Save" onPress={() => onSave(values)} />
+            </View>
+          </View>
+        </ScrollView>
+      </Sheet>
+    </Modal>
+  );
+}
+
+/** The "When and where" card, the organizer's recipient picker, and the day notes (Flutter delivery_section.dart). */
+function DeliveryPart({ remote, train, dayRows, byDay, myIds, isOrganizer, canSeePrivate, members }: {
+  remote: MealTrainDeliveryRemote; train: MealTrain; dayRows: readonly LocalDate[]; byDay: ReadonlyMap<number, MealTrainSlot>;
+  myIds: ReadonlySet<string>; isOrganizer: boolean; canSeePrivate: boolean; members: readonly GroupMember[];
+}) {
+  const t = useTheme();
+  const [info, setInfo] = useState<DeliveryInfo>(NO_DELIVERY);
+  const [form, setForm] = useState<'DETAILS' | 'RECIPIENT' | { slotId: string; day: string } | null>(null);
+  useEffect(() => remote.listen(train.groupId, train.id, setInfo), [remote, train.groupId, train.id]);
+  const isRecipient = info.recipientUid !== null && myIds.has(info.recipientUid);
+  if (!isOrganizer && !isRecipient && !canSeePrivate && Object.keys(info.dayNotes).length === 0) return null;
+  const recipientName = members.find((m) => m.uid === info.recipientUid)?.name ?? null;
+  const g = train.groupId;
+  return (
+    <View style={{ gap: space.sm }}>
+      {(isOrganizer || isRecipient || canSeePrivate) && (
+        <View style={[styles.card, { backgroundColor: t.surfaceContainerLow, borderColor: t.outlineVariant, gap: 4 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={{ color: t.onSurface, fontWeight: '700', flex: 1 }}>🚚 When and where</Text>
+            {(isOrganizer || isRecipient) && <TextLink label="Edit" onPress={() => setForm('DETAILS')} />}
+          </View>
+          <Text style={{ color: t.onSurface }}>When: {info.window ?? 'not given yet'}</Text>
+          <Text style={{ color: t.onSurface }}>Where: {info.address ?? 'not given yet'}</Text>
+          {info.notes !== null && <Text style={{ color: t.onSurface }}>Notes: {info.notes}</Text>}
+          {isOrganizer ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: space.sm }}>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13, flex: 1 }}>
+                {recipientName === null
+                  ? 'Add the person you are cooking for to the group, then pick them so they can add the when and where.'
+                  : `Meals are for ${recipientName}. They can edit this too.`}
+              </Text>
+              <TextLink label={recipientName === null ? 'Pick' : 'Change'} onPress={() => setForm('RECIPIENT')} />
+            </View>
+          ) : isRecipient ? (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginTop: 4 }}>These meals are for you. Add when and where to drop them off, and a note on any day.</Text>
+          ) : null}
+        </View>
+      )}
+      {dayRows.map((d) => {
+        const slot = byDay.get(d.toEpochDay());
+        if (slot === undefined) return null;
+        const note = info.dayNotes[slot.id] ?? null;
+        if (note === null && !isRecipient && !isOrganizer) return null;
+        return (
+          <View key={`note-${slot.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Text style={{ fontSize: 18 }}>🗒</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface }}>{MealTrainLogic.longDay(d)}</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{note ?? 'No delivery note'}</Text>
+            </View>
+            {(isRecipient || isOrganizer) && <TextLink label={note === null ? 'Add note' : 'Edit'} onPress={() => setForm({ slotId: slot.id, day: MealTrainLogic.longDay(d) })} />}
+          </View>
+        );
+      })}
+      {form === 'DETAILS' && (
+        <FormModal
+          title="When and where"
+          fields={[
+            { key: 'window', label: 'When', value: info.window ?? '', placeholder: 'Weekdays 5 to 6 pm' },
+            { key: 'address', label: 'Where (address)', value: info.address ?? '' },
+            { key: 'notes', label: 'Notes', value: info.notes ?? '', multiline: true, placeholder: 'Leave it in the cooler by the door' },
+          ]}
+          onClose={() => setForm(null)}
+          onSave={(v) => {
+            setForm(null);
+            void remote.saveDetails(g, train.id, { address: v.address ?? '', window: v.window ?? '', notes: v.notes ?? '' }).catch(() => {});
+          }}
+        />
+      )}
+      {form !== null && typeof form === 'object' && (
+        <FormModal
+          title={`Note for ${form.day}`}
+          fields={[{ key: 'note', label: 'Note', value: info.dayNotes[form.slotId] ?? '', multiline: true, placeholder: 'Back door after 6 tonight' }]}
+          onClose={() => setForm(null)}
+          onSave={(v) => {
+            const slotId = form.slotId;
+            setForm(null);
+            void remote.setDayNote(g, train.id, slotId, v.note ?? '').catch(() => {});
+          }}
+        />
+      )}
+      {form === 'RECIPIENT' && (
+        <Modal visible animationType="slide" transparent onRequestClose={() => setForm(null)}>
+          <Sheet onClose={() => setForm(null)}>
+            <ScrollView contentContainerStyle={[styles.body, { paddingHorizontal: space.xl }]}>
+              <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>Who are the meals for?</Text>
+              {[...members.map((m) => ({ uid: m.uid as string | null, name: m.name })), { uid: null, name: 'Not in the group' }].map((m) => (
+                <Pressable
+                  key={m.uid ?? '-'}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setForm(null);
+                    void remote.setRecipient(g, train.id, m.uid).catch(() => {});
+                  }}
+                  style={{ minHeight: 48, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: t.onSurface, fontSize: 16 }}>{m.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Sheet>
+        </Modal>
+      )}
     </View>
   );
 }

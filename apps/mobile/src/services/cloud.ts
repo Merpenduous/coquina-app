@@ -43,6 +43,7 @@ import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
+import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './mealTrainDelivery';
 import { setCloudPhotos } from '../ui/components';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
@@ -65,6 +66,8 @@ export interface Cloud {
   readonly family: FamilyService;
   /** Photo backup: this phone's own photos up to the person's private Storage folder. */
   readonly photos: PhotoUpload;
+  /** Meal trains' "When and where", read and written straight on Firestore. */
+  readonly mealTrainDelivery: MealTrainDeliveryRemote;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -174,6 +177,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock) };
   return cloud;
 }

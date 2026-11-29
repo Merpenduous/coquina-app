@@ -215,7 +215,7 @@ export default function App() {
         ) : tidy !== null ? (
           <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
         ) : mealTrains ? (
-          <MealTrainsFlow data={data} groups={cloud?.groups ?? null} onClose={() => setMealTrains(false)} />
+          <MealTrainsFlow data={data} groups={cloud?.groups ?? null} delivery={cloud?.mealTrainDelivery ?? null} onClose={() => setMealTrains(false)} />
         ) : groupView !== null && cloud !== null && groupView.recipeId !== null ? (
           <GroupRecipeScreen
             groups={cloud.groups}
