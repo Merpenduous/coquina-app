@@ -201,6 +201,7 @@ export function GroupDetailScreen({
   groupId,
   onBack,
   onOpenRecipe,
+  top,
 }: {
   groups: GroupsRepository;
   data: DataContainer;
@@ -208,6 +209,8 @@ export function GroupDetailScreen({
   groupId: string;
   onBack: () => void;
   onOpenRecipe: (recipeId: string) => void;
+  /** Above the shared box (Cook Together). */
+  top?: (g: Group) => ReactNode;
 }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
@@ -245,6 +248,7 @@ export function GroupDetailScreen({
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title={g.name} onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {g !== null && top?.(g)}
         {message !== null && <Note text={message} />}
         <Button label="Share recipes" onPress={() => setSharing(true)} />
         {recipes.length === 0 ? (

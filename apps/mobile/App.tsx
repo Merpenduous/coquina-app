@@ -19,6 +19,7 @@ import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FamilyRecipeScreen, SoundsGoodButton } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
+import { CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
 import { GroupsScreen, ListScreen, PantryScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
@@ -63,6 +64,8 @@ export default function App() {
   const [groupView, setGroupView] = useState<{ id: string; recipeId: string | null; fromLibrary?: boolean } | null>(null);
   /** Meal trains (from the Groups tab), with their own back stack. */
   const [mealTrains, setMealTrains] = useState(false);
+  /** Cook Together: the host's view or cooking along, over the group screen. */
+  const [cooking, setCooking] = useState<{ groupId: string; sessionId: string; host: boolean; along?: boolean } | null>(null);
 
   // Cloud sync: follows the app to the front (listeners, a drain) and back (listeners closed).
   useEffect(() => {
@@ -214,6 +217,10 @@ export default function App() {
           <CleanUpScreen vm={cloud.tidyRuns.cleanUp} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
           <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
+        ) : cooking !== null && cloud !== null && (!cooking.host || cooking.along === true) ? (
+          <CookTogetherCookScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onClose={() => setCooking(cooking.host ? { ...cooking, along: false } : null)} />
+        ) : cooking !== null && cloud !== null ? (
+          <CookTogetherHostScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onBack={() => setCooking(null)} onCookAlong={() => setCooking({ ...cooking, along: true })} />
         ) : mealTrains ? (
           <MealTrainsFlow data={data} groups={cloud?.groups ?? null} delivery={cloud?.mealTrainDelivery ?? null} onClose={() => setMealTrains(false)} />
         ) : groupView !== null && cloud !== null && groupView.recipeId !== null ? (
@@ -237,6 +244,16 @@ export default function App() {
             groupId={groupView.id}
             onBack={() => setGroupView(null)}
             onOpenRecipe={(rid) => setGroupView({ id: groupView.id, recipeId: rid })}
+            top={(g) => (
+              <CookTogetherGroupSection
+                ct={cloud.cookTogether}
+                data={data}
+                group={g}
+                myUid={user?.uid ?? null}
+                onOpenHost={(sid) => setCooking({ groupId: g.id, sessionId: sid, host: true })}
+                onJoin={(sid) => setCooking({ groupId: g.id, sessionId: sid, host: false })}
+              />
+            )}
           />
         ) : account ? (
           <AccountScreen data={data} auth={auth} cloud={cloudFor(data, auth)} onBack={() => setAccount(false)} />
@@ -267,7 +284,7 @@ export default function App() {
           )
         )}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && (
+      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon }) => {
             const selected = name === tab;

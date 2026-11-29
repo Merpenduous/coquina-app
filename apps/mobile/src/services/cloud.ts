@@ -10,6 +10,7 @@ import {
   AiGate,
   CleanUpController,
   CloudPhotos,
+  CookTogetherRepository,
   PhotoUpload,
   fromFirestore,
   CloudSyncGate,
@@ -44,6 +45,7 @@ import { firestoreFamilyRemote } from './familyRemote';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
 import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './mealTrainDelivery';
+import { firestoreCookTogetherRemote } from './cookTogetherRemote';
 import { setCloudPhotos } from '../ui/components';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
@@ -68,6 +70,8 @@ export interface Cloud {
   readonly photos: PhotoUpload;
   /** Meal trains' "When and where", read and written straight on Firestore. */
   readonly mealTrainDelivery: MealTrainDeliveryRemote;
+  /** Cook Together: the host's session and everyone's step. */
+  readonly cookTogether: CookTogetherRepository;
 }
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
@@ -173,10 +177,11 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   };
   data.recipes.observe(changed);
   auth.signedInUser.subscribe(changed);
+  const cookRemote = firestoreCookTogetherRemote(data.clock);
   // After each sign-in, meal-train rows still waiting to sync are queued again for that account (Flutter cloud_services).
   sync.setSignedInHook(async (u) => {
     data.mealTrains.requeuePending(u);
   });
-  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock) };
+  cloud = { sync, gate, scheduler, ai, agreements, tidyRuns, recipeAi: new AiBackedRecipeAi(ai), groups, family, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock) };
   return cloud;
 }

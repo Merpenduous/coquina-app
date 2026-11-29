@@ -8,6 +8,21 @@ import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
+/** Cook Together's hooks into Cook mode (Flutter CookTogetherHooks); absent = ordinary cooking. */
+export interface CookTogetherHooks {
+  /** A line under the top bar: who is hosting, or that the session ended. */
+  readonly banner: string | null;
+  /** This session's recipe is already in my box. */
+  readonly saved: boolean;
+  readonly onSave: () => void;
+  /** Page changed: step pages 0..n-1. */
+  readonly onPage: (step: number, total: number) => void;
+  /** "I made this": done for the host. */
+  readonly onMadeIt: (total: number) => void;
+  /** Keep the recipe? answer(true) = save it. */
+  readonly askKeep: (title: string, answer: (save: boolean) => void) => void;
+}
+
 interface RunningTimer {
   readonly id: string;
   readonly label: string;
@@ -22,7 +37,7 @@ const clock = (ms: number): string => {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
 };
 
-export function CookScreen({ data, recipe, factor, onDone }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void }) {
+export function CookScreen({ data, recipe, factor, onDone, together }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks }) {
   const t = useTheme();
   const units = useStateFlow(data.settings.unitSystem);
   const textPercent = useStateFlow(data.settings.readingTextPercent);
@@ -38,6 +53,13 @@ export function CookScreen({ data, recipe, factor, onDone }: { data: DataContain
     [step, recipe.ingredients, factor, units],
   );
   const found = useMemo(() => (step === undefined ? [] : TimerDetector.find(step.text)), [step]);
+
+  // Cook Together: report the step for the host's progress view.
+  const onPage = together?.onPage;
+  useEffect(() => {
+    onPage?.(index, steps.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, steps.length]);
 
   useEffect(() => {
     if (timers.length === 0) return;
@@ -60,6 +82,16 @@ export function CookScreen({ data, recipe, factor, onDone }: { data: DataContain
     const seconds = Math.round((Date.now() - started) / 1000);
     data.recipes.logCook({ id: '', recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: null, photo: null }, { makeSeconds: seconds >= 60 ? seconds : null });
     data.pantry.drawDown(recipe, factor);
+    if (together !== undefined) {
+      together.onMadeIt(steps.length);
+      if (!together.saved) {
+        together.askKeep(recipe.title, (save) => {
+          if (save) together.onSave();
+          onDone(true);
+        });
+        return;
+      }
+    }
     onDone(true);
   };
 
@@ -78,6 +110,11 @@ export function CookScreen({ data, recipe, factor, onDone }: { data: DataContain
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title={recipe.title} onBack={() => onDone(false)} />
+      {together?.banner != null && (
+        <View style={[styles.banner, { backgroundColor: t.surfaceContainerHigh }]}>
+          <Text style={{ color: t.onSurface }}>👥 {together.banner}</Text>
+        </View>
+      )}
       <Text style={[styles.progress, { color: t.onSurfaceVariant }]} accessibilityLiveRegion="polite">
         {steps.length === 0 ? 'No steps' : `Step ${index + 1} of ${steps.length}`}
       </Text>
@@ -110,6 +147,11 @@ export function CookScreen({ data, recipe, factor, onDone }: { data: DataContain
           ))}
         </View>
       )}
+      {together !== undefined && index === steps.length - 1 && (
+        <View style={{ paddingHorizontal: space.lg }}>
+          <Button label={together.saved ? 'Saved to your recipes' : 'Save to my recipes'} kind="outlined" onPress={() => !together.saved && together.onSave()} />
+        </View>
+      )}
       <View style={styles.nav}>
         <View style={{ flex: 1 }}>{index > 0 && <Button label="Back" kind="outlined" onPress={() => setIndex(index - 1)} />}</View>
         <View style={{ flex: 1 }}>
@@ -127,4 +169,5 @@ const styles = StyleSheet.create({
   timerChip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, alignSelf: 'flex-start' },
   timers: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.xs },
   nav: { flexDirection: 'row', gap: space.md, padding: space.lg, paddingBottom: space.xl },
+  banner: { marginHorizontal: space.lg, marginTop: space.sm, borderRadius: radius.md, padding: space.md },
 });
