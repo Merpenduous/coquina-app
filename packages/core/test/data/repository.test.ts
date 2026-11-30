@@ -139,6 +139,15 @@ test('addWhereFree_andUndo', () => {
   expect(new Set(c.plan.range(0, 200).map((it) => it.id))).toEqual(new Set(['mine', 'e']));
 });
 
+/** Plan my meals (2026-11-30): addWhereFree over a range longer than a week still never repeats a recipe in it. */
+test('addWhereFree_overARange', () => {
+  const c = container();
+  const e = (id: string, day: number, r: string): PlanEntry => planEntry(id, day, 'RECIPE', r, { recipeId: r, course: 'DINNER' });
+  c.plan.upsert(e('mine', 110, 'soup'));
+  const saved = c.plan.addWhereFree([e('a', 100, 'soup'), e('b', 109, 'stew'), e('c', 111, 'pie')], 100, 113);
+  expect(saved.map((it) => it.id)).toEqual(['b', 'c']);
+});
+
 test('lastCookedIsTheLatestLog', () => {
   const c = container();
   const r = c.recipes.save(recipe('Eggs'));

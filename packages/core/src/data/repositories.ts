@@ -563,11 +563,11 @@ export class PlanRepository {
   }
 
   /** Saves only the entries whose day and meal slot are still empty, and whose recipe is not already planned in the
-   * week from weekStart. Returns what was saved. */
-  addWhereFree(entries: readonly PlanEntry[], weekStart: number): PlanEntry[] {
+   * week from weekStart (or, for Plan my meals, weekStart..to). Returns what was saved. */
+  addWhereFree(entries: readonly PlanEntry[], weekStart: number, to: number = weekStart + 6): PlanEntry[] {
     if (entries.length === 0) return [];
     return this.db.transaction(() => {
-      const there = this.range(weekStart, weekStart + 6);
+      const there = this.range(weekStart, to);
       const key = (day: number, slot: MealSlot): string => `${day}|${slot}`;
       const takenSlots = new Set(there.map((it) => key(it.epochDay, it.course ?? 'DINNER')));
       const takenRecipes = new Set(there.flatMap((it) => (it.recipeId === null ? [] : [it.recipeId])));

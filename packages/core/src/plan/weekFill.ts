@@ -280,10 +280,10 @@ function firstOfEachTitle(rs: readonly Recipe[], seen: Set<string>): Recipe[] {
   });
 }
 
-const openIn = (weekStart: number, today: number, entries: readonly PlanEntry[], slot: MealSlot): number[] => {
+const openIn = (weekStart: number, today: number, entries: readonly PlanEntry[], slot: MealSlot, to: number = weekStart + 6): number[] => {
   const taken = new Set(entries.filter((e) => (e.course ?? MealSlots.defaultSlot) === slot).map((e) => e.epochDay));
   const out: number[] = [];
-  for (let d = weekStart; d <= weekStart + 6; d++) if (d >= today && !taken.has(d)) out.push(d);
+  for (let d = weekStart; d <= to; d++) if (d >= today && !taken.has(d)) out.push(d);
   return out;
 };
 
@@ -300,7 +300,8 @@ export const WeekFill = {
   /** A recipe fits a slot: dinner as isDinner; another slot when it is one of its courses (1.0.12). */
   fitsSlot: (r: Recipe, slot: MealSlot): boolean => (slot === 'DINNER' ? WeekFill.isDinner(r) : r.courses.includes(MealSlots.course(slot))),
 
-  /** The week's days from today on with nothing in slot. */
+  /** The week's days from today on with nothing in slot. Plan my meals (Todd, 2026-11-30) passes to: the days from
+   * weekStart (the range's first day) through to. */
   openDays: openIn,
 
   /** The week's nights from today on with nothing in the Dinner slot. */
@@ -364,7 +365,7 @@ export const WeekFill = {
   /** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new". */
   mixLabel(nights: number, favoritePercent: number): string {
     const [fav, fresh] = WeekFill.split(nights, favoritePercent);
-    if (nights <= 0) return 'No empty nights';
+    if (nights <= 0) return 'Nothing open on those dates';
     if (fresh === 0) return nights === 1 ? '1 favorite' : `All ${nights} favorites`;
     if (fav === 0) return nights === 1 ? '1 new' : `All ${nights} new`;
     return `${fav} favorite${fav === 1 ? '' : 's'}, ${fresh} new`;
