@@ -5,10 +5,16 @@
 #
 #   powershell -File tools\build-short-path.ps1 assembleRelease        (the .dev app, JS embedded, debug-signed)
 #   powershell -File tools\build-short-path.ps1 assembleDebug
+#   powershell -File tools\build-short-path.ps1 bundleRelease -Variant production -PlaySigned
+#       (the store app, digital.bluegrass.coquina, signed with the SAME upload key as the Flutter app, which Play
+#        expects. The key's path and alias come from coquina_flutter\android\keystore.properties and its password from
+#        the DPAPI secret that file names. The password reaches Gradle only through this process's environment as an
+#        injected signing property: never printed, never on a command line, never written to disk.)
 param(
     [Parameter(Mandatory = $true)][string]$Task,
     [string]$Dir = 'D:\cqb',
-    [string]$Variant = 'development'
+    [string]$Variant = 'development',
+    [switch]$PlaySigned
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -35,12 +41,36 @@ try {
                 if ($k) { $env:REVENUECAT_ANDROID_KEY = $k }
             }
         }
-        npx expo prebuild --platform android --no-install | Out-Null
+        # Switching between the .dev and the store app changes the package: the store app starts the native project over.
+        if ($Variant -eq 'development') { npx expo prebuild --platform android --no-install | Out-Null }
+        else { npx expo prebuild --platform android --no-install --clean | Out-Null }
     } finally {
         Pop-Location
     }
 } finally {
     Pop-Location
 }
-& powershell -NoProfile -File (Join-Path $Dir 'tools\gradle-locked.ps1') $Task
-exit $LASTEXITCODE
+$signing = @('store.file', 'store.password', 'key.alias', 'key.password') | ForEach-Object { "ORG_GRADLE_PROJECT_android.injected.signing.$_" }
+if ($PlaySigned) {
+    $props = Join-Path (Split-Path -Parent $repo) 'coquina_flutter\android\keystore.properties'
+    if (-not (Test-Path $props)) { throw "No $props (the upload key's details live there)." }
+    $kv = @{}
+    Get-Content $props | Where-Object { $_ -match '^\s*([A-Za-z]+)\s*=\s*(.*?)\s*$' } | ForEach-Object { $kv[$Matches[1]] = $Matches[2] }
+    if (-not $kv.storeFile -or -not (Test-Path $kv.storeFile)) { throw 'The upload keystore named in keystore.properties does not exist.' }
+    $blob = Join-Path $env:USERPROFILE ".claude\secrets\$($kv.passwordSecret).dpapi"
+    $ss = Get-Content -LiteralPath $blob -Raw | ConvertTo-SecureString
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss)
+    try { $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    Set-Item -Path "env:$($signing[0])" -Value $kv.storeFile
+    Set-Item -Path "env:$($signing[1])" -Value $pw
+    Set-Item -Path "env:$($signing[2])" -Value $kv.keyAlias
+    Set-Item -Path "env:$($signing[3])" -Value $pw
+    $pw = $null
+}
+try {
+    & powershell -NoProfile -File (Join-Path $Dir 'tools\gradle-locked.ps1') $Task
+    $code = $LASTEXITCODE
+} finally {
+    foreach ($n in $signing) { Remove-Item -Path "env:$n" -ErrorAction SilentlyContinue }
+}
+exit $code
