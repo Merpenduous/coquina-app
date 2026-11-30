@@ -11,7 +11,7 @@ import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
 import { RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
-import { passFor, SimplifyMenu, type SimplifyStrength } from './SimplifyMenu';
+import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -58,6 +58,7 @@ export function RecipeScreen({
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
+  const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
   const [servings, setServings] = useState<number | null>(null);
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
@@ -87,22 +88,33 @@ export function RecipeScreen({
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
   const canGoFurther = simplified && !simplifying && !furtherDone && furtherPasses < MAX_FURTHER_PASSES && (recipe.simplifiedSteps?.length ?? 0) > 0;
 
-  // Todd (2026-11-30): switching Simplify on opens the strength menu; only a pick changes the steps (one AI use).
+  const saved = recipe.simplifiedSteps;
+  const savedUsable = saved !== null && saved.length > 0 && !isStaleSimplification(saved.length, recipe.steps.length);
+  const showSaved = savedUsable
+    ? () => {
+        setMenu(false);
+        setSimplified(true);
+      }
+    : null;
+
+  // Todd (2026-11-30): switching Simplify on opens the strength menu; only a pick changes the steps (one AI use). With a
+  // remembered strength the switch skips the menu: it shows the saved simplified steps when there are some (free),
+  // otherwise it runs the remembered strength. Nothing runs without the person's tap.
   const setSimplify = (on: boolean): void => {
     if (simplifying) return;
     if (!on) {
       setSimplified(false);
       return;
     }
-    setMenu(true);
+    if (remembered === null) setMenu(true);
+    else if (savedUsable) setSimplified(true);
+    else runSimplify(remembered);
   };
-  const saved = recipe.simplifiedSteps;
-  const showSaved = saved !== null && saved.length > 0 && !isStaleSimplification(saved.length, recipe.steps.length)
-    ? () => {
-        setMenu(false);
-        setSimplified(true);
-      }
-    : null;
+
+  const pickStrength = (strength: SimplifyStrength, remember: boolean): void => {
+    data.settings.setSimplifyStrength(remember ? strength : '');
+    runSimplify(strength);
+  };
 
   const runSimplify = (strength: SimplifyStrength): void => {
     setMenu(false);
@@ -113,7 +125,8 @@ export function RecipeScreen({
     setSimplifying(true);
     const failed = (): void => {
       if (!hadSaved) setSimplified(false);
-      setNote("Couldn't simplify this recipe right now");
+      // On the flash above Start cooking, where it is seen: a note at the foot of the page went unnoticed.
+      setFlash("Couldn't simplify this recipe right now. No AI help was used.");
     };
     const job = pass === null ? ai.simplify(recipe) : ai.simplifyFurther(recipe, recipe.steps, pass);
     void job
@@ -311,7 +324,11 @@ export function RecipeScreen({
             )}
           </View>
           {advanced && (
-            <View style={[styles.simplify, { backgroundColor: simplified ? t.primaryContainer : t.surfaceContainer }]}>
+            <Pressable
+              onLongPress={() => { if (!simplifying) setMenu(true); }}
+              accessibilityHint="Long press to pick how hard to simplify"
+              style={[styles.simplify, { backgroundColor: simplified ? t.primaryContainer : t.surfaceContainer }]}
+            >
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: t.onSurface, fontWeight: '600' }}>Simplify and standardize</Text>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
@@ -321,11 +338,17 @@ export function RecipeScreen({
                       ? simplifiedStepsLine(recipe.simplifiedSteps.length, recipe.steps.length)
                       : 'Fewest steps, same result'}
                 </Text>
+                {remembered !== null && !simplifying && (
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                    Always {strengthLabel(remembered)} ·{' '}
+                    <Text onPress={() => setMenu(true)} accessibilityRole="link" style={{ color: t.primary, fontWeight: '700' }}>Change</Text>
+                  </Text>
+                )}
               </View>
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
-            </View>
+            </Pressable>
           )}
-          <SimplifyMenu visible={menu} onPick={runSimplify} onShowSaved={showSaved} onClose={() => setMenu(false)} />
+          <SimplifyMenu visible={menu} remembered={remembered} onPick={pickStrength} onShowSaved={showSaved} onClose={() => setMenu(false)} />
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}

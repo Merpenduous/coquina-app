@@ -114,6 +114,7 @@ export const SettingsKeys = {
   familyNotifyOn: 'family_notify_on',
   familyNotifyRegistered: 'family_notify_registered',
   cookVoice: 'cook_voice',
+  simplifyStrength: 'simplify_strength',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -298,6 +299,10 @@ export class SettingsStore {
   /** Todd's change (1.0.39): the Cook mode reading voice id; null = the phone's own voice. */
   cookVoice = (): string | null => PrefRead.string(this.p, SettingsKeys.cookVoice);
   setCookVoice = (voice: string | null): void => this.put(SettingsKeys.cookVoice, voice === null ? null : pref.string(voice));
+
+  /** Todd (2026-11-30): the Simplify strength remembered from the menu ("simplify", "aggressive" or "ruthless"); '' = ask each time. */
+  readonly simplifyStrength = this.view((p) => PrefRead.string(p, SettingsKeys.simplifyStrength) ?? '');
+  setSimplifyStrength = (strength: string): void => this.put(SettingsKeys.simplifyStrength, strength === '' ? null : pref.string(strength));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

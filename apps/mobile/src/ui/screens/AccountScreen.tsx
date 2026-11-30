@@ -21,6 +21,7 @@ import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { VoiceSettings } from './VoiceSettings';
+import { strengthLabel, strengthOf } from './SimplifyMenu';
 import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
 
@@ -55,6 +56,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
   const lastSync = useStateFlow(data.settings.lastSyncAt);
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const simplifyStrength = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [reviewer, setReviewer] = useState(false);
@@ -193,6 +195,16 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
           </View>
           <Switch value={advanced} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
         </View>
+        {advanced && simplifyStrength !== null && (
+          // Todd (2026-11-30): the way back from the Simplify menu's "Remember my preference".
+          <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>Simplify strength</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Always {strengthLabel(simplifyStrength)}. Turn off to pick each time.</Text>
+            </View>
+            <Switch value onValueChange={(on) => { if (!on) data.settings.setSimplifyStrength(''); }} accessibilityLabel="Remember the Simplify strength" />
+          </View>
+        )}
         {cloud !== null && advanced && (
           <Pressable onPress={() => setPacksOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>
