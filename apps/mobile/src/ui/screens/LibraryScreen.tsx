@@ -76,8 +76,23 @@ export function LibraryScreen({
   const recipes = useMemo((): Recipe[] | null => (box.isGroup ? shared.map((r) => r.recipe) : own), [box.isGroup, shared, own]);
   const sort = useStateFlow(data.settings.librarySort);
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
-  const finder = useMemo(() => new RecipeFinder(new RecipeSearchIndex()), []);
+  const index = useMemo(() => new RecipeSearchIndex(), []);
+  const finder = useMemo(() => new RecipeFinder(index), [index]);
   const result = useMemo(() => finder.find(recipes, query), [finder, recipes, query]);
+  // The search text of every recipe (each step folded) is not needed to draw the list, and working it out for a big
+  // box held the first draw up for half a second. It is made a few recipes at a time once the list is up, so the
+  // first letter typed into the search box still answers at once. A search before it is finished makes the rest.
+  useEffect(() => {
+    if (recipes === null) return;
+    let at = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const step = (): void => {
+      at = index.warmFrom(recipes, at, WARM_PER_STEP);
+      if (at < recipes.length) timer = setTimeout(step, WARM_GAP_MS);
+    };
+    timer = setTimeout(step, WARM_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [index, recipes]);
   const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
 
   const [width, setWidth] = useState(0);
@@ -176,6 +191,10 @@ export function LibraryScreen({
 const SORT_SHORT: Record<LibrarySort, string> = { recent: 'Recent', alphabetical: 'A–Z', stars: 'Rating', cookTime: 'Cook time' };
 
 const GRID_GAP = space.lg;
+/** Warming the search index: a short wait for the first draw, then a few recipes between frames. */
+const WARM_AFTER_MS = 400;
+const WARM_PER_STEP = 12;
+const WARM_GAP_MS = 24;
 const MAX_INGREDIENT_CHIPS = 40;
 
 /** Todd's ask (2026-11-30, second pass): the Filters button and the Favorites heart sit either side of the search box,
