@@ -75,7 +75,8 @@ export function EditRecipeScreen({
   /** Advanced features (Snap's handwritten card); null signed out or without the cloud. */
   ai?: AiGate | null;
 }) {
-  const editing = editingId === null ? null : data.recipes.get(editingId);
+  // Read once (the screen is keyed by the id), not on every keystroke: each read is a query and a JSON decode.
+  const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
   const [start, setStart] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
   // Todd's change (1.0.17): the in-app browser, reached only from Import a recipe; Check opens over it and comes back.

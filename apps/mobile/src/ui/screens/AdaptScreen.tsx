@@ -68,7 +68,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
 }) {
   const t = useTheme();
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
-  const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(recipeId, cb), data.recipes.get(recipeId), [data, recipeId]);
+  const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(recipeId, cb), () => data.recipes.get(recipeId), [data, recipeId]);
   const [stage, setStage] = useState<Stage>('PICK');
   const [picked, setPicked] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
