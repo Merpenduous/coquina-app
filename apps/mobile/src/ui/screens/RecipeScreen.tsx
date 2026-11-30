@@ -9,8 +9,8 @@ import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseRow, easeWord, PickMenu, ratingWord, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
-import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
+import { RecipeAddTo, type SoundsGood } from './RecipeAddTo';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -35,6 +35,7 @@ export function RecipeScreen({
   extra,
   safety = null,
   onAdapt = null,
+  soundsGood = null,
 }: {
   data: DataContainer;
   id: string;
@@ -50,6 +51,8 @@ export function RecipeScreen({
   safety?: Safety | null;
   /** "Adapt to my preferences" (Todd's change 1.0.21), beside Simplify; null = not offered. */
   onAdapt?: (() => void) | null;
+  /** "Sounds good" in the add-to pop-up; null = signed out. */
+  soundsGood?: SoundsGood;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
@@ -64,7 +67,6 @@ export function RecipeScreen({
   const [redidStale, setRedidStale] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
-  const [addingToDay, setAddingToDay] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [proteinMenu, setProteinMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -141,11 +143,6 @@ export function RecipeScreen({
       />
     );
   }
-
-  const addToList = (): void => {
-    const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
-    setNote(added ? 'Added to your grocery list.' : 'Already on your grocery list.');
-  };
 
   const remove = (): void =>
     Alert.alert('Delete this recipe?', recipe.title, [
@@ -365,20 +362,7 @@ export function RecipeScreen({
           )}
 
           <View style={styles.actions}>
-            {addingToDay ? (
-              <AddToDay
-                data={data}
-                recipe={recipe}
-                factor={factor}
-                onDone={(m) => {
-                  setAddingToDay(false);
-                  if (m !== null) setNote(m);
-                }}
-              />
-            ) : (
-              <Button label="Add to a day" kind="outlined" onPress={() => setAddingToDay(true)} />
-            )}
-            <Button label="Add to grocery list" kind="outlined" onPress={addToList} />
+            {/* Add to a day, Add to grocery list and Sounds good moved into the + button by Start cooking (Todd 2026-11-30). */}
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             {extra?.(recipe)}
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
@@ -407,13 +391,16 @@ export function RecipeScreen({
           />
         </View>
       )}
-      {steps.length > 0 && (
-        // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
-        <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-          <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
-          <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
-        </Pressable>
-      )}
+      <View style={styles.fabs} pointerEvents="box-none">
+        <RecipeAddTo data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} />
+        {steps.length > 0 && (
+          // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
+          <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
+            <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
+            <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -466,7 +453,8 @@ const styles = StyleSheet.create({
   segment: { paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },
-  cookFab: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
+  fabs: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  cookFab: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
   stepNumber: { fontSize: 18, fontWeight: '700', width: 24 },
