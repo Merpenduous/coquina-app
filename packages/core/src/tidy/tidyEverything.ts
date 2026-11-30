@@ -13,6 +13,8 @@
 import { FunctionsAiGateway } from '../ai/functionsAiGateway';
 import { TidyAi, type AiReadiness, type AiRun } from '../ai/tidyAi';
 import { AdvancedFeatures, type AdvancedFeature } from '../cloud/advancedFeature';
+import type { AuthService } from '../cloud/cloudContracts';
+import type { Closeable } from '../cooktogether/cookTogether';
 import type { DataContainer } from '../data/dataContainer';
 import type { UndoResult } from '../data/tidyRepository';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
@@ -134,6 +136,11 @@ const byTitle = (a: Recipe, b: Recipe): number => {
 export interface TidyEverythingDeps {
   readonly data: DataContainer;
   readonly tidyAi: TidyAi;
+  /**
+   * Signing in or out re-checks by itself, as the single tools do (aiTidyRun). Without it, a check made at app start
+   * before sign-in was restored stayed "Sign in to use advanced features" for a signed-in person (Todd, 2026-11-30).
+   */
+  readonly auth?: AuthService;
   readonly runFile?: TidyRunFile;
   /** Shared with the Clean up and Organize screens: a recipe this run looked at is done for those tools too. */
   readonly cleanUpDone?: TidyDoneStore;
@@ -162,6 +169,7 @@ export class TidyEverythingController {
   private readonly clock: () => number;
   private readonly flow = new MutableStateFlow<EverythingState>(initialState());
   private closed = false;
+  private userSub: Closeable | null = null;
   private checks = 0;
   private runStarted: number | null = null;
 
@@ -185,6 +193,14 @@ export class TidyEverythingController {
     this.clock = deps.clock ?? (() => Date.now());
     this.replan();
     this.restore();
+    if (deps.auth !== undefined) {
+      let uid = deps.auth.signedInUser.value?.uid ?? null;
+      this.userSub = deps.auth.signedInUser.subscribe((u) => {
+        if ((u?.uid ?? null) === uid) return;
+        uid = u?.uid ?? null;
+        this.check();
+      });
+    }
     this.check();
   }
 
@@ -617,5 +633,7 @@ export class TidyEverythingController {
 
   close(): void {
     this.closed = true;
+    this.userSub?.close();
+    this.userSub = null;
   }
 }

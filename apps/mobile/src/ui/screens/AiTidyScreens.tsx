@@ -30,7 +30,7 @@ import {
   type TidyEverythingController,
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
@@ -374,6 +374,11 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety 
 }) {
   const t = useTheme();
   const s = useStateFlow(vm.state);
+  // Opening the screen re-checks a stale "signed out" or "offline" answer (Todd, 2026-11-30).
+  useEffect(() => {
+    const r = vm.state.value.readiness;
+    if (r !== null && (r.kind === 'SignedOut' || r.kind === 'Offline')) vm.check();
+  }, [vm]);
   const p = s.plan;
   const [open, setOpen] = useState<ReadonlySet<EverythingPhase>>(new Set());
   const line = (what: string, n: number, u: number): string => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${uses(u)}`}`;
