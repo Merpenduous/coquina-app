@@ -25,6 +25,24 @@ import { VoiceSettings } from './VoiceSettings';
 import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
 
+/** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
+ * It used to say "2.0.0 (1000)" whatever was installed, which hid whether a phone was on a build that takes updates.
+ * No native build number here: that needs expo-application, a native module, and so a new store build. */
+function versionLine(): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const u = require('expo-updates') as { isEmbeddedLaunch?: boolean; createdAt?: Date | null };
+    if (u.isEmbeddedLaunch === false && u.createdAt) {
+      const d = u.createdAt;
+      const p2 = (n: number): string => String(n).padStart(2, '0');
+      return `Coquina 2.0.0, updated ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    }
+  } catch {
+    // no expo-updates (tests): fall through
+  }
+  return 'Coquina 2.0.0, as installed';
+}
+
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
 
@@ -197,7 +215,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
           </Pressable>
         )}
         <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
-        <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>Coquina 2.0.0 (1000)</Text>
+        <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>{versionLine()}</Text>
       </ScrollView>
     </View>
   );
