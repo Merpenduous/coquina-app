@@ -92,5 +92,7 @@ Flutter releases after the Expo work started, still to port: nothing outstanding
   `apps/mobile/assets/` (icon.png, android-icon-foreground/-monochrome, `-dev` variants on charcoal for
   APP_VARIANT=development). Built by `tools/app_icon/` in the Flutter repo. In-app theme and splash unchanged.
 - Flutter main also has the Kroger commit 5378284 (app 1.0.46): ported here on 2026-11-29.
-- Flutter (next release, 2026-11-30): marble icon replaces the terracotta one. **Already ported**: same assets here,
-  built by `tools/app_icon/marble/` in the Flutter repo.
+- Flutter 1.0.46 (2026-11-30): marble icon replaces the terracotta one. Superseded by 1.0.47.
+- Flutter 1.0.47 (2026-11-30): back to the original chef hat on tomato red (Todd: "go back to the older icon with the
+  red"). **Already ported** in build 1005: the Flutter Android foreground (432) on #EC4A3E, the same image as the
+  monochrome layer, `icon.png` cropped from it (this app had the Expo template icon before), `.dev` on charcoal.

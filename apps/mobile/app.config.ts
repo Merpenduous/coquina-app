@@ -60,8 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   scheme: 'coquina',
   version: VERSION,
   orientation: 'portrait',
-  // Marble tile with the Greek pot in relief (Todd, 2026-11-30; replaced the terracotta tile). The .dev app gets the
-  // same icon on dark grey marble.
+  // The chef hat on tomato red, the app's original icon (Todd, 2026-11-30, after trying a terracotta and a marble tile).
+  // The .dev app gets it on charcoal.
   icon: isDev ? './assets/icon-dev.png' : './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
@@ -102,10 +102,10 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     versionCode: BUILD,
     googleServicesFile: googleServicesJson,
     adaptiveIcon: {
-      // The foreground is the whole opaque tile (emblem inside the 72dp safe circle); the colour only shows while
-      // a launcher loads it.
-      backgroundColor: isDev ? '#2B2B2B' : '#E8E1D5',
-      foregroundImage: isDev ? './assets/android-icon-foreground-dev.png' : './assets/android-icon-foreground.png',
+      // The Flutter/Kotlin chef hat: a transparent foreground on tomato red (charcoal for the .dev app), and the same
+      // foreground as the themed-icon layer, exactly as the Flutter Android app has it.
+      backgroundColor: isDev ? '#2B2B2B' : '#EC4A3E',
+      foregroundImage: './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
