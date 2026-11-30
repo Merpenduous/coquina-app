@@ -28,8 +28,8 @@ import {
   type RecipeSearchQuery,
   type RecipeSearchResult,
 } from '@coquina/core';
-import { memo, useCallback, useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
@@ -113,20 +113,6 @@ export function LibraryScreen({
           ))}
         </ScrollView>
       )}
-      <View style={styles.searchRow}>
-        <View style={[styles.searchIcon]} pointerEvents="none">
-          <Icon name="search_rounded" size={26} color={t.onSurfaceVariant} />
-        </View>
-        <TextInput
-          value={query.text}
-          onChangeText={(text) => setQuery({ ...query, text })}
-          placeholder="Search recipes"
-          placeholderTextColor={t.onSurfaceVariant}
-          accessibilityLabel="Search recipes"
-          style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
-          returnKeyType="search"
-        />
-      </View>
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
       <View style={styles.sortRow}>
         <Text style={{ color: t.onSurfaceVariant, flex: 1 }}>
@@ -192,22 +178,32 @@ const SORT_SHORT: Record<LibrarySort, string> = { recent: 'Recent', alphabetical
 const GRID_GAP = space.lg;
 const MAX_INGREDIENT_CHIPS = 40;
 
-/** One row under the search box (Todd's ask, 2026-11-30): the Filters button on the left, the "Ingredients" and
- * "Meal name" ticks pushed right, and the Favorites heart at the far right. Every other filter, Ease, Time and
- * Protein included (they were dropdowns in a second row), is in the Filters sheet. */
+/** Todd's ask (2026-11-30, second pass): the Filters button and the Favorites heart sit either side of the search box,
+ * and the "Ingredients" / "Meal name" ticks stay out of the way until someone taps into search. They slide down under
+ * the box then, and stay while the box has text. The hint says which field a lone tick limits the search to. Every
+ * other filter is in the Filters sheet; the sort is the button on the count line below. */
 function SearchControls({ result, query, setQuery, shownCount }: { result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number }) {
   const t = useTheme();
   const [sheet, setSheet] = useState(false);
+  const [focused, setFocused] = useState(false);
   const proteins = useMemo(() => {
     const present = new Set((result.all ?? []).map((r) => ProteinGuess.of(r)));
     return ProteinGuess.names.filter((n) => present.has(n));
   }, [result.all]);
   const favorites = RecipeSearchQueries.has(query, RecipeFilters.favorites);
   const count = RecipeSearchQueries.filterCount(query);
+  const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
+
+  const showTicks = focused || query.text !== '';
+  const [reveal] = useState(() => new Animated.Value(showTicks ? 1 : 0));
+  useEffect(() => {
+    // Height can't use the native driver; at 180 ms over one short row it stays smooth and the list glides, not jumps.
+    Animated.timing(reveal, { toValue: showTicks ? 1 : 0, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
+  }, [showTicks, reveal]);
 
   return (
     <>
-      <View style={styles.controlRow}>
+      <View style={styles.searchRow}>
         <Pressable
           onPress={() => setSheet(true)}
           accessibilityRole="button"
@@ -221,18 +217,22 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
             </View>
           )}
         </Pressable>
-        <View style={{ flex: 1 }} />
-        {SEARCH_FIELDS.map((f) => {
-          const on = query.fields.includes(f);
-          return (
-            <Pressable key={f} onPress={() => setQuery(RecipeSearchQueries.toggleField(query, f))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
-              <Checkbox checked={on} />
-              <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={1}>
-                {searchFieldLabel(f)}
-              </Text>
-            </Pressable>
-          );
-        })}
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <View style={styles.searchIcon} pointerEvents="none">
+            <Icon name="search_rounded" size={22} color={t.onSurfaceVariant} />
+          </View>
+          <TextInput
+            value={query.text}
+            onChangeText={(text) => setQuery({ ...query, text })}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder={hint}
+            placeholderTextColor={t.onSurfaceVariant}
+            accessibilityLabel={hint}
+            style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+            returnKeyType="search"
+          />
+        </View>
         <Pressable
           onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
           accessibilityRole="button"
@@ -244,10 +244,32 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
           <Icon name={favorites ? 'favorite_rounded' : 'favorite_border_rounded'} size={28} color={favorites ? BRAND : t.onSurfaceVariant} />
         </Pressable>
       </View>
+      <Animated.View
+        style={{ height: reveal.interpolate({ inputRange: [0, 1], outputRange: [0, TICKS_HEIGHT] }), opacity: reveal, overflow: 'hidden' }}
+        pointerEvents={showTicks ? 'auto' : 'none'}
+        accessibilityElementsHidden={!showTicks}
+        importantForAccessibility={showTicks ? 'auto' : 'no-hide-descendants'}
+      >
+        <View style={styles.ticks}>
+          {SEARCH_FIELDS.map((f) => {
+            const on = query.fields.includes(f);
+            return (
+              <Pressable key={f} onPress={() => setQuery(RecipeSearchQueries.toggleField(query, f))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
+                <Checkbox checked={on} />
+                <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={1}>
+                  {searchFieldLabel(f)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Animated.View>
       <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} onClose={() => setSheet(false)} />
     </>
   );
 }
+
+const TICKS_HEIGHT = 48;
 
 /** Flutter's filters_panel.dart, in Todd's order (2026-11-30): Course, Ease, Time, Protein, Lifestyle, Ingredient
  * (with its own search) and Tags, the last two folded shut until tapped. "Clear all" keeps only Favorites (the heart
@@ -399,13 +421,13 @@ const styles = StyleSheet.create({
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   barIcon: { padding: 4 },
-  searchRow: { paddingHorizontal: space.lg, paddingTop: space.md, justifyContent: 'center' },
-  searchIcon: { position: 'absolute', left: space.lg + space.lg, top: space.md, bottom: 0, justifyContent: 'center', zIndex: 1 },
-  search: { borderRadius: 999, paddingLeft: 56, paddingRight: space.lg, paddingVertical: 14, fontSize: 18 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
+  searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
+  search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stars: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
-  controlRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
+  ticks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', height: TICKS_HEIGHT, paddingHorizontal: space.lg, gap: space.xl },
   tick: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, flexShrink: 1 },
   squareButton: { width: 46, height: 46, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
