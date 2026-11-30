@@ -166,6 +166,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const everything = new TidyEverythingController({
     data,
     tidyAi,
+    auth,
     runFile: new TidyRunFile(expoFiles, TidyRunFile.fileIn(files, 'everything')),
     cleanUpDone,
     organizeDone,

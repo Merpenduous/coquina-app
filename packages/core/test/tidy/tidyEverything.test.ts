@@ -198,3 +198,15 @@ test('pass payloads: pass 1 has no "pass", later passes say which', () => {
   expect('pass' in (JSON.parse(TidyAi.simplifyPayload(r, 1)) as object)).toBe(false);
   expect((JSON.parse(TidyAi.simplifyPayload(r, 2)) as Record<string, unknown>)['pass']).toBe(2);
 });
+
+test('a check made before sign-in was restored is redone when the person is signed in (Todd, 2026-11-30)', async () => {
+  const auth = new FakeAuthService();
+  const signedOutAi = new TidyAi(new AiGate(server, new AccountAgreements(), () => auth.signedInUser.value?.uid ?? null), () => auth.signedInUser.value !== null, { offlineWaits: [] });
+  const vm = new TidyEverythingController({ data, tidyAi: signedOutAi, auth, runFile: new TidyRunFile(nodeFiles, TidyRunFile.fileIn(dir, 'late')) });
+  made.push(vm);
+  await until(() => vm.state.value.readiness?.kind === 'SignedOut');
+  auth.setUser(authUser('u1', null, 'Cook', null));
+  await until(() => vm.state.value.readiness?.kind === 'Ready');
+  auth.setUser(null);
+  await until(() => vm.state.value.readiness?.kind === 'SignedOut');
+});
