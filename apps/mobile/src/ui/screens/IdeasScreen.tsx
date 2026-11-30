@@ -119,7 +119,7 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
     if (user === null) return;
     setPosting(false);
     try {
-      await ideas.post(user.uid, IdeaLimits.firstName(user.displayName), title, detail);
+      await ideas.post(user.uid, IdeaLimits.maskedName(user.email), title, detail);
       // Todd's change (moderation): every new idea is checked before others see it.
       toast('Thanks for the idea! Others see it once it has been reviewed (usually within a day).');
     } catch (e) {
@@ -278,7 +278,7 @@ function PostDialog({ onCancel, onPost }: { onCancel: () => void; onPost: (title
           <TextInput value={title} onChangeText={setTitle} placeholder="Dark mode for Cook mode" placeholderTextColor={t.onSurfaceVariant} autoFocus accessibilityLabel="Your idea" style={input} />
           <TextInput value={detail} onChangeText={setDetail} placeholder="More detail (optional)" placeholderTextColor={t.onSurfaceVariant} multiline numberOfLines={3} accessibilityLabel="More detail (optional)" style={[input, { minHeight: 64, textAlignVertical: 'top' }]} />
           {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Everyone signed in sees it, with your first name.</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Everyone signed in sees it, with your name shown as the first two and last two letters of your email name (or Anon).</Text>
           <View style={[styles.row, { justifyContent: 'flex-end', gap: space.lg }]}>
             <Pressable onPress={onCancel} accessibilityRole="button">
               <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>

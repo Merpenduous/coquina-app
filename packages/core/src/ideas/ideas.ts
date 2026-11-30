@@ -121,6 +121,17 @@ export const IdeaLimits = {
     return null;
   },
 
+  /** Todd's change (2026-11-30): the name an idea shows, from the sign-in email. The part before @ (the whole thing if
+   * there is no @): its first two characters, "...", its last two ("toddclark@x.com" -> "to...rk"). Five characters or
+   * fewer, or no email -> "Anon". The full email never goes on the board. */
+  maskedName(email: string | null | undefined): string {
+    const e = (email ?? '').trim();
+    const at = e.indexOf('@');
+    const local = [...(at < 0 ? e : e.substring(0, at))];
+    if (local.length <= 5) return 'Anon';
+    return `${local.slice(0, 2).join('')}...${local.slice(-2).join('')}`;
+  },
+
   /** First name only: "Todd Clark" -> "Todd"; no name -> "Someone". */
   firstName(displayName: string | null | undefined): string {
     const n = (displayName ?? '').trim().split(/\s+/)[0] ?? '';

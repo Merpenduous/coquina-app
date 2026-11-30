@@ -65,7 +65,7 @@ async function postAsIdea(auth: AuthService, ideas: IdeasRemote, agreements: Acc
   if (problem !== null) return `${notPosted}. ${problem}`;
   if (!(await ensureTermsAccepted(agreements, user.uid))) return `${notPosted}.`;
   try {
-    await ideas.post(user.uid, IdeaLimits.firstName(user.displayName), title, detail);
+    await ideas.post(user.uid, IdeaLimits.maskedName(user.email), title, detail);
     return 'Also posted to the Ideas board. Others see it there once it has been reviewed.';
   } catch (e) {
     return e instanceof IdeaProblem ? `${notPosted}. ${e.message}` : `${notPosted}. Couldn't post that just now.`;
@@ -85,24 +85,13 @@ export function FeedbackHost({ auth, ideas, agreements, safety }: { auth: AuthSe
         <FeedbackSheet
           screen={screen}
           onDone={close}
-          onSend={(type, message, includeScreen) => feedbackSender.send(FeedbackPayloads.build(type, message, screen, includeScreen, currentDeviceInfo(), auth.signedInUser.value))}
+          onSend={(type, message) => feedbackSender.send(FeedbackPayloads.build(type, message, screen, true, currentDeviceInfo(), auth.signedInUser.value))}
           ideasBoard={board === null ? undefined : <IdeasScreen auth={auth} ideas={board.ideas} safety={board.safety} agreements={board.agreements} onBack={null} />}
           onPostIdea={user === null || board === null ? undefined : (m) => postAsIdea(auth, board.ideas, board.agreements, m)}
+          shownAs={user === null ? null : IdeaLimits.maskedName(user.email)}
         />
       )}
     </Modal>
-  );
-}
-
-function Check({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} style={styles.checkRow}>
-      <View style={[styles.box, { borderColor: t.primary, backgroundColor: checked ? t.primary : 'transparent' }]}>
-        {checked && <Icon name="check_rounded" size={16} color={t.onPrimary} />}
-      </View>
-      <Text style={{ color: t.onSurface, flex: 1 }}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -112,20 +101,22 @@ function FeedbackSheet({
   onDone,
   ideasBoard,
   onPostIdea,
+  shownAs,
 }: {
   screen: string;
-  onSend: (type: FeedbackType, message: string, includeScreen: boolean) => Promise<FeedbackSendResult>;
+  onSend: (type: FeedbackType, message: string) => Promise<FeedbackSendResult>;
   onDone: () => void;
   /** The Ideas tab's content (see and vote); undefined = no tabs. */
   ideasBoard?: ReactNode;
   /** Posts the sent feedback to the Ideas board; undefined = signed out or no cloud. */
   onPostIdea?: (message: string) => Promise<string>;
+  /** The masked name the idea shows (to...rk / Anon); null = signed out. */
+  shownAs: string | null;
 }) {
   const t = useTheme();
   const [tab, setTab] = useState<'send' | 'ideas'>('send');
   const [type, setType] = useState<FeedbackType>('BUG');
   const [message, setMessage] = useState('');
-  const [includeScreen, setIncludeScreen] = useState(true);
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -136,7 +127,7 @@ function FeedbackSheet({
     setSending(true);
     let r: FeedbackSendResult;
     try {
-      r = await onSend(type, message, includeScreen);
+      r = await onSend(type, message);
     } catch {
       r = { kind: 'Failed', message: FeedbackMessages.FAILED };
     }
@@ -220,13 +211,12 @@ function FeedbackSheet({
                   {message.length} / {FeedbackLimits.MESSAGE_MAX}
                 </Text>
               </View>
-              <Check checked={includeScreen} label={`Include screen name (${screen})`} onToggle={() => setIncludeScreen(!includeScreen)} />
               {onPostIdea !== undefined && (
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>
-                  This also goes on the Ideas board, where everyone signed in can see it with your first name and vote on it once it has been reviewed. Your email and phone details stay private.
+                  This also goes on the Ideas board, where everyone signed in can see it and vote on it once it has been reviewed. It shows your name as {shownAs ?? 'Anon'}. Your email and phone details stay private.
                 </Text>
               )}
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>We also send the app version, phone model and Android version (and your account, if you&apos;re signed in).</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>We also send the screen you were on, the app version, phone model and Android version (and your account, if you&apos;re signed in).</Text>
               {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
               <View style={styles.buttons}>
                 <View style={{ flex: 1 }}>
@@ -313,8 +303,6 @@ const styles = StyleSheet.create({
   typePill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.xs },
   input: { borderWidth: 1, borderRadius: radius.md, minHeight: 110, padding: space.md, textAlignVertical: 'top', fontSize: 16 },
   counterRow: { flexDirection: 'row', paddingHorizontal: space.sm },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
-  box: { width: 22, height: 22, borderRadius: 4, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   buttons: { flexDirection: 'row', gap: space.md, paddingBottom: space.lg },
   button: { borderWidth: 1, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
   mineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingVertical: space.xs },
