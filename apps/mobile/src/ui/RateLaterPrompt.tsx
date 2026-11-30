@@ -5,6 +5,7 @@ import { MakeTime, type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './typography';
+import { FaceRating } from './faces';
 import { rateLater } from '../services/notifications';
 import { useStateFlow } from './hooks';
 import { radius, space, useTheme } from './theme';
@@ -64,11 +65,7 @@ export function RateLaterPrompt({ data }: { data: DataContainer }) {
           </Text>
           <Text style={{ color: t.onSurfaceVariant }}>How did you like the meal itself?</Text>
           <View style={styles.stars}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <Pressable key={n} onPress={() => setStars(n)} accessibilityRole="button" accessibilityLabel={`${n} ${n === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: stars === n }} hitSlop={6}>
-                <Text style={{ fontSize: 36, color: (stars ?? 0) >= n ? t.tertiary : t.outlineVariant }}>★</Text>
-              </Pressable>
-            ))}
+            <FaceRating rating={stars} size={32} onRate={setStars} />
           </View>
           {made !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{made}</Text>}
           <View style={styles.actions}>

@@ -16,7 +16,8 @@ import { useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from './typography';
 import { Button } from './components';
-import { radius, space, useTheme } from './theme';
+import { radius, space, useTheme } from './theme';
+import { Icon } from './icons';
 
 const TERMS_URL = 'https://recipe-14bb2.web.app/terms';
 
@@ -126,7 +127,7 @@ export function ReportAnswerButton({ safety, signedIn, kind, answer }: { safety:
   return (
     <>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
-        <Text style={{ color: t.primary, fontSize: 13 }}>⚑ {SafetyText.reportAnswer}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="flag_outlined" size={16} color={t.primary} /><Text style={{ color: t.primary, fontSize: 13 }}>{SafetyText.reportAnswer}</Text></View>
       </Pressable>
       {open && <ReportModal safety={safety} base={ContentReports.of('aiAnswer', `ai/${kind}`, { kind, excerpt: answer() })} title={SafetyText.reportAnswer} onClose={() => setOpen(false)} />}
     </>

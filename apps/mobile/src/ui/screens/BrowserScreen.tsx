@@ -13,7 +13,8 @@ import { Text, TextInput } from '../typography';
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
 import { BackBar, Button } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 /** What the screen calls on the web view. */
 interface WebHandle {
@@ -141,10 +142,10 @@ export function BrowserScreen({
       <BackBar title={BrowserText.title} onBack={onClose} />
       <View style={styles.bar}>
         <Pressable onPress={() => web.current?.goBack()} disabled={!canBack} accessibilityRole="button" accessibilityLabel="Back" style={styles.icon}>
-          <Text style={{ fontSize: 20, color: canBack ? t.onSurface : t.outlineVariant }}>←</Text>
+          <Icon name="arrow_back_rounded" size={24} color={canBack ? t.onSurface : t.outlineVariant} />
         </Pressable>
         <Pressable onPress={() => web.current?.goForward()} disabled={!canForward} accessibilityRole="button" accessibilityLabel="Forward" style={styles.icon}>
-          <Text style={{ fontSize: 20, color: canForward ? t.onSurface : t.outlineVariant }}>→</Text>
+          <Icon name="arrow_forward_rounded" size={24} color={canForward ? t.onSurface : t.outlineVariant} />
         </Pressable>
         <TextInput
           value={address}
@@ -164,7 +165,7 @@ export function BrowserScreen({
           style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
         />
         <Pressable onPress={() => web.current?.reload()} disabled={source === null} accessibilityRole="button" accessibilityLabel="Reload" style={styles.icon}>
-          <Text style={{ fontSize: 20, color: source !== null ? t.onSurface : t.outlineVariant }}>⟳</Text>
+          <Icon name="refresh_rounded" size={24} color={source !== null ? t.onSurface : t.outlineVariant} />
         </Pressable>
       </View>
       <View style={{ height: 3, backgroundColor: 'transparent' }}>

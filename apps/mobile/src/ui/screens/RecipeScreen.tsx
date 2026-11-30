@@ -1,12 +1,14 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
+import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, ProteinGuess, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
-import { Icon } from '../icons';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Icon, type IconName } from '../icons';
 import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
+import { Checkbox, EaseRow, FaceRating, PickMenu, ratingWord } from '../faces';
+import { FeedbackButton } from '../feedback';
 import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
 import { useObserved, useStateFlow } from '../hooks';
@@ -63,6 +65,9 @@ export function RecipeScreen({
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   const [addingToDay, setAddingToDay] = useState(false);
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const [proteinMenu, setProteinMenu] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   if (recipe === null) {
     return (
@@ -155,26 +160,57 @@ export function RecipeScreen({
       },
     ]);
 
+  const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
+  const toggleFavorite = (): void => {
+    data.recipes.toggleFavorite(recipe.id);
+  };
+  const favoriteLabel = recipe.favorite ? 'Remove from favorites' : 'Add to favorites';
+  const heart: IconName = recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded';
+  const stats: Array<[string, number]> = [];
+  for (const [label, m] of [['Prep', recipe.prepMinutes], ['Cook', recipe.cookMinutes], ['Total', effectiveTotalMinutes(recipe)]] as Array<[string, number | null]>) {
+    if (m !== null && m > 0) stats.push([label, m]);
+  }
+
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar
-        title={recipe.title}
-        onBack={onBack}
-        right={
-          <Pressable
-            onPress={() => data.recipes.toggleFavorite(recipe.id)}
-            accessibilityRole="button"
-            accessibilityLabel={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            hitSlop={12}
-            style={{ paddingHorizontal: space.md }}
-          >
-            <Icon name={recipe.favorite ? 'heart' : 'heart-outline'} size={26} color={t.primary} />
-          </Pressable>
-        }
-      />
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xl * 2 }}>
-        {src !== null && <Image source={src} style={styles.hero} accessibilityIgnoresInvertColors />}
-        {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
+      {src === null && (
+        <BackBar
+          title={recipe.title}
+          onBack={onBack}
+          right={
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
+              </Pressable>
+              <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                <Icon name={heart} size={26} color={t.primary} />
+              </Pressable>
+            </View>
+          }
+        />
+      )}
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 120 }}
+        scrollEventThrottle={32}
+        // Flutter's _CollapsingHeader: past the photo, a compact bar (back, title, share, favourite, Feedback) takes over.
+        onScroll={(e) => {
+          const past = src !== null && e.nativeEvent.contentOffset.y > e.nativeEvent.layoutMeasurement.width / 1.5 - 80;
+          if (past !== collapsed) setCollapsed(past);
+        }}
+      >
+        {src !== null && (
+          // Flutter's _Hero: the photo edge to edge under the status bar, with white round buttons along its foot.
+          <View>
+            <Image source={src} style={styles.hero} accessibilityIgnoresInvertColors />
+            <View style={styles.heroButtons}>
+              <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
+              <View style={{ flex: 1 }} />
+              <HeroButton icon="ios_share_rounded" label="Share recipe" onPress={share} color={t.onSurface} />
+              <HeroButton icon={heart} label={favoriteLabel} onPress={toggleFavorite} color={recipe.favorite ? t.primary : t.onSurface} />
+              <FeedbackButton screen="Recipe" color={t.onSurface} pill="#FFFFFF" />
+            </View>
+          </View>
+        )}
         <View style={styles.body}>
           {AdaptLogic.hasBanner(recipe.notes) && (
             <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: t.tertiaryContainer }}>
@@ -185,45 +221,99 @@ export function RecipeScreen({
             </View>
           )}
           <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
+          {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>From {recipe.sourceName}</Text>}
+          {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
-          <Text style={{ color: t.onSurfaceVariant }}>
-            {[
-              recipe.prepMinutes !== null ? `Prep ${recipe.prepMinutes} min` : null,
-              recipe.cookMinutes !== null ? `Cook ${recipe.cookMinutes} min` : null,
-              recipe.yieldText,
-              recipe.sourceName,
-            ]
-              .filter((x) => x !== null)
-              .join(' · ')}
-          </Text>
 
-          <View style={styles.stars} accessibilityLabel={`Rating ${recipe.rating ?? 0} of 5`}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <Pressable key={n} onPress={() => data.recipes.setRating(recipe.id, recipe.rating === n ? null : n)} accessibilityRole="button" accessibilityLabel={`${n} stars`} hitSlop={6}>
-                <Text style={{ fontSize: 26, color: (recipe.rating ?? 0) >= n ? t.tertiary : t.outlineVariant }}>★</Text>
+          <View style={styles.metaRow}>
+            <FaceRating rating={recipe.rating} size={30} onRate={(n) => data.recipes.setRating(recipe.id, recipe.rating === n ? null : n)} />
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
+              {recipe.rating !== null ? `You: ${ratingWord(recipe.rating)}` : 'Tap to rate'}
+            </Text>
+            {recipe.rating !== null && (
+              <Pressable onPress={() => data.recipes.setRating(recipe.id, null)} accessibilityRole="button" accessibilityLabel="Clear your rating" style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
+                <Text style={{ color: t.primary, fontWeight: '700', fontSize: 16 }}>Clear</Text>
               </Pressable>
-            ))}
+            )}
           </View>
+          <View style={styles.metaRow}>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>How easy</Text>
+            <EaseRow ease={recipe.easeRating} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>Protein</Text>
+            <Pressable onPress={() => setProteinMenu(true)} accessibilityRole="button" accessibilityLabel="Change the main protein" style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm }}>
+              <Text style={{ color: t.primary, fontWeight: '700', fontSize: 17 }}>{recipe.protein === null ? `${ProteinGuess.of(recipe)} (guessed)` : ProteinGuess.of(recipe)}</Text>
+              <Icon name="arrow_drop_down_rounded" size={26} color={t.primary} />
+            </Pressable>
+          </View>
+          <PickMenu
+            visible={proteinMenu}
+            title="Main protein"
+            options={ProteinGuess.names.map((n) => ({ value: n, label: n }))}
+            selected={ProteinGuess.of(recipe)}
+            onPick={(n) => data.recipes.setProtein(recipe.id, n)}
+            onClose={() => setProteinMenu(false)}
+          />
+          {stats.length > 0 && (
+            <View style={styles.statRow}>
+              {stats.map(([label, m], i) => (
+                <View key={label} style={[styles.stat, i === 0 ? { paddingLeft: 0 } : { borderLeftWidth: 1, borderLeftColor: t.outlineVariant }]}>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>{label}</Text>
+                  <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }}>{minutesText(m)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+          {recipe.yieldText !== null && recipe.yieldText.trim() !== '' && <Text style={{ color: t.onSurfaceVariant }}>Makes {recipe.yieldText}</Text>}
 
           <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>INGREDIENTS</Text>
             {base !== null && shownServings !== null && (
               <View style={styles.stepper}>
-                <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityLabel="Fewer servings" hitSlop={8}>
-                  <Text style={[styles.stepperButton, { color: t.primary }]}>−</Text>
+                <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityRole="button" accessibilityLabel="Fewer servings" style={[styles.round, { borderColor: t.onSurface }]}>
+                  <Icon name="remove_rounded" size={24} color={t.onSurface} />
                 </Pressable>
-                <Text style={{ color: t.onSurface }}>{shownServings} servings</Text>
-                <Pressable onPress={() => setServings(shownServings + 1)} accessibilityLabel="More servings" hitSlop={8}>
-                  <Text style={[styles.stepperButton, { color: t.primary }]}>+</Text>
+                <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700' }}>Serves {shownServings}</Text>
+                <Pressable onPress={() => setServings(shownServings + 1)} accessibilityRole="button" accessibilityLabel="More servings" style={[styles.round, { borderColor: t.onSurface }]}>
+                  <Icon name="add_rounded" size={24} color={t.onSurface} />
                 </Pressable>
               </View>
             )}
           </View>
-          {recipe.ingredients.map((ing, i) => (
-            <Text key={i} style={[styles.line, { color: t.onSurface }]}>
-              • {displayFull(IngredientFormatter.display(ing, factor, units))}
-            </Text>
-          ))}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginTop: space.sm }}>
+            {base !== null && shownServings !== null && shownServings !== base && (
+              <Pressable onPress={() => setServings(null)} accessibilityRole="button" style={{ flex: 1 }}>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                  Scaled from {base} · <Text style={{ color: t.primary, fontWeight: '700' }}>Reset</Text>
+                </Text>
+              </Pressable>
+            )}
+            <View style={[styles.segmented, { backgroundColor: t.surfaceContainer }]}>
+              {(['US', 'METRIC'] as const).map((u) => (
+                <Pressable key={u} onPress={() => data.settings.setUnitSystem(u)} accessibilityRole="button" accessibilityState={{ selected: units === u }} style={[styles.segment, units === u && { backgroundColor: t.surface }]}>
+                  <Text style={{ color: units === u ? t.onSurface : t.onSurfaceVariant, fontSize: 15 }}>{u === 'US' ? 'US' : 'Metric'}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+          {recipe.ingredients.map((ing, i) => {
+            const on = ticked.has(i);
+            const toggle = (): void => {
+              const next = new Set(ticked);
+              if (on) next.delete(i);
+              else next.add(i);
+              setTicked(next);
+            };
+            return (
+              <Pressable key={i} onPress={toggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.ingredient}>
+                <Checkbox checked={on} />
+                <Text style={[styles.line, { color: on ? t.onSurfaceVariant : t.onSurface, flex: 1, textDecorationLine: on ? 'line-through' : 'none' }]}>
+                  {displayFull(IngredientFormatter.display(ing, factor, units))}
+                </Text>
+              </Pressable>
+            );
+          })}
 
           <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
@@ -268,7 +358,6 @@ export function RecipeScreen({
           )}
 
           <View style={styles.actions}>
-            {steps.length > 0 && <Button label="Start cooking" onPress={() => setCooking(true)} />}
             {addingToDay ? (
               <AddToDay
                 data={data}
@@ -293,8 +382,54 @@ export function RecipeScreen({
           </View>
         </View>
       </ScrollView>
+      {src !== null && collapsed && (
+        <View style={styles.compact}>
+          <BackBar
+            title={recipe.title}
+            onBack={onBack}
+            right={
+              <View style={{ flexDirection: 'row' }}>
+                <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                  <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
+                </Pressable>
+                <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                  <Icon name={heart} size={26} color={t.primary} />
+                </Pressable>
+              </View>
+            }
+          />
+        </View>
+      )}
+      {steps.length > 0 && (
+        // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
+        <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
+          <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
+          <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
+        </Pressable>
+      )}
     </View>
   );
+}
+
+function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: string; onPress: () => void; color: string }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.heroButton, { opacity: pressed ? 0.85 : 1 }]}>
+      <Icon name={icon} size={28} color={color} />
+    </Pressable>
+  );
+}
+
+const minutesText = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`);
+
+/** Flutter shareTextOf (or the title and the link, when the recipe came from one). */
+function shareTextOf(r: Recipe): string {
+  const url = r.sourceUrl !== null && /^https?:\/\//i.test(r.sourceUrl.trim()) ? r.sourceUrl.trim() : null;
+  if (url !== null) return `${r.title}\n${url}`;
+  const out: string[] = [r.title];
+  if (r.description.trim() !== '') out.push('', r.description);
+  if (r.ingredients.length > 0) out.push('', 'Ingredients', ...r.ingredients.map((i) => `- ${i.raw}`));
+  if (r.steps.length > 0) out.push('', 'Steps', ...r.steps.map((s, i) => `${i + 1}. ${s.text}`));
+  return out.join('\n');
 }
 
 function logCook(data: DataContainer, r: Recipe): string {
@@ -307,15 +442,24 @@ const styles = StyleSheet.create({
   simplify: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.md, padding: space.md },
   fill: { flex: 1 },
   // height: undefined, or a bundled sample photo keeps its own pixel height and fills the screen.
-  hero: { width: '100%', height: undefined, aspectRatio: 4 / 3 },
-  credit: { fontSize: 12, paddingHorizontal: space.lg, paddingTop: 4 },
+  hero: { width: '100%', height: undefined, aspectRatio: 3 / 2 },
+  heroButtons: { position: 'absolute', left: space.lg, right: space.sm, bottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  heroButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', elevation: 2 },
+  credit: { fontSize: 14 },
   body: { padding: space.lg, gap: space.sm },
-  h1: { ...display.recipeTitle },
+  h1: { ...display.recipeTitle, fontSize: display.recipeTitle.fontSize * 1.25, lineHeight: display.recipeTitle.fontSize * 1.32 },
   h2: { ...display.section, marginTop: space.lg },
-  stars: { flexDirection: 'row', gap: 4, marginTop: space.sm },
-  sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.pill },
-  stepperButton: { fontSize: 24, paddingHorizontal: space.sm },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  statRow: { flexDirection: 'row', marginTop: space.md },
+  stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  segmented: { flexDirection: 'row', borderRadius: radius.pill, padding: 3 },
+  segment: { paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill },
+  ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  compact: { position: 'absolute', top: 0, left: 0, right: 0 },
+  cookFab: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
   stepNumber: { fontSize: 18, fontWeight: '700', width: 24 },

@@ -71,7 +71,7 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
   return (
     <View style={[styles.backBar, { paddingTop: topInset + space.sm, backgroundColor: t.surface, borderBottomColor: t.outlineVariant }]}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={styles.backButton}>
-        <Icon name="arrow-left" size={26} color={t.onSurface} />
+        <Icon name="arrow_back_rounded" size={26} color={t.onSurface} />
       </Pressable>
       <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1} accessibilityRole="header" accessibilityLabel={title}>
         {title.toUpperCase()}

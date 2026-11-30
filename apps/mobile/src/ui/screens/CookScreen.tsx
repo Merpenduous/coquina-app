@@ -3,7 +3,7 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from '../typography';
@@ -14,6 +14,8 @@ import { BackBar, Button } from '../components';
 import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
+import { EaseRow } from '../faces';
 
 /** Cook Together's hooks into Cook mode (Flutter CookTogetherHooks); absent = ordinary cooking. */
 export interface CookTogetherHooks {
@@ -184,7 +186,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
       <BackBar title={recipe.title} onBack={leave} right={<HandsFreeButton on={voice.on} onPress={() => void voice.toggle()} color={t.onSurface} />} />
       {together?.banner != null && (
         <View style={[styles.banner, { backgroundColor: t.surfaceContainerHigh }]}>
-          <Text style={{ color: t.onSurface }}>👥 {together.banner}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="groups_rounded" size={20} color={t.onSurface} /><Text style={{ color: t.onSurface, flexShrink: 1 }}>{together.banner}</Text></View>
         </View>
       )}
       {onMadeIt ? (
@@ -194,22 +196,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
           </Text>
           <Text style={{ color: t.onSurface, fontSize: 18, textAlign: 'center' }}>How easy was {recipe.title} to make?</Text>
           <View style={styles.easeRow}>
-            {EASE_LEVELS.map((l) => {
-              const picked = EaseLevels.of(ease) === l;
-              return (
-                <Pressable
-                  key={l}
-                  onPress={() => setEase(EaseLevels.stored(l))}
-                  accessibilityRole="button"
-                  accessibilityLabel={`How easy: ${EaseLevels.label(l)}`}
-                  accessibilityState={{ selected: picked }}
-                  style={[styles.ease, { borderColor: picked ? t.primary : 'transparent', opacity: ease === null || picked ? 1 : 0.45 }]}
-                >
-                  <Text style={{ fontSize: picked ? 28 : 24 }}>{'😄'.repeat(EaseLevels.faces(l))}</Text>
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{EaseLevels.label(l)}</Text>
-                </Pressable>
-              );
-            })}
+            <EaseRow ease={ease} onPick={setEase} />
           </View>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? "We'll ask how it tasted in half an hour." : `${EaseLevels.label(EaseLevels.of(ease)!)} to make`}</Text>
           <TextInput
@@ -233,11 +220,11 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
                 accessibilityLabel="Remove photo"
                 style={[styles.removePhoto, { backgroundColor: t.surfaceContainerHigh }]}
               >
-                <Text style={{ color: t.onSurface, fontSize: 18 }}>✕</Text>
+                <Icon name="close_rounded" size={20} color={t.onSurface} />
               </Pressable>
             </View>
           ) : (
-            <Button label={photoBusy ? 'Adding photo…' : '📷 Add a photo'} kind="outlined" onPress={() => void addPhoto()} />
+            <Button label={photoBusy ? 'Adding photo…' : 'Add a photo'} kind="outlined" onPress={() => void addPhoto()} />
           )}
           <View style={{ flexDirection: 'row', gap: space.md }}>
             <View style={{ flex: 1 }}>
@@ -286,14 +273,14 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
           const extra = pending.get(key) ?? 0;
           return (
             <View key={key} style={[styles.card, { backgroundColor: t.surfaceContainer }]}>
-              <Text numberOfLines={1} style={[styles.cardName, { color: t.onSurface }]}>⏱ {f.label}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="timer_rounded" size={18} color={t.onSurface} /><Text numberOfLines={1} style={[styles.cardName, { color: t.onSurface, flexShrink: 1 }]}>{f.label}</Text></View>
               <View style={styles.cardRow}>
                 <Text style={[styles.cardTime, { color: t.onSurface }]}>{timerDuration(f.seconds + extra)}</Text>
                 <TimeButton minutes={-1} label={f.label} color={t.primary} enabled={f.seconds + extra > 60} onPress={() => timerManager.takePending(key, 60, f.seconds)} />
                 <TimeButton minutes={1} label={f.label} color={t.primary} onPress={() => timerManager.addPending(key, 60)} />
                 <TimeButton minutes={5} label={f.label} color={t.primary} onPress={() => timerManager.addPending(key, 300)} />
                 <Pressable onPress={() => startTimer(f, key)} accessibilityRole="button" accessibilityLabel={`Start the ${kotlinLowercase(f.label)} timer`} style={styles.play}>
-                  <Text style={{ color: t.primary, fontSize: 22 }}>▶</Text>
+                  <Icon name="play_arrow_rounded" size={28} color={t.primary} />
                 </Pressable>
               </View>
             </View>
@@ -325,7 +312,7 @@ function Warning({ text, detail, onAllow }: { text: string; detail: string; onAl
   return (
     <View style={[styles.warning, { backgroundColor: t.tertiaryContainer }]}>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: t.onSurface, fontWeight: '700' }}>⏰ {text}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="alarm_on_rounded" size={20} color={t.onSurface} /><Text style={{ color: t.onSurface, fontWeight: '700', flexShrink: 1 }}>{text}</Text></View>
         <Text style={{ color: t.onSurfaceVariant }}>{detail}</Text>
       </View>
       <Pressable onPress={onAllow} accessibilityRole="button" style={styles.play}>
@@ -365,7 +352,7 @@ function TimerCard({ timer, now, highlighted }: { timer: KitchenTimer; now: numb
   return (
     <View style={[styles.card, { backgroundColor: bg, borderColor: highlighted ? t.primary : 'transparent', borderWidth: 2 }]}>
       <Pressable onPress={menu} onLongPress={menu} accessibilityRole="button" accessibilityHint="Timer options">
-        <Text numberOfLines={1} style={[styles.cardName, { color: fg }]}>⏱ {timer.label}  ⋮</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="timer_rounded" size={18} color={fg} /><Text numberOfLines={1} style={[styles.cardName, { color: fg, flexShrink: 1 }]}>{timer.label}</Text><Icon name="more_vert_rounded" size={18} color={fg} /></View>
       </Pressable>
       <View style={styles.cardRow}>
         <Text style={[styles.cardTime, { color: fg }]}>{finished ? 'done' : timerClock(KitchenTimers.remainingSeconds(timer, now))}</Text>
@@ -374,7 +361,7 @@ function TimerCard({ timer, now, highlighted }: { timer: KitchenTimer; now: numb
         <TimeButton minutes={5} label={timer.label} color={fg} onPress={() => timerManager.addTime(timer.id, 300)} />
         {finished && (
           <Pressable onPress={() => timerManager.dismiss(timer.id)} accessibilityRole="button" accessibilityLabel={`Dismiss the ${kotlinLowercase(timer.label)} timer`} style={styles.play}>
-            <Text style={{ color: fg, fontSize: 18 }}>✕</Text>
+            <Icon name="close_rounded" size={20} color={fg} />
           </Pressable>
         )}
       </View>

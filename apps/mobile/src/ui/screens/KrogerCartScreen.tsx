@@ -16,7 +16,8 @@ import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Style
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 const toast = (m: string): void => (Platform.OS === 'android' ? ToastAndroid.show(m, ToastAndroid.SHORT) : Alert.alert(m));
 
@@ -47,7 +48,7 @@ export function KrogerCartScreen({ api, items, onBack, onSent }: { api: KrogerAp
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.sm }}>
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13, paddingTop: space.sm }}>{KrogerCartWords.intro}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Text style={{ fontSize: 18 }}>🏪</Text>
+          <Icon name="storefront_rounded" size={22} color={t.onSurfaceVariant} />
           <Text style={{ flex: 1, color: t.onSurface }}>{status.store === null ? KrogerCartWords.pickStore : KrogerLocations.line(status.store)}</Text>
           <Pressable onPress={() => setPickingStore(true)} accessibilityRole="button" style={{ padding: space.sm }}>
             <Text style={{ color: t.primary, fontWeight: '600' }}>{status.store === null ? 'Pick store' : 'Change'}</Text>
@@ -74,7 +75,7 @@ export function KrogerCartScreen({ api, items, onBack, onSent }: { api: KrogerAp
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{KrogerCartWords.sub(l)}</Text>
             </View>
             <Pressable onPress={() => vm.toggle(l.item.id)} accessibilityRole="button" accessibilityLabel={l.removed ? `Put ${l.item.name} back` : `Take ${l.item.name} out`} style={{ padding: space.sm }}>
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>{l.removed ? '↶' : '✕'}</Text>
+              <Icon name={l.removed ? 'undo_rounded' : 'close_rounded'} size={24} color={t.onSurfaceVariant} />
             </Pressable>
           </Pressable>
         ))}

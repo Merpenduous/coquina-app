@@ -13,7 +13,8 @@ import { Button, Empty, TabBar } from '../components';
 import { useObserved } from '../hooks';
 import { FillWeek } from './FillWeek';
 import { FamilyToggle, FamilyWishes } from './FamilyParts';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -51,13 +52,13 @@ export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOp
       {family != null && <FamilyWishes family={family} />}
       <View style={styles.weekRow}>
         <Pressable onPress={() => setWeekStart(weekStart - 7)} accessibilityLabel="Previous week" hitSlop={10}>
-          <Text style={[styles.arrow, { color: t.primary }]}>‹</Text>
+          <View style={styles.arrow}><Icon name="chevron_left_rounded" size={32} color={t.primary} /></View>
         </Pressable>
         <Text style={[styles.weekTitle, { color: t.onSurface }]}>
           {weekStart === mondayOf(today) ? 'This week' : `Week of ${label(weekStart).split(', ')[1]}`}
         </Text>
         <Pressable onPress={() => setWeekStart(weekStart + 7)} accessibilityLabel="Next week" hitSlop={10}>
-          <Text style={[styles.arrow, { color: t.primary }]}>›</Text>
+          <View style={styles.arrow}><Icon name="chevron_right_rounded" size={32} color={t.primary} /></View>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>

@@ -22,7 +22,8 @@ import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { VoiceSettings } from './VoiceSettings';
-import { BlockedPeopleSection } from '../safetyUi';
+import { BlockedPeopleSection } from '../safetyUi';
+import { Icon } from '../icons';
 
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
@@ -140,7 +141,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Family</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.</Text>
             </View>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+            <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
         <Pressable onPress={() => setExportOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
@@ -148,7 +149,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPORT_LABEL}</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{EXPORT_BODY}</Text>
           </View>
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+          <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
         </Pressable>
         {exportOpen && <ExportDialog data={data} onClose={() => setExportOpen(false)} />}
         <Pressable onPress={() => setCookbookOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
@@ -156,7 +157,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{COOKBOOK_LABEL}</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{COOKBOOK_BODY}</Text>
           </View>
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+          <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
         </Pressable>
         {cookbookOpen && <CookbookDialog data={data} onClose={() => setCookbookOpen(false)} />}
         {cloud !== null && (
@@ -165,7 +166,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Ideas board</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>See what others would like Coquina to do, vote, and share your own.</Text>
             </View>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+            <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
         {user !== null && cloud !== null && (
@@ -192,7 +193,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Your actions</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>How many advanced feature actions you have, and the packs.</Text>
             </View>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 20 }}>›</Text>
+            <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
         <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
