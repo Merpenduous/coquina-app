@@ -139,26 +139,141 @@ export class RecipeDecoder {
 /** Unchanged rows give the very same objects back, so this costs nothing. */
 const sameObjects = (a: readonly Recipe[], b: readonly Recipe[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** More changed rows than this at once (an import, a sync after a long time away) and the whole list is read again. */
+const MAX_ROWS_READ_ALONE = 100;
+/** More lists than this (all recipes, my box, a few others) and a further one is read straight from the table. */
+const MAX_LISTS_KEPT = 6;
+
+interface KeptList {
+  /** Null = every recipe (RecipeDao.all); else that box. */
+  readonly boxId: string | null;
+  recipes: readonly Recipe[];
+  readonly watchers: Set<(rs: Recipe[]) => void>;
+}
+
+/** The recipe lists the screens watch (every recipe, my box), read once and shared.
+ *
+ * Before this, every watcher ran its own `SELECT *` of the whole table after every write: with the Recipes tab, the
+ * Pantry tab and the photo backup watching, one tap on a heart read 951 recipes' JSON out of the database three times
+ * (37 ms on a PC, far more on a phone, where every string crosses into JavaScript). Now a write tells this which rows
+ * it changed (RecipeDatabase.onRows); the lists are brought up to date once, by reading the ids in order and only the
+ * changed rows whole, and every watcher is given the same result. A write that cannot name its rows, a rollback, or a
+ * big batch reads the lists whole again, exactly as before. The statements are RecipeDao's own, so the order of the
+ * lists is the order it always was.
+ *
+ * It is correct at any moment, not only after a transaction: a read brings the lists up to date first, so code that
+ * writes and then reads inside one transaction sees its own writes. */
+class RecipeLists {
+  private readonly lists = new Map<string, KeptList>();
+  private readonly byId = new Map<string, Recipe>();
+  /** Rows changed since the lists were last brought up to date; 'all' = cannot say which. */
+  private stale: Set<string> | 'all' = new Set();
+  private listening = false;
+
+  constructor(private readonly db: RecipeDatabase, private readonly decoder: RecipeDecoder) {}
+
+  /** The list now. A new array each time (callers sort and keep them). */
+  read(boxId: string | null): Recipe[] {
+    const list = this.list(boxId);
+    if (list === null) return this.decoder.decode(this.db.recipes.rows(boxId));
+    this.refresh();
+    return [...list.recipes];
+  }
+
+  watch(boxId: string | null, onValue: (rs: Recipe[]) => void): Closeable {
+    const list = this.list(boxId);
+    if (list === null) return this.db.watch(['recipes'], () => this.decoder.decode(this.db.recipes.rows(boxId)), onValue);
+    this.refresh();
+    list.watchers.add(onValue);
+    onValue([...list.recipes]);
+    return { close: () => void list.watchers.delete(onValue) };
+  }
+
+  private list(boxId: string | null): KeptList | null {
+    const key = boxId === null ? 'all' : `box:${boxId}`;
+    const kept = this.lists.get(key);
+    if (kept !== undefined) return kept;
+    if (this.lists.size >= MAX_LISTS_KEPT) return null;
+    if (!this.listening) {
+      this.listening = true;
+      this.db.onRows('recipes', (ids) => this.changed(ids));
+      // After each write (or the outermost transaction): once for all the lists, then every watcher.
+      this.db.watch(['recipes'], () => null, () => this.emit());
+    }
+    this.refresh(); // what is already kept is current before a list joins
+    const list: KeptList = { boxId, recipes: this.readWhole(boxId), watchers: new Set() };
+    this.lists.set(key, list);
+    return list;
+  }
+
+  private changed(ids: readonly string[] | null): void {
+    if (this.stale === 'all') return;
+    if (ids === null) this.stale = 'all';
+    else for (const id of ids) this.stale.add(id);
+  }
+
+  private emit(): void {
+    this.refresh();
+    for (const list of [...this.lists.values()]) {
+      for (const w of [...list.watchers]) if (list.watchers.has(w)) w([...list.recipes]);
+    }
+  }
+
+  private readWhole(boxId: string | null): Recipe[] {
+    const recipes = this.decoder.decode(this.db.recipes.rows(boxId));
+    for (const r of recipes) this.byId.set(r.id, r);
+    return recipes;
+  }
+
+  private refresh(): void {
+    const stale = this.stale;
+    if (stale !== 'all' && stale.size === 0) return;
+    this.stale = new Set();
+    if (stale === 'all' || stale.size > MAX_ROWS_READ_ALONE) {
+      this.byId.clear();
+      for (const list of this.lists.values()) list.recipes = this.readWhole(list.boxId);
+      return;
+    }
+    const rows = this.db.recipes.byIds([...stale]);
+    const fresh = this.decoder.decode(rows);
+    for (const id of stale) this.byId.delete(id);
+    for (const r of fresh) this.byId.set(r.id, r);
+    for (const list of this.lists.values()) {
+      const out: Recipe[] = [];
+      let whole = false;
+      for (const id of this.db.recipes.ids(list.boxId)) {
+        const r = this.byId.get(id);
+        if (r === undefined) {
+          whole = true; // a row this never saw: read the list as before
+          break;
+        }
+        out.push(r);
+      }
+      list.recipes = whole ? this.readWhole(list.boxId) : out;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------- recipes
 
 export class RecipeRepository {
   /** Shared by every screen: a change decodes only the rows it touched. */
   readonly decoder = new RecipeDecoder();
   private readonly outbox: SyncOutboxWriter;
+  private readonly lists: RecipeLists;
 
   constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
     this.outbox = outbox ?? SyncOutboxWriter.none(db);
+    this.lists = new RecipeLists(db, this.decoder);
   }
 
   /** The box's recipes, newest change first; boxId defaults to "my-box". */
   observe(onValue: (rs: Recipe[]) => void, boxId: string = MY_BOX): Closeable {
-    const emit = distinctUntilChanged(sameObjects, onValue);
-    return this.db.recipes.observeBox(boxId, (rows) => emit(this.decoder.decode(rows)));
+    return this.lists.watch(boxId, distinctUntilChanged(sameObjects, onValue));
   }
 
   observeAll(onValue: (rs: Recipe[]) => void): Closeable {
-    const emit = distinctUntilChanged(sameObjects, onValue);
-    return this.db.recipes.observeAll((rows) => emit(this.decoder.decode(rows)));
+    return this.lists.watch(null, distinctUntilChanged(sameObjects, onValue));
   }
 
   observeOne(id: string, onValue: (r: Recipe | null) => void): Closeable {
@@ -177,7 +292,7 @@ export class RecipeRepository {
   }
 
   all(): Recipe[] {
-    return this.decoder.decode(this.db.recipes.all());
+    return this.lists.read(null);
   }
 
   count(): number {
