@@ -98,7 +98,7 @@ export function PickMenu<T>({ visible, title, options, selected, onPick, onClose
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
         <Pressable style={[styles.menu, { backgroundColor: t.surface }]} onPress={() => {}}>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 14, paddingHorizontal: space.lg, paddingVertical: space.sm }}>{title}</Text>
-          <ScrollView style={{ maxHeight: 420 }}>
+          <ScrollView style={{ maxHeight: 420, flexGrow: 0 }}>
             {options.map((o) => (
               <Pressable
                 key={o.label}
