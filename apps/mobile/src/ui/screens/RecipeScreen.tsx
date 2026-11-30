@@ -10,7 +10,7 @@ import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
-import { RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
+import { FAB_SIZE, RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
 import { passFor, SimplifyMenu, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -177,10 +177,6 @@ export function RecipeScreen({
     ]);
 
   const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
-  // Todd (2026-11-30): the chef's hat holds Add to a day, grocery list, Sounds good, the heart and Share.
-  const actions = (look: 'hero' | 'bar'): React.ReactNode => (
-    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} adapt={advanced && !adaptOff ? onAdapt : null} />
-  );
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
   const stats: Array<[string, number]> = [];
@@ -194,7 +190,6 @@ export function RecipeScreen({
         <BackBar
           title={recipe.title}
           onBack={onBack}
-          right={actions('bar')}
         />
       )}
       <ScrollView
@@ -213,7 +208,6 @@ export function RecipeScreen({
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
-              {actions('hero')}
               <FeedbackButton screen="Recipe" color={t.onSurface} pill="#FFFFFF" />
             </View>
           </View>
@@ -361,18 +355,20 @@ export function RecipeScreen({
           <BackBar
             title={recipe.title}
             onBack={onBack}
-            right={actions('bar')}
           />
         </View>
       )}
       <RecipeFlash message={flash} setMessage={setFlash} />
-      {steps.length > 0 && (
-        // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
-        <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-          <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
-          <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
-        </Pressable>
-      )}
+      {/* Todd (2026-11-30): bottom right, the chef's hat (Add to a day, grocery list, Sounds good, favorite, Share,
+          Adapt) beside Start cooking, which is just its ladle now; both a little larger than the old 64. */}
+      <View style={styles.fabs} pointerEvents="box-none">
+        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} />
+        {steps.length > 0 && (
+          <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
+            <Icon name="soup_kitchen_rounded" size={40} color={t.onPrimary} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -452,7 +448,8 @@ const styles = StyleSheet.create({
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },
-  cookFab: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
+  fabs: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  cookFab: { width: FAB_SIZE, height: FAB_SIZE, borderRadius: 20, alignItems: 'center', justifyContent: 'center', elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
   stepNumber: { fontSize: 18, fontWeight: '700', width: 24 },
