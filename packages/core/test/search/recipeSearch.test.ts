@@ -340,7 +340,8 @@ describe('Library filters (1.0.39)', () => {
     expect(RecipeSearchQueries.setOne(beef, 'Protein', null).filters).toEqual([]);
     const all = [RecipeFilters.tag('Soup'), ...beef.filters];
     expect(filtersKey(RecipeFilters.decodeAll(RecipeFilters.encodeAll(all)))).toEqual(['Tag(name=Soup)']);
-    expect(RecipeSearchQueries.filterCount(q({ filters: all }))).toBe(1);
+    expect(RecipeSearchQueries.filterCount(q({ filters: all }))).toBe(2);
+    expect(RecipeSearchQueries.filterCount(q({ filters: [...all, RecipeFilters.favorites] }))).toBe(2);
   });
 
   test('several proteins from the Filters sheet mean any of them, still ANDed with the rest', () => {

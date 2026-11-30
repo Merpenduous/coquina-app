@@ -3,7 +3,9 @@
 // box (the group's copies open on the group recipe page).
 import {
   GroupsRepository,
+  LIBRARY_SORTS,
   LibrarySorts,
+  type LibrarySort,
   MutableStateFlow,
   MY_BOX,
   RecipeFinder,
@@ -30,9 +32,9 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
-import { Checkbox, PickMenu, type PickOption } from '../faces';
+import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
-import { Icon, type IconName } from '../icons';
+import { Icon } from '../icons';
 import { BRAND, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 
@@ -83,10 +85,7 @@ export function LibraryScreen({
   const groupId = box.isGroup ? box.id : null;
   const open = useCallback((id: string) => (groupId !== null ? onOpenGroupRecipe(groupId, id) : onOpen(id)), [groupId, onOpenGroupRecipe, onOpen]);
   const renderItem = useCallback(({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} />, [cardWidth, open]);
-  const nextSort = (): void => {
-    const all = ['recent', 'alphabetical', 'stars', 'cookTime'] as const;
-    data.settings.setLibrarySort(all[(all.indexOf(sort) + 1) % all.length]!);
-  };
+  const [sortMenu, setSortMenu] = useState(false);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -130,9 +129,14 @@ export function LibraryScreen({
       </View>
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
       <View style={styles.sortRow}>
-        <Pressable onPress={nextSort} accessibilityRole="button" style={{ flex: 1 }}>
-          <Text style={{ color: t.onSurfaceVariant }}>
-            {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'} · {LibrarySorts.label(sort)}
+        <Text style={{ color: t.onSurfaceVariant, flex: 1 }}>
+          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
+        </Text>
+        {/* Todd's ask (2026-11-30): a real button for the sort, which opens the choices instead of cycling them. */}
+        <Pressable onPress={() => setSortMenu(true)} accessibilityRole="button" accessibilityLabel={`Sort: ${LibrarySorts.label(sort)}. Tap to change.`} hitSlop={8} style={styles.sortButton}>
+          <Icon name="swap_vert_rounded" size={18} color={t.primary} />
+          <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>
+            {SORT_SHORT[sort]}
           </Text>
         </Pressable>
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
@@ -170,102 +174,96 @@ export function LibraryScreen({
       <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
         <Icon name="add_rounded" size={34} color={t.onPrimary} />
       </Pressable>
+      <PickMenu
+        visible={sortMenu}
+        title="Sort by"
+        options={LIBRARY_SORTS.map((s) => ({ value: s, label: LibrarySorts.label(s) }))}
+        selected={sort}
+        onPick={(s) => data.settings.setLibrarySort(s)}
+        onClose={() => setSortMenu(false)}
+      />
     </View>
   );
 }
 
+/** The sort button's own words; the menu uses LibrarySorts.label in full. */
+const SORT_SHORT: Record<LibrarySort, string> = { recent: 'Recent', alphabetical: 'A–Z', stars: 'Rating', cookTime: 'Cook time' };
+
 const GRID_GAP = space.lg;
 const MAX_INGREDIENT_CHIPS = 40;
 
-/** Flutter's search panel (features/search/recipe_search_panel.dart): "Ingredients" and "Meal name" ticks under the
- * search box, then Filters, Favorites, and the Ease, Time and Protein dropdowns (Todd's change 1.0.39). The rest of
- * the filters (course, lifestyle, ingredient, tags) are in the Filters sheet. */
+/** One row under the search box (Todd's ask, 2026-11-30): the Filters button on the left, the "Ingredients" and
+ * "Meal name" ticks pushed right, and the Favorites heart at the far right. Every other filter, Ease, Time and
+ * Protein included (they were dropdowns in a second row), is in the Filters sheet. */
 function SearchControls({ result, query, setQuery, shownCount }: { result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number }) {
   const t = useTheme();
-  const [menu, setMenu] = useState<'Ease' | 'Time' | 'Protein' | null>(null);
   const [sheet, setSheet] = useState(false);
-  const picked = <K extends RecipeFilter['kind']>(kind: K): Extract<RecipeFilter, { kind: K }> | null =>
-    (query.filters.find((f) => f.kind === kind) as Extract<RecipeFilter, { kind: K }> | undefined) ?? null;
-  const ease = picked('Ease');
-  const time = picked('Time');
-  // Several proteins can be on at once from the Filters sheet; the chip names one, or says how many.
-  const pickedProteins = query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : []));
-  const proteinLabel = pickedProteins.length === 0 ? null : pickedProteins.length === 1 ? pickedProteins[0] : `${pickedProteins.length} proteins`;
   const proteins = useMemo(() => {
     const present = new Set((result.all ?? []).map((r) => ProteinGuess.of(r)));
     return ProteinGuess.names.filter((n) => present.has(n));
   }, [result.all]);
   const favorites = RecipeSearchQueries.has(query, RecipeFilters.favorites);
   const count = RecipeSearchQueries.filterCount(query);
-  const options: Record<'Ease' | 'Time' | 'Protein', PickOption<RecipeFilter>[]> = {
-    Ease: [...EASE_LEVELS].reverse().map((l) => ({ value: RecipeFilters.ease(l), label: EaseLevels.label(l) })),
-    Time: TIME_BUCKETS.map((b) => ({ value: RecipeFilters.time(b), label: `${TimeBuckets.label(b)} (${TimeBuckets.note(b).toLowerCase()})` })),
-    Protein: proteins.map((n) => ({ value: RecipeFilters.protein(n), label: n })),
-  };
-  const drop = (kind: 'Ease' | 'Time' | 'Protein', label: string | null) =>
-    label !== null ? (
-      <OutlineChip key={kind} label={label} icon="close_rounded" selected onPress={() => setQuery(RecipeSearchQueries.setOne(query, kind, null))} a11y={`${kind}: ${label}. Tap to take it off.`} />
-    ) : (
-      <OutlineChip key={kind} label={kind} icon="arrow_drop_down_rounded" onPress={() => setMenu(kind)} a11y={`${kind} filter`} />
-    );
 
   return (
     <>
-      <View style={styles.ticks}>
+      <View style={styles.controlRow}>
+        <Pressable
+          onPress={() => setSheet(true)}
+          accessibilityRole="button"
+          accessibilityLabel={count === 0 ? 'Filters' : `Filters, ${count} on`}
+          style={[styles.squareButton, { borderColor: count > 0 ? t.primary : t.outline, backgroundColor: count > 0 ? t.primaryContainer : 'transparent' }]}
+        >
+          <Icon name="tune_rounded" size={24} color={count > 0 ? t.onPrimaryContainer : t.onSurfaceVariant} />
+          {count > 0 && (
+            <View style={[styles.badge, { backgroundColor: t.primary }]}>
+              <Text style={{ color: t.onPrimary, fontSize: 11, fontWeight: '800' }}>{count}</Text>
+            </View>
+          )}
+        </Pressable>
+        <View style={{ flex: 1 }} />
         {SEARCH_FIELDS.map((f) => {
           const on = query.fields.includes(f);
           return (
             <Pressable key={f} onPress={() => setQuery(RecipeSearchQueries.toggleField(query, f))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
               <Checkbox checked={on} />
-              <Text style={{ color: t.onSurface, fontSize: 18 }}>{searchFieldLabel(f)}</Text>
+              <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={1}>
+                {searchFieldLabel(f)}
+              </Text>
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
+          accessibilityRole="button"
+          accessibilityLabel={favorites ? 'Showing favorites only. Tap to show all.' : 'Show favorites only'}
+          accessibilityState={{ selected: favorites }}
+          hitSlop={6}
+          style={styles.heartButton}
+        >
+          <Icon name={favorites ? 'favorite_rounded' : 'favorite_border_rounded'} size={28} color={favorites ? BRAND : t.onSurfaceVariant} />
+        </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.chips}>
-        <OutlineChip label={count === 0 ? 'Filters' : `Filters · ${count}`} icon="tune_rounded" selected={count > 0} onPress={() => setSheet(true)} a11y={count === 0 ? 'Filters' : `Filters, ${count} on`} />
-        <OutlineChip label="Favorites" icon="favorite_rounded" selected={favorites} onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))} />
-        {drop('Ease', ease === null ? null : EaseLevels.label(ease.level))}
-        {drop('Time', time === null ? null : TimeBuckets.label(time.bucket))}
-        {(proteins.length > 0 || proteinLabel !== null) && drop('Protein', proteinLabel)}
-      </ScrollView>
-      <PickMenu
-        visible={menu !== null}
-        title={menu ?? ''}
-        options={menu === null ? [] : options[menu]}
-        onPick={(f) => menu !== null && setQuery(RecipeSearchQueries.setOne(query, menu, f))}
-        onClose={() => setMenu(null)}
-      />
       <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} onClose={() => setSheet(false)} />
     </>
   );
 }
 
-function OutlineChip({ label, icon, selected = false, onPress, a11y }: { label: string; icon?: IconName; selected?: boolean; onPress: () => void; a11y?: string }) {
-  const t = useTheme();
-  const color = selected ? t.onPrimaryContainer : t.onSurfaceVariant;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={a11y ?? label}
-      accessibilityState={{ selected }}
-      style={[styles.outlineChip, { borderColor: selected ? t.primary : t.outline, backgroundColor: selected ? t.primaryContainer : 'transparent' }]}
-    >
-      {icon !== undefined && <Icon name={icon} size={22} color={color} />}
-      <Text style={{ color, fontSize: 17, fontWeight: '600' }}>{label}</Text>
-    </Pressable>
-  );
-}
-
-/** Flutter's filters_panel.dart: Course, Protein, Lifestyle, Ingredient (with its own search) and Tags, "Clear all",
- * and a button that says how many recipes match. Protein is Todd's ask (2026-11-30): the same choices as the main
- * row's Protein dropdown (the proteins this box has), but several at once, meaning any of them. */
+/** Flutter's filters_panel.dart, in Todd's order (2026-11-30): Course, Ease, Time, Protein, Lifestyle, Ingredient
+ * (with its own search) and Tags, the last two folded shut until tapped. "Clear all" keeps only Favorites (the heart
+ * on the main row), and the button says how many recipes match. Ease and Time hold one choice each (tap again to take
+ * it off); Protein can be several at once, meaning any of them. */
 function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; proteins: readonly string[]; onClose: () => void }) {
   const t = useTheme();
   const [find, setFind] = useState('');
+  const [open, setOpen] = useState<Record<string, boolean>>({ Ingredient: false, Tags: false });
+  const isOpen = (title: string): boolean => open[title] ?? true;
   const toggle = (f: RecipeFilter): void => setQuery(RecipeSearchQueries.toggle(query, f));
-  const clearAll = (): void => setQuery({ ...query, filters: query.filters.filter((f) => f.kind === 'Favorites' || (RecipeFilters.sessionOnly(f) && f.kind !== 'Protein')) });
+  const clearAll = (): void => setQuery({ ...query, filters: query.filters.filter((f) => f.kind === 'Favorites') });
+  const one = (f: RecipeFilter): FilterChipUi => ({ filter: f, label: '', selected: RecipeSearchQueries.has(query, f) });
+  const easeChips: FilterChipUi[] = [...EASE_LEVELS].reverse().map((l) => ({ ...one(RecipeFilters.ease(l)), label: EaseLevels.label(l) }));
+  const timeChips: FilterChipUi[] = TIME_BUCKETS.map((b) => ({ ...one(RecipeFilters.time(b)), label: `${TimeBuckets.label(b)} (${TimeBuckets.note(b).toLowerCase()})` }));
+  const pickOne = (c: FilterChipUi): void => setQuery(RecipeSearchQueries.setOne(query, c.filter.kind, c.selected ? null : c.filter));
   const pickedProteins = query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : []));
   const proteinChips: FilterChipUi[] = [...proteins, ...pickedProteins.filter((n) => !proteins.includes(n))].map((n) => ({
     filter: RecipeFilters.protein(n),
@@ -276,15 +274,34 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
   const ingredients = result.ingredientChips.filter((c) => c.selected || needle === '' || c.label.toLowerCase().includes(needle));
   const shownIngredients = [...ingredients.filter((c) => c.selected), ...ingredients.filter((c) => !c.selected)].slice(0, MAX_INGREDIENT_CHIPS);
   const tags = result.chips.filter((c) => c.filter.kind !== 'Favorites');
-  const section = (title: string, chips: readonly FilterChipUi[], empty?: string) => (
+  /** A section's heading folds it open or shut; shut, it still says how many of its choices are on. */
+  const heading = (title: string, on: number) => {
+    const shown = isOpen(title);
+    return (
+      <Pressable
+        onPress={() => setOpen({ ...open, [title]: !shown })}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: shown }}
+        accessibilityLabel={`${title}${on > 0 ? `, ${on} on` : ''}`}
+        style={styles.sectionHead}
+      >
+        <Text style={[display.section, { color: t.onSurface, flex: 1 }]}>
+          {title.toUpperCase()}
+          {on > 0 ? ` · ${on}` : ''}
+        </Text>
+        <Icon name={shown ? 'expand_less_rounded' : 'expand_more_rounded'} size={26} color={t.onSurfaceVariant} />
+      </Pressable>
+    );
+  };
+  const section = (title: string, chips: readonly FilterChipUi[], empty?: string, onPick: (c: FilterChipUi) => void = (c) => toggle(c.filter)) => (
     <View style={{ gap: space.sm, marginTop: space.lg }}>
-      <Text style={[display.section, { color: t.onSurface }]}>{title.toUpperCase()}</Text>
-      {chips.length === 0 && empty !== undefined ? (
+      {heading(title, chips.filter((c) => c.selected).length)}
+      {!isOpen(title) ? null : chips.length === 0 && empty !== undefined ? (
         <Text style={{ color: t.onSurfaceVariant }}>{empty}</Text>
       ) : (
         <View style={styles.wrap}>
           {chips.map((c) => (
-            <Chip key={`${c.filter.kind}:${c.label}`} label={c.label} selected={c.selected} onPress={() => toggle(c.filter)} />
+            <Chip key={`${c.filter.kind}:${c.label}`} label={c.label} selected={c.selected} onPress={() => onPick(c)} />
           ))}
         </View>
       )}
@@ -302,11 +319,13 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
           {section('Course', result.courseChips)}
+          {section('Ease', easeChips, undefined, pickOne)}
+          {section('Time', timeChips, undefined, pickOne)}
           {section('Protein', proteinChips, 'No recipes in your box yet')}
           {section('Lifestyle', result.dietChips)}
           <View style={{ gap: space.sm, marginTop: space.lg }}>
-            <Text style={[display.section, { color: t.onSurface }]}>INGREDIENT</Text>
-            {result.ingredientChips.length === 0 ? (
+            {heading('Ingredient', result.ingredientChips.filter((c) => c.selected).length)}
+            {!isOpen('Ingredient') ? null : result.ingredientChips.length === 0 ? (
               <Text style={{ color: t.onSurfaceVariant }}>No ingredients in your recipes yet</Text>
             ) : (
               <>
@@ -386,16 +405,20 @@ const styles = StyleSheet.create({
   heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stars: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
-  ticks: { flexDirection: 'row', paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.xl },
-  tick: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  outlineChip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: space.md + 2, height: 46 },
+  controlRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
+  tick: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, flexShrink: 1 },
+  squareButton: { width: 46, height: 46, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  heartButton: { width: 40, height: 46, alignItems: 'center', justifyContent: 'center' },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
   sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg },
   sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
   find: { borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   showButton: { borderRadius: 999, height: 52, alignItems: 'center', justifyContent: 'center' },
-  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center' },
+  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  sortButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   rowText: { flex: 1, gap: 2 },
   title: { fontSize: 18, fontWeight: '800', lineHeight: 23, marginTop: space.sm },
