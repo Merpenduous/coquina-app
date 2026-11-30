@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1002;
+const BUILD = 1003;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -60,7 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   scheme: 'coquina',
   version: VERSION,
   orientation: 'portrait',
-  // Terracotta tile with the Greek pot (Todd, 2026-11-29). The .dev app gets the same icon on charcoal.
+  // Marble tile with the Greek pot in relief (Todd, 2026-11-30; replaced the terracotta tile). The .dev app gets the
+  // same icon on dark grey marble.
   icon: isDev ? './assets/icon-dev.png' : './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
@@ -103,7 +104,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     adaptiveIcon: {
       // The foreground is the whole opaque tile (emblem inside the 72dp safe circle); the colour only shows while
       // a launcher loads it.
-      backgroundColor: isDev ? '#2B2B2B' : '#9C5F42',
+      backgroundColor: isDev ? '#2B2B2B' : '#E8E1D5',
       foregroundImage: isDev ? './assets/android-icon-foreground-dev.png' : './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
