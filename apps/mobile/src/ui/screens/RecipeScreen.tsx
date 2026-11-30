@@ -1,5 +1,5 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
-// favourite and stars, Add to grocery list, and Delete.
+// stars and ease, the chef's hat menu (RecipeActions), and Delete.
 import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
@@ -10,7 +10,7 @@ import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
-import { RecipeAddTo, type SoundsGood } from './RecipeAddTo';
+import { RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -69,6 +69,7 @@ export function RecipeScreen({
   const [cooking, setCooking] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
 
   if (recipe === null) {
     return (
@@ -157,11 +158,10 @@ export function RecipeScreen({
     ]);
 
   const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
-  const toggleFavorite = (): void => {
-    data.recipes.toggleFavorite(recipe.id);
-  };
-  const favoriteLabel = recipe.favorite ? 'Remove from favorites' : 'Add to favorites';
-  const heart: IconName = recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded';
+  // Todd (2026-11-30): the chef's hat holds Add to a day, grocery list, Sounds good, the heart and Share.
+  const actions = (look: 'hero' | 'bar'): React.ReactNode => (
+    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} />
+  );
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
   const stats: Array<[string, number]> = [];
@@ -175,16 +175,7 @@ export function RecipeScreen({
         <BackBar
           title={recipe.title}
           onBack={onBack}
-          right={
-            <View style={{ flexDirection: 'row' }}>
-              <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
-                <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
-              </Pressable>
-              <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
-                <Icon name={heart} size={26} color={t.primary} />
-              </Pressable>
-            </View>
-          }
+          right={actions('bar')}
         />
       )}
       <ScrollView
@@ -203,8 +194,7 @@ export function RecipeScreen({
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
-              <HeroButton icon="ios_share_rounded" label="Share recipe" onPress={share} color={t.onSurface} />
-              <HeroButton icon={heart} label={favoriteLabel} onPress={toggleFavorite} color={recipe.favorite ? t.primary : t.onSurface} />
+              {actions('hero')}
               <FeedbackButton screen="Recipe" color={t.onSurface} pill="#FFFFFF" />
             </View>
           </View>
@@ -352,29 +342,18 @@ export function RecipeScreen({
           <BackBar
             title={recipe.title}
             onBack={onBack}
-            right={
-              <View style={{ flexDirection: 'row' }}>
-                <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
-                  <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
-                </Pressable>
-                <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
-                  <Icon name={heart} size={26} color={t.primary} />
-                </Pressable>
-              </View>
-            }
+            right={actions('bar')}
           />
         </View>
       )}
-      <View style={styles.fabs} pointerEvents="box-none">
-        <RecipeAddTo data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} />
-        {steps.length > 0 && (
-          // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
-          <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-            <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
-            <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
-          </Pressable>
-        )}
-      </View>
+      <RecipeFlash message={flash} setMessage={setFlash} />
+      {steps.length > 0 && (
+        // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
+        <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
+          <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
+          <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -431,8 +410,7 @@ const styles = StyleSheet.create({
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },
-  fabs: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md },
-  cookFab: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
+  cookFab: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
   stepNumber: { fontSize: 18, fontWeight: '700', width: 24 },
