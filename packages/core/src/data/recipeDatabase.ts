@@ -339,6 +339,14 @@ export class RecipeDatabase {
     return Number(this.column(sql, params)[0] ?? 0);
   }
 
+  /** A write that changes only sync bookkeeping (the pendingSync flag), which no screen shows: watchers are NOT re-run.
+   * Sync marks every pushed document this way, so a bulk change (Tidy everything on 951 recipes) used to re-read the
+   * whole recipe box once per watcher for every document sent: 34 s of JavaScript on a PC for 951 recipes, minutes on
+   * a phone, with the screen stuck between pushes. */
+  writeQuietly(sql: string, params: readonly SqlValue[] = []): void {
+    this.sql.run(sql, params);
+  }
+
   /** A write that touches `tables`: watchers re-run after it (or after the outermost transaction). */
   write(tables: readonly string[], sql: string, params: readonly SqlValue[] = []): void {
     this.sql.run(sql, params);

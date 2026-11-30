@@ -186,10 +186,13 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
   const t = useTheme();
   const [sheet, setSheet] = useState(false);
   const [focused, setFocused] = useState(false);
+  // Guessing every recipe's protein reads all their ingredients: only while the Filters sheet is open, not again for
+  // every recipe saved or synced while the list is merely on screen (or kept alive under another screen).
   const proteins = useMemo(() => {
+    if (!sheet) return [];
     const present = new Set((result.all ?? []).map((r) => ProteinGuess.of(r)));
     return ProteinGuess.names.filter((n) => present.has(n));
-  }, [result.all]);
+  }, [sheet, result.all]);
   const favorites = RecipeSearchQueries.has(query, RecipeFilters.favorites);
   const count = RecipeSearchQueries.filterCount(query);
   const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
