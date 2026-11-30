@@ -174,6 +174,7 @@ function FeedbackSheet({
               <Text style={{ color: t.primary, fontSize: 18, fontWeight: '600' }}>{FeedbackMessages.THANKS}</Text>
               <Text style={{ color: t.onSurfaceVariant }}>We read every one. It goes out as soon as you&apos;re online.</Text>
               {postNote !== null && <Text style={{ color: t.onSurface }}>{postNote}</Text>}
+            {ideasBoard !== undefined && onPostIdea === undefined && <Text style={{ color: t.onSurface }}>Not posted to the Ideas board: sign in first.</Text>}
               {ideasBoard !== undefined && <SheetButton label="See ideas and vote" onPress={() => setTab('ideas')} />}
               <SheetButton label="Done" filled onPress={onDone} />
             </>
@@ -210,6 +211,10 @@ function FeedbackSheet({
                   {message.length} / {FeedbackLimits.MESSAGE_MAX}
                 </Text>
               </View>
+              {ideasBoard !== undefined && onPostIdea === undefined && (
+                // 2026-11-30: signed-out feedback reached Todd but never the board, with nothing saying so.
+                <Text style={{ color: t.onSurface, fontSize: 13 }}>You&apos;re not signed in, so this goes to us only and won&apos;t show on the Ideas board for voting. Sign in under Settings to post and vote.</Text>
+              )}
               <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>We also send the screen you were on, the app version, phone model and Android version (and your account, if you&apos;re signed in).</Text>
               {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
               <View style={styles.buttons}>
