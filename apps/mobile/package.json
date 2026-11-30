@@ -31,7 +31,7 @@
     "expo-updates": "~58.0.23",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-purchases": "^12.0.0",
+    "react-native-purchases": "11.1.0",
     "react-native-webview": "^14.0.1"
   },
   "devDependencies": {
