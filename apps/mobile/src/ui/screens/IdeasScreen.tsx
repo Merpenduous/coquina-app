@@ -39,7 +39,10 @@ function choose(title: string, options: readonly string[], onPick: (i: number) =
   Alert.alert(title, undefined, [...options.map((o, i) => ({ text: o, onPress: () => onPick(i) })), { text: 'Cancel', style: 'cancel' as const }], { cancelable: true });
 }
 
-export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth: AuthService; ideas: IdeasRemote; safety: Safety; agreements: AccountAgreements; onBack: () => void }) {
+/** onBack null = embedded (Todd's change 2026-11-30: the Feedback sheet's Ideas tab): no top bar and no "Share an idea"
+ * button, because whatever is sent as feedback goes on the board. */
+export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth: AuthService; ideas: IdeasRemote; safety: Safety; agreements: AccountAgreements; onBack: (() => void) | null }) {
+  const embedded = onBack === null;
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const blocked = useStateFlow(safety.blocked);
@@ -163,8 +166,8 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
 
   return (
     <View style={[styles.fill, { backgroundColor: t.surface }]}>
-      <BackBar title="Ideas" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 96 }}>
+      {onBack !== null && <BackBar title="Ideas" onBack={onBack} />}
+      <ScrollView contentContainerStyle={{ padding: embedded ? 0 : space.lg, gap: space.sm, paddingBottom: embedded ? space.lg : 96 }}>
         <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: t.surfaceContainerHigh }}>
           <Text style={{ color: t.onSurface }}>
             <Text style={{ fontWeight: '700' }}>Vote up what you want, down what you don't. </Text>
@@ -191,14 +194,14 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
               </Pressable>
             )}
             {problem !== null && <Text style={{ color: t.onSurface }}>{problem}</Text>}
-            {list !== null && shown.length === 0 && <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>No ideas yet. Be the first: tap Share an idea.</Text>}
+            {list !== null && shown.length === 0 && <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>{embedded ? 'No ideas yet. Be the first: send some feedback.' : 'No ideas yet. Be the first: tap Share an idea.'}</Text>}
             {shown.map((i) => (
               <IdeaRow key={i.id} idea={i} vote={mine.get(i.id) ?? 0} busy={busy.has(i.id)} admin={admin} onVote={i.hidden ? null : (tapped) => void vote(i, tapped)} onManage={admin ? () => manage(i) : null} onMore={i.uid === user.uid ? null : () => more(i)} />
             ))}
           </>
         )}
       </ScrollView>
-      {user !== null && (
+      {user !== null && !embedded && (
         <View style={{ position: 'absolute', right: space.lg, bottom: space.lg }}>
           <Button label="Share an idea" onPress={() => void startPost()} />
         </View>

@@ -16,19 +16,23 @@ import {
   SHOP_THE_LIST,
   STORE_SORTS,
   ScanWords,
+  STEP_SHOP_SITES,
   ShopStores,
   StoreBook,
   addScanned,
+  isStepShopChain,
   isProductBarcode,
   scanIntoPantry,
   setScannedAmount,
   storeChainOf,
+  WalmartSearch,
   type DataContainer,
   type FamilyService,
   type GroceryItem,
   type GroceryRow,
   type GroceryUiState,
   type ScanTarget,
+  type StepShopChain,
   type StoreBookFile,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -41,6 +45,7 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { FamilyToggle } from './FamilyParts';
+import { StepShopScreen } from './StepShopScreen';
 
 /** What the List needs to offer "Send to Kroger cart" on a Kroger store's list (null = not for this account). */
 export interface KrogerCartLink {
@@ -244,6 +249,8 @@ export function ListScreen({
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
   const [ask, setAsk] = useState<{ title: string; initial: string; confirm: string; then: (name: string) => void } | null>(null);
   const [shopping, setShopping] = useState(false);
+  /** Step-through shopping on the retailer's own site (Meijer / Walmart store lists). */
+  const [stepShop, setStepShop] = useState<{ chain: StepShopChain; items: readonly GroceryItem[] } | null>(null);
 
   const say = (text: string, undo: readonly GroceryItem[] | null = null): void => setSnack({ text, undo, n: ++serial.current });
   const open = (url: string, failure: string): void => void Linking.openURL(url).catch(() => say(failure));
@@ -350,14 +357,15 @@ export function ListScreen({
     const store = vm.book.find(item.store);
     const chain = store === null ? 'other' : storeChainOf(store);
     const isKroger = chain === 'kroger' || (chain === 'other' && state.store === 'KROGER');
-    const searchName = isKroger ? 'Kroger' : 'Meijer';
+    const searchName = chain === 'walmart' ? 'Walmart' : isKroger ? 'Kroger' : 'Meijer';
+    const searchUrl = chain === 'walmart' ? WalmartSearch.urlForItem(item) : isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item);
     const options: MenuOption[] = [{ label: 'Put in a store…', onPick: () => pickStore([item]) }];
     if (state.view !== null) {
       options.push({ label: 'Select', onPick: () => vm.select(item) });
       if (index > 0) options.push({ label: 'Move up', onPick: () => vm.reorder(index, index - 1) });
       if (index >= 0 && index < state.storeRows.length - 1) options.push({ label: 'Move down', onPick: () => vm.reorder(index, index + 1) });
     }
-    options.push({ label: `Search at ${searchName}`, onPick: () => open(isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item), `No app on this phone can open ${searchName}.`) });
+    options.push({ label: `Search at ${searchName}`, onPick: () => open(searchUrl, `No app on this phone can open ${searchName}.`) });
     options.push({ label: 'Remove from the list', onPick: () => remove(item) });
     setMenu({ title: item.name, options });
   };
@@ -511,6 +519,7 @@ export function ListScreen({
 
   // ---- the bottom buttons
   const krogerHere = kroger !== null && kroger.enabled && state.view !== null && storeChainOf(state.view) === 'kroger';
+  const viewChain = state.view === null ? 'other' : storeChainOf(state.view);
   let actions: ReactNode = null;
   if (selecting) {
     const picked = state.toBuy.filter((it) => state.selected.has(it.id));
@@ -552,6 +561,22 @@ export function ListScreen({
           <Button
             label="Send to Kroger cart"
             onPress={() => (items.length === 0 ? say('Nothing left to send.') : kroger!.open(items, (sent) => sent.forEach((g) => vm.setChecked(g, true))))}
+          />
+        </View>
+      </>
+    );
+  } else if (!onAll && isStepShopChain(viewChain)) {
+    const items = state.storeRows.map((r) => r.item);
+    const chain = viewChain;
+    actions = (
+      <>
+        <View style={{ flex: 1 }}>
+          <Button label={SHOP_THE_LIST} kind="outlined" onPress={() => setShopping(true)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            label={`Shop on ${STEP_SHOP_SITES[chain].site}`}
+            onPress={() => (items.length === 0 ? say('Nothing left to shop for.') : setStepShop({ chain, items }))}
           />
         </View>
       </>
@@ -614,6 +639,20 @@ export function ListScreen({
             if (name !== null) then(name);
           }}
         />
+      )}
+      {stepShop !== null && (
+        <Modal visible animationType="slide" onRequestClose={() => setStepShop(null)}>
+          <StepShopScreen
+            chain={stepShop.chain}
+            items={stepShop.items}
+            onClose={() => setStepShop(null)}
+            onMarkBought={(bought) => {
+              const before = vm.snapshot();
+              bought.forEach((g) => vm.setChecked(g, true));
+              say(bought.length === 1 ? `Bought ${bought[0]!.name}` : `Marked ${bought.length} items bought`, before);
+            }}
+          />
+        </Modal>
       )}
       {shopping && (
         <Modal visible animationType="slide" onRequestClose={() => setShopping(false)}>

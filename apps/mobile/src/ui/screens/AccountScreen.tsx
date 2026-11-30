@@ -14,7 +14,6 @@ import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
-import { IdeasScreen } from './IdeasScreen';
 import { DeleteSection } from './DeleteSection';
 import { PacksScreen } from './PacksScreen';
 import { YourFeedbackSection } from '../feedback';
@@ -63,8 +62,6 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   const [password, setPassword] = useState('');
   /** Settings > Family; opened at once by a family invite link. */
   const [familyOpen, setFamilyOpen] = useState(() => cloud?.family.pendingCode.value != null);
-  /** Todd's change (1.0.10): Settings > Ideas board. */
-  const [ideasOpen, setIdeasOpen] = useState(false);
   /** Todd's change (1.0.15): Settings > Export my recipes. */
   const [exportOpen, setExportOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
@@ -84,7 +81,6 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
     }
   };
 
-  if (ideasOpen && cloud !== null) return <IdeasScreen auth={auth} ideas={cloud.ideas} safety={cloud.safety} agreements={cloud.agreements} onBack={() => setIdeasOpen(false)} />;
   if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
   if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} onBack={() => setFamilyOpen(false)} />;
 
@@ -178,15 +174,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
           <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
         </Pressable>
         {cookbookOpen && <CookbookDialog data={data} onClose={() => setCookbookOpen(false)} />}
-        {cloud !== null && (
-          <Pressable onPress={() => setIdeasOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: t.onSurface, fontSize: 16 }}>Ideas board</Text>
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>See what others would like Coquina to do, vote, and share your own.</Text>
-            </View>
-            <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
-          </Pressable>
-        )}
+        {/* Todd's change (2026-11-30): the Ideas board and its voting moved into the Feedback sheet. */}
         {user !== null && cloud !== null && (
           <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>

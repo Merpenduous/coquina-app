@@ -1,9 +1,9 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
-import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
+import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
@@ -50,7 +50,7 @@ export function RecipeScreen({
   extra?: (r: Recipe) => React.ReactNode;
   /** "Report this answer" under the simplified steps (App Store 5.1.2). */
   safety?: Safety | null;
-  /** "Adapt to my preferences" (Todd's change 1.0.21), beside Simplify; null = not offered. */
+  /** "Adapt to my preferences" (Todd's change 1.0.21), in the chef's hat menu since 2026-11-30; null = not offered. */
   onAdapt?: (() => void) | null;
   /** "Sounds good" in the add-to pop-up; null = signed out. */
   soundsGood?: SoundsGood;
@@ -179,7 +179,7 @@ export function RecipeScreen({
   const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
   // Todd (2026-11-30): the chef's hat holds Add to a day, grocery list, Sounds good, the heart and Share.
   const actions = (look: 'hero' | 'bar'): React.ReactNode => (
-    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} />
+    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} adapt={advanced && !adaptOff ? onAdapt : null} />
   );
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
@@ -228,7 +228,7 @@ export function RecipeScreen({
             </View>
           )}
           <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
-          {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>From {recipe.sourceName}</Text>}
+          {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <SourceLine name={recipe.sourceName} link={sourceLinkOf(recipe)} />}
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
 
@@ -329,7 +329,6 @@ export function RecipeScreen({
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
-          {advanced && onAdapt !== null && !adaptOff && <Button label="Adapt to my preferences" kind="outlined" onPress={onAdapt} />}
           {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
           {steps.map((s, i) => (
             <View key={i} style={styles.step}>
@@ -384,6 +383,29 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
       <Icon name={icon} size={28} color={color} />
     </Pressable>
   );
+}
+
+/** Todd (2026-11-30): "From <site>" opens the original recipe when there is a website behind it; otherwise plain text. */
+function SourceLine({ name, link }: { name: string; link: string | null }) {
+  const t = useTheme();
+  if (link === null) return <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>From {name}</Text>;
+  const open = () => void Linking.openURL(link).catch(() => Alert.alert('Could not open the page', link));
+  return (
+    <Pressable onPress={open} accessibilityRole="link" accessibilityHint="Opens the original recipe" hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>
+        From <Text style={{ color: t.primary, fontWeight: '600', textDecorationLine: 'underline' }}>{name}</Text>
+      </Text>
+    </Pressable>
+  );
+}
+
+/** The page the recipe came from (import markers stripped), else the site when the name is just a domain, else null. */
+function sourceLinkOf(r: Recipe): string | null {
+  const link = RecipeKeeperMapper.linkOf(r.sourceUrl);
+  if (link !== null && /^https?:\/\/\S+$/i.test(link)) return link;
+  const name = (r.sourceName ?? '').trim();
+  if (!/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/\S*)?$/i.test(name)) return null;
+  return /^https?:\/\//i.test(name) ? name : `https://${name}`;
 }
 
 /** Stars and faces share one icon size, so each is the same width and they line up in columns. */
