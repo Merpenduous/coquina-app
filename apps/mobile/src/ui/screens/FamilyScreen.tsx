@@ -14,7 +14,8 @@ import {
   type SettingsStore,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';

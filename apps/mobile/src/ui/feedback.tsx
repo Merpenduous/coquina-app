@@ -21,7 +21,8 @@ import {
   type MyFeedback,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './typography';
 import { currentDeviceInfo, feedbackSender, feedbackStatus } from '../services/feedbackRemote';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
@@ -40,9 +41,9 @@ export function FeedbackButton({ screen, color }: { screen: string; color: strin
       accessibilityRole="button"
       accessibilityLabel="Send feedback"
       hitSlop={8}
-      style={[styles.pill, { backgroundColor: 'rgba(127,127,127,0.14)' }]}
+      style={[styles.pill, { backgroundColor: color === '#FFFFFF' ? 'rgba(0,0,0,0.18)' : 'rgba(127,127,127,0.14)' }]}
     >
-      <Text style={{ color, fontWeight: '600', fontSize: 14 }} numberOfLines={1}>
+      <Text style={{ color, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>
         {feedbackLabel}
       </Text>
     </Pressable>

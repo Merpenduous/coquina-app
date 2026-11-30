@@ -7,7 +7,8 @@ import {
   type PlanEntry,
 } from '@coquina/core';
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
 import { useObserved } from '../hooks';
 import { FillWeek } from './FillWeek';

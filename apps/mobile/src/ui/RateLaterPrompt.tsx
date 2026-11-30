@@ -3,7 +3,8 @@
 // (a tap on the notification) and when the next meal's time comes while the app stays open.
 import { MakeTime, type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './typography';
 import { rateLater } from '../services/notifications';
 import { useStateFlow } from './hooks';
 import { radius, space, useTheme } from './theme';

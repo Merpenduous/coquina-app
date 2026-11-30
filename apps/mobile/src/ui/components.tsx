@@ -1,7 +1,9 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Image, Platform, Pressable, StatusBar, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Icon } from './icons';
+import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
 import { BRAND, ON_BRAND, radius, space, useTheme } from './theme';
 
@@ -55,8 +57,8 @@ export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 
 export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={[styles.bar, { paddingTop: topInset + space.sm }]}>
-      <Text style={styles.barTitle} accessibilityRole="header">
-        {title}
+      <Text style={styles.barTitle} accessibilityRole="header" accessibilityLabel={title} numberOfLines={1}>
+        {title.toUpperCase()}
       </Text>
       {right}
       <FeedbackButton screen={title} color={ON_BRAND} />
@@ -69,10 +71,10 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
   return (
     <View style={[styles.backBar, { paddingTop: topInset + space.sm, backgroundColor: t.surface, borderBottomColor: t.outlineVariant }]}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={styles.backButton}>
-        <Text style={[styles.backArrow, { color: t.onSurface }]}>‹</Text>
+        <Icon name="arrow-left" size={26} color={t.onSurface} />
       </Pressable>
-      <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1}>
-        {title}
+      <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1} accessibilityRole="header" accessibilityLabel={title}>
+        {title.toUpperCase()}
       </Text>
       {right}
       <FeedbackButton screen={title} color={t.onSurface} />
@@ -83,7 +85,7 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
 export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
   const src = useRecipePhoto(recipe);
-  if (src !== null) return <Image source={src} style={{ width: size, height: size, borderRadius: radius.md }} accessibilityIgnoresInvertColors />;
+  if (src !== null) return <Image source={src} style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
   return (
     <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>
@@ -134,13 +136,13 @@ export function Empty({ title, body }: { title: string; body: string }) {
 }
 
 const styles = StyleSheet.create({
-  bar: { backgroundColor: BRAND, paddingHorizontal: space.lg, paddingBottom: space.md, flexDirection: 'row', alignItems: 'center' },
-  barTitle: { color: ON_BRAND, fontSize: 22, fontWeight: '700', flex: 1 },
-  backBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, paddingBottom: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
+  bar: { backgroundColor: BRAND, paddingLeft: space.lg, paddingRight: 6, minHeight: 56, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center' },
+  barTitle: { color: ON_BRAND, ...display.tabTitle, flex: 1 },
+  backBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, paddingBottom: space.sm, minHeight: 56 },
   backButton: { paddingHorizontal: space.sm },
   backArrow: { fontSize: 34, lineHeight: 34 },
-  backTitle: { flex: 1, fontSize: 18, fontWeight: '600' },
-  tile: { borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  backTitle: { flex: 1, ...display.screenTitle, marginLeft: space.xs },
+  tile: { borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginRight: space.sm },
   button: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: 10, alignItems: 'center' },
   empty: { padding: space.xl, alignItems: 'center', gap: space.sm },

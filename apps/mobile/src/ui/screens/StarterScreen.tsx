@@ -3,7 +3,8 @@
 // pantry. Opened from Pantry and as a step of the first-run Welcome. Same words as Flutter.
 import { kotlinLowercase, kotlinTrim, rackAllNames, rackExtras, SpiceStarter, type DataContainer, type RackSection } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { space, useTheme } from '../theme';
 

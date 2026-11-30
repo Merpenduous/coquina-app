@@ -31,7 +31,8 @@ import {
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';

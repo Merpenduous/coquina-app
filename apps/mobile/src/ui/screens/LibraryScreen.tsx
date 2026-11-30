@@ -16,10 +16,12 @@ import {
   type RecipeSearchQuery,
 } from '@coquina/core';
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
-import { space, useTheme } from '../theme';
+import { Icon } from '../icons';
+import { BRAND, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
@@ -64,6 +66,7 @@ export function LibraryScreen({
   const result = useMemo(() => finder.find(recipes, query), [finder, recipes, query]);
   const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
 
+  const [width, setWidth] = useState(0);
   const nextSort = (): void => {
     const all = ['recent', 'alphabetical', 'stars', 'cookTime'] as const;
     data.settings.setLibrarySort(all[(all.indexOf(sort) + 1) % all.length]!);
@@ -74,9 +77,18 @@ export function LibraryScreen({
       <TabBar
         title="Recipes"
         right={
-          <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={10} style={[styles.avatar, { backgroundColor: 'rgba(255,255,255,0.25)' }]}>
-            <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{(signedInName?.trim()[0] ?? '☰').toUpperCase()}</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginRight: space.sm }}>
+            <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
+              <Icon name="cog-outline" size={28} color={ON_BRAND} />
+            </Pressable>
+            <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={8} style={[styles.avatar, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
+              {signedInName?.trim() ? (
+                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 17 }}>{signedInName.trim()[0]!.toUpperCase()}</Text>
+              ) : (
+                <Icon name="account" size={26} color={ON_BRAND} />
+              )}
+            </Pressable>
+          </View>
         }
       />
       {boxes.length > 1 && (
@@ -87,6 +99,9 @@ export function LibraryScreen({
         </ScrollView>
       )}
       <View style={styles.searchRow}>
+        <View style={[styles.searchIcon]} pointerEvents="none">
+          <Icon name="magnify" size={26} color={t.onSurfaceVariant} />
+        </View>
         <TextInput
           value={query.text}
           onChangeText={(text) => setQuery({ ...query, text })}
@@ -109,7 +124,10 @@ export function LibraryScreen({
           </Text>
         </Pressable>
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
-          <Text style={{ color: t.primary, fontWeight: '600' }}>✨ Tidy up</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Icon name="auto-fix" size={18} color={t.primary} />
+            <Text style={{ color: t.primary, fontWeight: '700' }}>Tidy up</Text>
+          </View>
         </Pressable>
       </View>
       {recipes !== null && recipes.length === 0 ? (
@@ -122,46 +140,76 @@ export function LibraryScreen({
         <FlatList
           data={shown as Recipe[]}
           keyExtractor={(r) => r.id}
-          contentContainerStyle={{ paddingBottom: space.xl }}
+          numColumns={2}
+          columnWrapperStyle={{ gap: GRID_GAP, paddingHorizontal: space.lg }}
+          contentContainerStyle={{ paddingBottom: 96, gap: space.lg }}
+          onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
           renderItem={({ item }) => (
-            <Pressable
-              onPress={() => (box.isGroup ? onOpenGroupRecipe(box.id, item.id) : onOpen(item.id))}
-              accessibilityRole="button"
-              accessibilityLabel={item.title}
-              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.surfaceContainerLow : 'transparent' }]}
-            >
-              <RecipeTile recipe={item} size={64} />
-              <View style={styles.rowText}>
-                <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
-                  {item.favorite ? '♥ ' : ''}
-                  {item.title}
-                </Text>
-                <Text style={{ color: t.onSurfaceVariant }} numberOfLines={1}>
-                  {[minutes(item), item.rating !== null ? '★'.repeat(item.rating) : null, item.tags.slice(0, 2).join(', ') || null]
-                    .filter((x) => x !== null)
-                    .join(' · ')}
-                </Text>
-              </View>
-            </Pressable>
+            <RecipeCard recipe={item} width={(width - space.lg * 2 - GRID_GAP) / 2} onPress={() => (box.isGroup ? onOpenGroupRecipe(box.id, item.id) : onOpen(item.id))} />
           )}
         />
       )}
       <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
-        <Text style={{ color: t.onPrimary, fontSize: 30, lineHeight: 32 }}>+</Text>
+        <Icon name="plus" size={34} color={t.onPrimary} />
       </Pressable>
     </View>
   );
 }
 
+const GRID_GAP = space.lg;
+
+/** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
+ * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
+function RecipeCard({ recipe, width, onPress }: { recipe: Recipe; width: number; onPress: () => void }) {
+  const t = useTheme();
+  const time = minutes(recipe);
+  const meta = [time, recipe.servings !== null && recipe.servings > 0 ? `Serves ${recipe.servings}` : null].filter((x) => x !== null).join(' · ');
+  if (width <= 0) return <View style={{ flex: 1 }} />;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
+      <View>
+        <RecipeTile recipe={recipe} size={width} />
+        {recipe.favorite && (
+          <View style={[styles.heart, { backgroundColor: 'rgba(255,255,255,0.92)' }]}>
+            <Icon name="heart" size={18} color={BRAND} />
+          </View>
+        )}
+        {recipe.rating !== null && recipe.rating > 0 && (
+          <View style={[styles.stars, { backgroundColor: 'rgba(255,255,255,0.92)' }]} accessibilityLabel={`${recipe.rating} stars`}>
+            {Array.from({ length: recipe.rating }, (_, i) => (
+              <Icon key={i} name="star" size={17} color={BRAND} />
+            ))}
+          </View>
+        )}
+      </View>
+      <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
+        {recipe.title}
+      </Text>
+      {meta !== '' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {time !== null && <Icon name="clock-outline" size={16} color={t.onSurfaceVariant} />}
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }} numberOfLines={1}>
+            {meta}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
-  avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  searchRow: { paddingHorizontal: space.lg, paddingTop: space.md },
-  search: { borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
+  fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
+  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  barIcon: { padding: 4 },
+  searchRow: { paddingHorizontal: space.lg, paddingTop: space.md, justifyContent: 'center' },
+  searchIcon: { position: 'absolute', left: space.lg + space.lg, top: space.md, bottom: 0, justifyContent: 'center', zIndex: 1 },
+  search: { borderRadius: 999, paddingLeft: 56, paddingRight: space.lg, paddingVertical: 14, fontSize: 18 },
+  heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  stars: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm },
   sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   rowText: { flex: 1, gap: 2 },
-  title: { fontSize: 17, fontWeight: '600' },
+  title: { fontSize: 18, fontWeight: '800', lineHeight: 23, marginTop: space.sm },
 });

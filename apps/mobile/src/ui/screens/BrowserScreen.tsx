@@ -8,7 +8,8 @@
 // target=_blank link loads in this view and a script's window.open is dropped (as webview_flutter on Android).
 import { BrowserText, READ_PAGE_SCRIPT, addressToUrl, navigationFor, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
 import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { BackHandler, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
 import { BackBar, Button } from '../components';

@@ -30,10 +30,12 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, RecipeTile, TabBar } from '../components';
+import { Icon } from '../icons';
 import { useObserved, useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
@@ -302,13 +304,13 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         right={
           <View style={{ flexDirection: 'row' }}>
             <Pressable onPress={toggleSearch} accessibilityRole="button" accessibilityLabel={searching ? 'Close search' : 'Search the pantry'} style={styles.barIcon}>
-              <Text style={styles.barIconText}>{searching ? '✕' : '⌕'}</Text>
+              <Icon name={searching ? 'close' : 'magnify'} size={28} color={ON_BRAND} />
             </Pressable>
             <Pressable onPress={onOpenStarter} accessibilityRole="button" accessibilityLabel="Quick-add staples" style={styles.barIcon}>
-              <Text style={styles.barIconText}>🧂</Text>
+              <Icon name="fridge-outline" size={28} color={ON_BRAND} />
             </Pressable>
             <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" accessibilityLabel="Add to the pantry" style={styles.barIcon}>
-              <Text style={styles.barIconText}>＋</Text>
+              <Icon name="plus" size={30} color={ON_BRAND} />
             </Pressable>
           </View>
         }
@@ -329,8 +331,8 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         {body()}
       </ScrollView>
       {onScan !== undefined && (
-        <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan into the pantry" style={[styles.fab, { backgroundColor: t.primaryContainer }]}>
-          <Text style={{ color: t.onPrimaryContainer, fontSize: 22 }}>▥</Text>
+        <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan into the pantry" style={[styles.fab, { backgroundColor: t.primary }]}>
+          <Icon name="qrcode-scan" size={28} color={t.onPrimary} />
         </Pressable>
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />

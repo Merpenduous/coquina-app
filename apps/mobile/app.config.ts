@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1000;
+const BUILD = 1001;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -51,7 +51,7 @@ function iosUrlScheme(): string {
   }
 }
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   ...config,
   name: isDev ? 'Coquina Dev' : 'Coquina',
   slug: 'coquina',
@@ -178,5 +178,52 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       microphonePermission: HANDS_FREE_MIC,
       recordAudioAndroid: true,
     }],
+    // The Flutter app's own fonts (lib/design/type.dart): Anton for titles, Nunito Sans for everything else. On Android
+    // Nunito Sans is one family with its four weights, so fontWeight picks the right file.
+    ['expo-font', {
+      android: {
+        fonts: [
+          {
+            fontFamily: 'NunitoSans',
+            fontDefinitions: [
+              { path: './assets/fonts/nunito_sans_regular.ttf', weight: 400 },
+              { path: './assets/fonts/nunito_sans_semibold.ttf', weight: 600 },
+              { path: './assets/fonts/nunito_sans_bold.ttf', weight: 700 },
+              { path: './assets/fonts/nunito_sans_extrabold.ttf', weight: 800 },
+            ],
+          },
+          { fontFamily: 'Anton', fontDefinitions: [{ path: './assets/fonts/anton_regular.ttf', weight: 400 }] },
+        ],
+      },
+      ios: {
+        fonts: [
+          './assets/fonts/nunito_sans_regular.ttf',
+          './assets/fonts/nunito_sans_semibold.ttf',
+          './assets/fonts/nunito_sans_bold.ttf',
+          './assets/fonts/nunito_sans_extrabold.ttf',
+          './assets/fonts/anton_regular.ttf',
+        ],
+      },
+    }],
   ],
 });
+
+/**
+ * Play filters devices by `<uses-feature>`: the camera and audio plugins declare their hardware as required, which made
+ * 2.0.0 (1000) unavailable on 442 devices the Flutter app reaches (Chromebooks, cars, some tablets). The camera and the
+ * mic are optional extras here (the scanner and hands-free say so when there is none), as they were in Flutter.
+ */
+function withOptionalHardware(config: ExpoConfig): ExpoConfig {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { withAndroidManifest } = require('expo/config-plugins') as {
+    withAndroidManifest(c: ExpoConfig, f: (c: { modResults: { manifest: Record<string, unknown> } }) => unknown): ExpoConfig;
+  };
+  return withAndroidManifest(config, (c) => {
+    const manifest = c.modResults.manifest as { 'uses-feature'?: { $: Record<string, string> }[] };
+    const optional = ['android.hardware.camera', 'android.hardware.camera.any', 'android.hardware.camera.autofocus', 'android.hardware.microphone'];
+    const features = (manifest['uses-feature'] ?? []).filter((f) => !optional.includes(f.$['android:name'] ?? ''));
+    for (const name of optional) features.push({ $: { 'android:name': name, 'android:required': 'false' } });
+    manifest['uses-feature'] = features;
+    return c;
+  });
+}

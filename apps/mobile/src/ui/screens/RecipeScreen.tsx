@@ -3,7 +3,9 @@
 import { displayFull, FunctionsAiGateway, IngredientFormatter, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Icon } from '../icons';
+import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
 import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
@@ -166,7 +168,7 @@ export function RecipeScreen({
             hitSlop={12}
             style={{ paddingHorizontal: space.md }}
           >
-            <Text style={{ fontSize: 24, color: t.primary }}>{recipe.favorite ? '♥' : '♡'}</Text>
+            <Icon name={recipe.favorite ? 'heart' : 'heart-outline'} size={26} color={t.primary} />
           </Pressable>
         }
       />
@@ -204,7 +206,7 @@ export function RecipeScreen({
           </View>
 
           <View style={styles.sectionHead}>
-            <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
+            <Text style={[styles.h2, { color: t.onSurface }]}>INGREDIENTS</Text>
             {base !== null && shownServings !== null && (
               <View style={styles.stepper}>
                 <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityLabel="Fewer servings" hitSlop={8}>
@@ -224,7 +226,7 @@ export function RecipeScreen({
           ))}
 
           <View style={styles.sectionHead}>
-            <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
+            <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
             {!advanced && recipe.simplifiedSteps !== null && (
               <Pressable onPress={() => setSimplified(!simplified)} accessibilityRole="switch" accessibilityState={{ checked: simplified }}>
                 <Text style={{ color: t.primary }}>{simplified ? 'Show original' : 'Show simplified'}</Text>
@@ -308,8 +310,8 @@ const styles = StyleSheet.create({
   hero: { width: '100%', height: undefined, aspectRatio: 4 / 3 },
   credit: { fontSize: 12, paddingHorizontal: space.lg, paddingTop: 4 },
   body: { padding: space.lg, gap: space.sm },
-  h1: { fontSize: 26, fontWeight: '700' },
-  h2: { fontSize: 20, fontWeight: '700', marginTop: space.lg },
+  h1: { ...display.recipeTitle },
+  h2: { ...display.section, marginTop: space.lg },
   stars: { flexDirection: 'row', gap: 4, marginTop: space.sm },
   sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.pill },

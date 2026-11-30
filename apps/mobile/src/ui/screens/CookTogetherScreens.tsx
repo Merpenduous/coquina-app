@@ -17,7 +17,8 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { BackBar, Button } from '../components';
 import { useObserved } from '../hooks';
 import { radius, space, useTheme } from '../theme';

@@ -8,7 +8,8 @@ import { AdvancedFeatures, copyRecipe, draftToRecipe, newId, SnapModes, SnapText
 import { File } from 'expo-file-system';
 import { launchCameraAsync, launchImageLibraryAsync } from 'expo-image-picker';
 import { useRef, useState } from 'react';
-import { Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Text } from '../typography';
 import { Intake } from '../../../modules/coquina-intake';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';

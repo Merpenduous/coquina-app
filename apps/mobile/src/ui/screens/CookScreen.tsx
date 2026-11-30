@@ -5,7 +5,8 @@
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
 import { EASE_LEVELS, EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
 import { notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
 import { naturalVoiceNow } from '../../services/cloud';
