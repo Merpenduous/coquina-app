@@ -1,17 +1,18 @@
 // Todd's changes (2026-11-30): one + button at the bottom right of the recipe page, just above Start cooking, that
 // pops up everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Sounds
-// good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the favourite heart, Share, and Adapt to my
+// good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the favourite heart, Share, Add tags (RecipeTags), and Adapt to my
 // preferences (from under Simplify). No Add to grocery list: Todd (2026-11-30), "in a recipe, you shouldn't add to
 // grocery list - that happens from meal plan". It went through a chef's hat (beside
 // Feedback, then white with red lines) before Todd settled on "a plus sign (red background, white plus)" "above the
 // ladle". What happened shows for a few seconds just above the buttons.
 import { type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { radius, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
+import { RecipeTags } from './RecipeTags';
 
 const FLASH_MS = 3500;
 /** The + and Start cooking at the bottom right: a little larger than the old 64. */
@@ -45,6 +46,7 @@ export function RecipeActions({
   const [anchorY, setAnchorY] = useState<number | null>(null);
   const [modalH, setModalH] = useState<number | null>(null);
   const [day, setDay] = useState(false);
+  const [tagging, setTagging] = useState(false);
 
   const open = (): void => {
     const v = anchor.current;
@@ -74,7 +76,7 @@ export function RecipeActions({
         ref={anchor}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel="Recipe actions: add to a day, Sounds good, favorite, share"
+        accessibilityLabel="Recipe actions: add to a day, Sounds good, favorite, share, tags"
         style={({ pressed }) => [styles.button, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
         <Icon name="add_rounded" size={48} color={t.onPrimary} />
@@ -87,8 +89,16 @@ export function RecipeActions({
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
+          <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />
           {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
+      </Modal>
+
+      <Modal visible={tagging} transparent animationType="slide" onRequestClose={() => setTagging(false)}>
+        <Pressable style={styles.scrim} onPress={() => setTagging(false)} accessibilityLabel="Close" />
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap} pointerEvents="box-none">
+          <View style={[styles.tagSheet, { backgroundColor: t.surface }]}>{tagging && <RecipeTags data={data} recipe={recipe} onDone={() => setTagging(false)} />}</View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={day} transparent animationType="slide" onRequestClose={() => setDay(false)}>
@@ -143,6 +153,8 @@ const styles = StyleSheet.create({
   scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.32)' },
   menu: { position: 'absolute', right: space.sm, minWidth: 260, borderRadius: radius.md, paddingVertical: space.sm, elevation: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, paddingVertical: space.md },
+  sheetWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' },
+  tagSheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.xl },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl },
   flash: { position: 'absolute', right: space.lg, left: space.lg, bottom: space.lg + 2 * FAB_SIZE + space.md + space.sm, alignItems: 'center', borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md, elevation: 8 },
 });
