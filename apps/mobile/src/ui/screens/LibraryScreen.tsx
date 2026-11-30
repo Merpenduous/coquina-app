@@ -3,7 +3,9 @@
 // box (the group's copies open on the group recipe page).
 import {
   GroupsRepository,
+  LIBRARY_SORTS,
   LibrarySorts,
+  type LibrarySort,
   MutableStateFlow,
   MY_BOX,
   RecipeFinder,
@@ -30,7 +32,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
-import { Checkbox } from '../faces';
+import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
 import { BRAND, ON_BRAND, space, useTheme } from '../theme';
@@ -83,10 +85,7 @@ export function LibraryScreen({
   const groupId = box.isGroup ? box.id : null;
   const open = useCallback((id: string) => (groupId !== null ? onOpenGroupRecipe(groupId, id) : onOpen(id)), [groupId, onOpenGroupRecipe, onOpen]);
   const renderItem = useCallback(({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} />, [cardWidth, open]);
-  const nextSort = (): void => {
-    const all = ['recent', 'alphabetical', 'stars', 'cookTime'] as const;
-    data.settings.setLibrarySort(all[(all.indexOf(sort) + 1) % all.length]!);
-  };
+  const [sortMenu, setSortMenu] = useState(false);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -130,9 +129,14 @@ export function LibraryScreen({
       </View>
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
       <View style={styles.sortRow}>
-        <Pressable onPress={nextSort} accessibilityRole="button" style={{ flex: 1 }}>
-          <Text style={{ color: t.onSurfaceVariant }}>
-            {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'} · {LibrarySorts.label(sort)}
+        <Text style={{ color: t.onSurfaceVariant, flex: 1 }}>
+          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
+        </Text>
+        {/* Todd's ask (2026-11-30): a real button for the sort, which opens the choices instead of cycling them. */}
+        <Pressable onPress={() => setSortMenu(true)} accessibilityRole="button" accessibilityLabel={`Sort: ${LibrarySorts.label(sort)}. Tap to change.`} hitSlop={8} style={styles.sortButton}>
+          <Icon name="swap_vert_rounded" size={18} color={t.primary} />
+          <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>
+            {SORT_SHORT[sort]}
           </Text>
         </Pressable>
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
@@ -170,9 +174,20 @@ export function LibraryScreen({
       <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
         <Icon name="add_rounded" size={34} color={t.onPrimary} />
       </Pressable>
+      <PickMenu
+        visible={sortMenu}
+        title="Sort by"
+        options={LIBRARY_SORTS.map((s) => ({ value: s, label: LibrarySorts.label(s) }))}
+        selected={sort}
+        onPick={(s) => data.settings.setLibrarySort(s)}
+        onClose={() => setSortMenu(false)}
+      />
     </View>
   );
 }
+
+/** The sort button's own words; the menu uses LibrarySorts.label in full. */
+const SORT_SHORT: Record<LibrarySort, string> = { recent: 'Recent', alphabetical: 'A–Z', stars: 'Rating', cookTime: 'Cook time' };
 
 const GRID_GAP = space.lg;
 const MAX_INGREDIENT_CHIPS = 40;
@@ -402,7 +417,8 @@ const styles = StyleSheet.create({
   sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
   find: { borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   showButton: { borderRadius: 999, height: 52, alignItems: 'center', justifyContent: 'center' },
-  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center' },
+  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  sortButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   rowText: { flex: 1, gap: 2 },
   title: { fontSize: 18, fontWeight: '800', lineHeight: 23, marginTop: space.sm },
