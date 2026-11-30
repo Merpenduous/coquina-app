@@ -66,7 +66,6 @@ export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOp
           <FillWeek
             data={data}
             weekStart={weekStart}
-            entries={entries}
             onDone={(added) => {
               setFilling(false);
               setLastFill(added !== null && added.length > 0 ? added : null);
@@ -74,7 +73,7 @@ export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOp
           />
         ) : (
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm }}>
-            {weekStart + 6 >= today && <Button label="Fill my week" kind="outlined" onPress={() => setFilling(true)} />}
+            <Button label="Plan my meals" kind="outlined" onPress={() => setFilling(true)} />
             {lastFill !== null && (
               <Pressable
                 onPress={() => {

@@ -42,7 +42,7 @@ describe('the favorites/new slider (1.0.7)', () => {
     expect(WeekFill.mixLabel(7, 0)).toBe('All 7 new');
     expect(WeekFill.mixLabel(2, 50)).toBe('1 favorite, 1 new');
     expect(WeekFill.mixLabel(1, 100)).toBe('1 favorite');
-    expect(WeekFill.mixLabel(0, 50)).toBe('No empty nights');
+    expect(WeekFill.mixLabel(0, 50)).toBe('Nothing open on those dates');
   });
 
   test('the mix picks that many of each, spread through the week, no repeats', () => {
@@ -213,6 +213,11 @@ describe('slots (1.0.12)', () => {
     expect(WeekFill.openDays(WEEK, WEEK, entries, 'LUNCH')).toEqual(SEVEN.filter((d) => d !== WEEK + 1));
     expect(WeekFill.openDays(WEEK, WEEK, entries, 'DINNER')).toEqual(SEVEN.filter((d) => d !== WEEK + 2));
     expect(WeekFill.openDays(WEEK, WEEK + 5, entries, 'SNACK')).toEqual([WEEK + 5, WEEK + 6]);
+  });
+
+  test('Plan my meals: open days over a range of dates, from today on', () => {
+    const entries = [planEntry('b', WEEK + 9, 'RECIPE', 'Stew')];
+    expect(WeekFill.openDays(WEEK + 3, WEEK + 4, entries, 'DINNER', WEEK + 10)).toEqual([WEEK + 4, WEEK + 5, WEEK + 6, WEEK + 7, WEEK + 8, WEEK + 10]);
   });
 
   test('several slots: each day gets one of each chosen slot, matching courses, never one recipe twice', () => {
