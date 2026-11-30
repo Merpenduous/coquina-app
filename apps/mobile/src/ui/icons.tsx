@@ -27,6 +27,7 @@ const GLYPHS = {
   storefront_rounded: 983521,
   swap_vert_rounded: 983548,
   timer_rounded: 983612,
+  thumb_up_alt_outlined: 62526,
   arrow_drop_down_rounded: 62839,
   auto_fix_high_rounded: 62872,
   calendar_month_outlined: 984351,

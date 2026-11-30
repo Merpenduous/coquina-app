@@ -106,23 +106,16 @@ export function FamilyWishes({ family }: { family: FamilyService }) {
   );
 }
 
-/** "Sounds good" on a recipe of your own: it goes on the family's wishes (only while the family shares). */
-export function SoundsGoodButton({ family, recipe }: { family: FamilyService; recipe: Recipe }) {
-  const routed = useStateFlow(family.routed);
-  const f = useStateFlow(family.family);
-  if (routed === null || f === null) return null;
-  return (
-    <Button
-      label="Sounds good"
-      kind="outlined"
-      onPress={() =>
-        void family
-          .wish(recipe)
-          .then((w) => w !== null && Alert.alert('Sounds good', 'Added to Sounds good'))
-          .catch(() => Alert.alert('Sounds good', "That didn't work. Try again."))
-      }
-    />
-  );
+/** "Sounds good" on a recipe of your own, from the recipe page's add-to pop-up (Todd 2026-11-30; it replaced the
+ * button at the bottom of the page): it goes on the family's wishes. Returns what to tell the person. Any family the
+ * person is in takes it, whichever side of the Me | family toggle is showing. */
+export async function soundsGood(family: FamilyService, recipe: Recipe): Promise<string> {
+  if (family.family.value === null) return 'Sounds good shares a recipe with your family. Join or start a family in Groups to use it.';
+  try {
+    return (await family.wish(recipe)) === null ? "That didn't work. Try again." : 'Added to Sounds good.';
+  } catch {
+    return "That didn't work. Try again.";
+  }
 }
 
 /** A recipe on the family's plan that is someone else's: read from the family's snapshot, with Save a copy to My box. */
