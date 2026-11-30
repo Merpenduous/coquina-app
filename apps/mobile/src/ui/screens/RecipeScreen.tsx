@@ -382,8 +382,8 @@ export function RecipeScreen({
         </View>
       )}
       <RecipeFlash message={flash} setMessage={setFlash} />
-      {/* Todd (2026-11-30): bottom right, the chef's hat (Add to a day, grocery list, Sounds good, favorite, Share,
-          Adapt) beside Start cooking, which is just its ladle now; both a little larger than the old 64. */}
+      {/* Todd (2026-11-30): bottom right, the + (Add to a day, grocery list, Sounds good, favorite, Share, Adapt)
+          stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">
         <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} />
         {steps.length > 0 && (
@@ -471,7 +471,7 @@ const styles = StyleSheet.create({
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },
-  fabs: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  fabs: { position: 'absolute', right: space.lg, bottom: space.lg, alignItems: 'center', gap: space.md },
   cookFab: { width: FAB_SIZE, height: FAB_SIZE, borderRadius: 20, alignItems: 'center', justifyContent: 'center', elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },

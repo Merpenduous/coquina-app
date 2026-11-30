@@ -1,28 +1,25 @@
-// Todd's changes (2026-11-30): one chef's hat button at the bottom right of the recipe page, beside Start cooking,
-// that pops up everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Add
-// to grocery list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton
-// used), the favourite heart, Share, and Adapt to my preferences (from under Simplify). It began as a + there, moved
-// up beside Feedback (taking the header's heart and share icons into its menu), and came back down. What happened
-// shows for a few seconds just above the buttons.
-// The hat is the one on the app's own icon, as line art (assets/chef-hat.png: its outline and heart traced from
-// icon.png, white lines tinted at render), in the app's red on a white button: "white background and red lines".
+// Todd's changes (2026-11-30): one + button at the bottom right of the recipe page, just above Start cooking, that
+// pops up everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Add to
+// grocery list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton used),
+// the favourite heart, Share, and Adapt to my preferences (from under Simplify). It went through a chef's hat (beside
+// Feedback, then white with red lines) before Todd settled on "a plus sign (red background, white plus)" "above the
+// ladle". What happened shows for a few seconds just above the buttons.
 import { type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { radius, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
 
 const FLASH_MS = 3500;
-/** The chef's hat and Start cooking at the bottom right: a little larger than the old 64. */
+/** The + and Start cooking at the bottom right: a little larger than the old 64. */
 export const FAB_SIZE = 72;
-const CHEF_HAT = require('../../../assets/chef-hat.png') as number;
 
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
 
-/** The chef's hat at the bottom right, beside Start cooking. onMessage gets what happened ("Added to your grocery list.", ...). */
+/** The + at the bottom right, above Start cooking. onMessage gets what happened ("Added to your grocery list.", ...). */
 export function RecipeActions({
   data,
   recipe,
@@ -81,9 +78,9 @@ export function RecipeActions({
         onPress={open}
         accessibilityRole="button"
         accessibilityLabel="Recipe actions: add to a day, grocery list, Sounds good, favorite, share"
-        style={({ pressed }) => [styles.button, { backgroundColor: '#FFFFFF', opacity: pressed ? 0.85 : 1 }]}
+        style={({ pressed }) => [styles.button, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
-        <Image source={CHEF_HAT} style={[styles.hat, { tintColor: t.primary }]} accessibilityIgnoresInvertColors />
+        <Icon name="add_rounded" size={48} color={t.onPrimary} />
       </Pressable>
 
       <Modal visible={anchorY !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
@@ -118,7 +115,7 @@ export function RecipeActions({
   );
 }
 
-/** What a chef's hat choice did, for a few seconds. Sits just above Start cooking, where the person is looking. */
+/** What a + choice did, for a few seconds. Sits just above Start cooking, where the person is looking. */
 export function RecipeFlash({ message, setMessage }: { message: string | null; /** A state setter, so it stays the same. */ setMessage: (m: null) => void }) {
   const t = useTheme();
   useEffect(() => {
@@ -145,12 +142,11 @@ function MenuRow({ icon, label, onPress }: { icon: IconName; label: string; onPr
 }
 
 const styles = StyleSheet.create({
-  // White, the same shape as Start cooking beside it.
+  // Red with a white +, the same shape as Start cooking under it.
   button: { width: FAB_SIZE, height: FAB_SIZE, borderRadius: 20, alignItems: 'center', justifyContent: 'center', elevation: 6 },
-  hat: { width: 48, height: 48 },
   scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.32)' },
   menu: { position: 'absolute', right: space.sm, minWidth: 260, borderRadius: radius.md, paddingVertical: space.sm, elevation: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, paddingVertical: space.md },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl },
-  flash: { position: 'absolute', right: space.lg, left: space.lg, bottom: space.lg + FAB_SIZE + space.sm, alignItems: 'center', borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md, elevation: 8 },
+  flash: { position: 'absolute', right: space.lg, left: space.lg, bottom: space.lg + 2 * FAB_SIZE + space.md + space.sm, alignItems: 'center', borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md, elevation: 8 },
 });
