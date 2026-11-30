@@ -106,6 +106,46 @@ class CoquinaIntakeModule : Module() {
       tags.forEach { wm.cancelAllWorkByTag(it) }
       true
     }
+
+    // Writes in the app's own data folder OUTSIDE files/ and cache/: databases/ (the takeover's flutter-backup copy)
+    // and no_backup/ (the voice pack). expo-file-system grants WRITE only under filesDir and cacheDir; anywhere else it
+    // asks java.io.File.canWrite() of the target itself, which is false for anything that does not exist yet, so
+    // "create databases/flutter-backup.tmp" was refused and the first launch over the Flutter data stopped there.
+    // Every path must resolve inside applicationInfo.dataDir; anything else throws.
+    Function("privateMkdirs") { path: String ->
+      val dir = privateFile(path)
+      if (!dir.isDirectory && !dir.mkdirs()) throw java.io.IOException("Could not create $path")
+    }
+
+    Function("privateCopy") { from: String, to: String ->
+      val src = privateFile(from)
+      val dst = privateFile(to)
+      dst.parentFile?.mkdirs()
+      java.nio.file.Files.copy(src.toPath(), dst.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /** A file or a whole folder, in one rename(2) (both ends are on the same data partition); over an existing file. */
+    Function("privateRename") { from: String, to: String ->
+      val src = privateFile(from)
+      val dst = privateFile(to)
+      dst.parentFile?.mkdirs()
+      if (!src.renameTo(dst)) throw java.io.IOException("Could not rename $from")
+    }
+
+    Function("privateWrite") { path: String, bytes: ByteArray ->
+      val f = privateFile(path)
+      f.parentFile?.mkdirs()
+      f.writeBytes(bytes)
+    }
+  }
+
+  private fun privateFile(path: String): File {
+    val context = appContext.reactContext ?: throw IllegalStateException("No context")
+    val root = File(context.applicationInfo.dataDir).canonicalPath
+    val f = File(path)
+    val canonical = f.canonicalPath
+    if (!canonical.startsWith("$root/")) throw SecurityException("Not in the app's data folder: $path")
+    return f
   }
 
   private fun prepare(inPath: String, outPath: String, quarterTurns: Int, crop: List<Double>, maxSide: Int, quality: Int): Boolean {

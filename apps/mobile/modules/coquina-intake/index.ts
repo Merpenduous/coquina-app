@@ -10,6 +10,11 @@ interface NativeIntake {
   cancelLegacyWork(names: string[], tags: string[]): boolean;
   prepareJpeg(inPath: string, outPath: string, quarterTurns: number, crop: number[], maxSide: number, quality: number): Promise<boolean>;
   readText(path: string): Promise<string>;
+  /** Android: writes under the app's data folder outside files/ and cache/, which expo-file-system refuses. */
+  privateMkdirs?(path: string): void;
+  privateCopy?(from: string, to: string): void;
+  privateRename?(from: string, to: string): void;
+  privateWrite?(path: string, bytes: Uint8Array): void;
   /** iOS only: the Share Extension's App Group inbox as a file: URL, or null. */
   shareInbox?(): string | null;
   addListener(event: 'onSharedText', listener: (e: { text: string }) => void): EventSubscription;
@@ -25,6 +30,17 @@ export interface SharedFile {
 export type CopiedFile = { readonly kind: 'ok'; readonly path: string; readonly name: string } | { readonly kind: 'tooBig' } | { readonly kind: 'failed' };
 
 const native = requireOptionalNativeModule<NativeIntake>('CoquinaIntake');
+
+/** The Android helpers for databases/ and no_backup/ (see CoquinaIntakeModule.kt), or null where the build has none. */
+export const PrivateFiles: Required<Pick<NativeIntake, 'privateMkdirs' | 'privateCopy' | 'privateRename' | 'privateWrite'>> | null =
+  native?.privateMkdirs && native.privateCopy && native.privateRename && native.privateWrite
+    ? {
+        privateMkdirs: (p) => native.privateMkdirs!(p),
+        privateCopy: (a, b) => native.privateCopy!(a, b),
+        privateRename: (a, b) => native.privateRename!(a, b),
+        privateWrite: (p, b) => native.privateWrite!(p, b),
+      }
+    : null;
 
 export const Intake = {
   /** The text shared at launch, once. */
