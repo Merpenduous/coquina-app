@@ -66,7 +66,9 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
     webClientId: webClientId(),
     revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
-    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? '',
+    // The iPhone key is a constant, not an env variable: an env value that CI has and the PC does not would give the
+    // same app two runtime fingerprints (the whole config is hashed). RevenueCat app "Coquina (iPhone)".
+    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? 'appl_nlapnarDNmTPXbbSeIngBdwQsHC',
   },
   // Over-the-air updates (EAS Update). The channel is baked in HERE because store builds are made locally with Gradle
   // (tools\build-short-path.ps1), not by EAS Build, which is what normally writes it: without it a build asks for
