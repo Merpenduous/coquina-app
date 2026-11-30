@@ -26,7 +26,8 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
 import { useObserved, useStateFlow } from '../hooks';

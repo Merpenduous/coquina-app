@@ -5,7 +5,8 @@ import { CoquinaExport, CoquinaExportCancelled, type CoquinaExportOptions, type 
 import Constants from 'expo-constants';
 import { shareAsync } from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, View } from 'react-native';
+import { Text } from '../typography';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
 import { Button } from '../components';

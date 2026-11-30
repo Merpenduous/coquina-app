@@ -3,7 +3,8 @@
 // leaving the backup after 30 days is left out: this app does not run that clean-up (see core photoUpload.ts).
 import type { DataContainer, PhotoBackupStatus, PhotoUpload } from '@coquina/core';
 import { useEffect } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, View } from 'react-native';
+import { Text } from '../typography';
 import { Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';

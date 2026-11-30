@@ -21,7 +21,8 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';

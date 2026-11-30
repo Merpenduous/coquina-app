@@ -4,7 +4,9 @@
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Text } from './src/ui/typography';
+import { Icon, type IconName } from './src/ui/icons';
 import { AdvancedFeatures, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
@@ -34,7 +36,7 @@ import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
-import { space, useTheme } from './src/ui/theme';
+import { BRAND, ON_BRAND, space, useTheme } from './src/ui/theme';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -42,12 +44,14 @@ const FIRST_RUN_DONE = new MutableStateFlow(true);
 const KROGER_FLOW = new MutableStateFlow<KrogerStatus>(KROGER_OFF);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
-const TABS: readonly { tab: Tab; icon: string }[] = [
-  { tab: 'Recipes', icon: '📖' },
-  { tab: 'Plan', icon: '📅' },
-  { tab: 'Pantry', icon: '🫙' },
-  { tab: 'List', icon: '🧺' },
-  { tab: 'Groups', icon: '👥' },
+// Flutter's nav bar (lib/features/shell): the selected tab's icon sits filled, white, in a tomato pill; the others are
+// outlined in the muted ink.
+const TABS: readonly { tab: Tab; icon: IconName; selectedIcon: IconName }[] = [
+  { tab: 'Recipes', icon: 'book-open-page-variant-outline', selectedIcon: 'book-open-page-variant' },
+  { tab: 'Plan', icon: 'calendar-month-outline', selectedIcon: 'calendar-month' },
+  { tab: 'Pantry', icon: 'fridge-outline', selectedIcon: 'fridge' },
+  { tab: 'List', icon: 'basket-outline', selectedIcon: 'basket' },
+  { tab: 'Groups', icon: 'account-group-outline', selectedIcon: 'account-group' },
 ];
 
 export default function App() {
@@ -389,15 +393,15 @@ export default function App() {
         )}
       </View>
       {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && (
-        <View style={[styles.tabs, { backgroundColor: t.surfaceContainerLow, borderTopColor: t.outlineVariant }]} accessibilityRole="tablist">
-          {TABS.map(({ tab: name, icon }) => {
+        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer }]} accessibilityRole="tablist">
+          {TABS.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (
-              <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityState={{ selected }} style={styles.tab}>
-                <View style={[styles.pill, { backgroundColor: selected ? t.primaryContainer : 'transparent' }]}>
-                  <Text style={{ fontSize: 20 }}>{icon}</Text>
+              <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} style={styles.tab}>
+                <View key={selected ? 'on' : 'off'} style={[styles.pill, { backgroundColor: selected ? BRAND : 'transparent' }]}>
+                  <Icon name={selected ? selectedIcon : icon} size={26} color={selected ? ON_BRAND : t.onSurfaceVariant} />
                 </View>
-                <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 12, fontWeight: selected ? '700' : '400' }}>{name}</Text>
+                <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 14, fontWeight: selected ? '700' : '400' }}>{name}</Text>
               </Pressable>
             );
           })}
@@ -411,7 +415,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm },
   errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.sm, paddingBottom: space.lg },
-  tab: { flex: 1, alignItems: 'center', gap: 2 },
-  pill: { borderRadius: 16, paddingHorizontal: 18, paddingVertical: 2 },
+  tabs: { flexDirection: 'row', paddingTop: space.md, paddingBottom: space.lg },
+  tab: { flex: 1, alignItems: 'center', gap: 4 },
+  pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: 36, alignItems: 'center', justifyContent: 'center' },
 });

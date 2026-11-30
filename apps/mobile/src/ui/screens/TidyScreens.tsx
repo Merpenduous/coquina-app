@@ -17,7 +17,8 @@ import {
   type UndoResult,
 } from '@coquina/core';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { BackBar, Button, RecipeTile } from '../components';
 import { radius, space, useTheme } from '../theme';
 

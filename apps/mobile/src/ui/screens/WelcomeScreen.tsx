@@ -18,11 +18,12 @@ import {
   type WelcomeCard,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { display, DISPLAY_FONT, scaled, Text } from '../typography';
 import { Button, Chip, photoSource, RecipeTile } from '../components';
 import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { BRAND, radius, space, useTheme } from '../theme';
 import { StarterScreen } from './StarterScreen';
 
 export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
@@ -61,7 +62,7 @@ function Hero({ data, onStart }: { data: DataContainer; onStart: () => void }) {
     return pickWelcomeCards(data.recipes.all(), KotlinRandom.ofLong(BigInt.asIntN(64, seed)), { photoExists: (p) => RecipePhotos.fileOk(p) });
   }, [data]);
   return (
-    <View style={[styles.fill, { backgroundColor: t.primary }]}>
+    <View style={[styles.fill, { backgroundColor: BRAND }]}>
       <ScrollView contentContainerStyle={styles.hero}>
         <Text style={styles.brand} accessibilityRole="header">
           COQUINA
@@ -200,15 +201,15 @@ function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hero: { padding: space.lg, paddingTop: space.xl * 2, gap: space.lg, alignItems: 'center' },
-  brand: { color: '#FFFFFF', fontSize: 64, fontWeight: '900', letterSpacing: 2 },
-  band: { backgroundColor: 'rgba(0,0,0,0.20)', paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.md },
-  promise: { color: '#FFFFFF', fontSize: 18, fontStyle: 'italic' },
+  brand: { color: '#FFFFFF', fontFamily: DISPLAY_FONT, fontSize: scaled(72), lineHeight: scaled(72), letterSpacing: 1 },
+  band: { backgroundColor: 'rgba(0,0,0,0.20)', paddingHorizontal: space.md, paddingVertical: 2, borderRadius: 999 },
+  promise: { color: '#FFFFFF', fontSize: scaled(16), fontWeight: '700', fontStyle: 'italic' },
   cards: { flexDirection: 'row', justifyContent: 'center', gap: space.sm, height: 140, alignItems: 'center' },
   card: { width: 110, height: 130, borderRadius: radius.md, borderWidth: 3, borderColor: '#FFFFFF' },
   panel: { alignSelf: 'stretch', borderRadius: radius.lg, padding: space.lg, gap: space.md },
   body: { padding: space.lg, paddingTop: space.xl * 2, gap: space.md },
   bottom: { padding: space.lg, gap: space.sm },
-  headline: { fontSize: 26, fontWeight: '800' },
+  headline: { ...display.recipeTitle },
   h2: { fontSize: 16, fontWeight: '600', marginTop: space.md },
   link: { alignSelf: 'center', padding: space.sm },
   sample: { flexDirection: 'row', alignItems: 'center', gap: space.md },

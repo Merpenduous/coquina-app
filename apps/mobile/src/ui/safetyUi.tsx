@@ -13,7 +13,8 @@ import {
   type Safety,
 } from '@coquina/core';
 import { useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
+import { Text, TextInput } from './typography';
 import { Button } from './components';
 import { radius, space, useTheme } from './theme';
 

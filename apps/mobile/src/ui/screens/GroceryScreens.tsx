@@ -33,11 +33,13 @@ import {
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
 import { BackBar, Button, TabBar } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 import { FamilyToggle } from './FamilyParts';
 
 /** What the List needs to offer "Send to Kroger cart" on a Kroger store's list (null = not for this account). */
@@ -570,11 +572,11 @@ export function ListScreen({
           <View style={{ flexDirection: 'row' }}>
             {state.loaded && !GroceryUi.isEmpty(state) && (
               <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 18 }}>🧹</Text>
+                <Icon name="broom" size={26} color="#FFFFFF" />
               </Pressable>
             )}
             <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 18 }}>⤴</Text>
+              <Icon name="share-variant-outline" size={26} color="#FFFFFF" />
             </Pressable>
           </View>
         }
@@ -591,8 +593,8 @@ export function ListScreen({
         {onAll ? master() : storeView()}
       </ScrollView>
       {onScan !== undefined && (
-        <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primaryContainer, bottom: actions === null ? space.lg : 80 }]}>
-          <Text style={{ color: t.onPrimaryContainer, fontSize: 22 }}>▥</Text>
+        <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primary, bottom: actions === null ? space.lg : 80 }]}>
+          <Icon name="qrcode-scan" size={28} color={t.onPrimary} />
         </Pressable>
       )}
       <SnackBar snack={snack} onClose={() => setSnack(null)} onUndo={() => {
@@ -656,7 +658,7 @@ function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; on
                   <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '600' }}>{s}</Text>
                   <Text style={{ color: t.onSurfaceVariant }}>{ShopStores.line(left)}</Text>
                 </View>
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 22 }}>›</Text>
+                <Icon name="chevron-right" size={26} color={t.onSurfaceVariant} />
               </Pressable>
             );
           })}

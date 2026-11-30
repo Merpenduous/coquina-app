@@ -3,7 +3,8 @@
 // the server's (getQuota); the app never writes it. "See an example" shows the made-ahead demo (DemoScreen below).
 import { ACTION_PACKS, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Text } from '../typography';
 import type { Cloud } from '../../services/cloud';
 import { packStore } from '../../services/packStore';
 import { BackBar, Button, photoSource } from '../components';

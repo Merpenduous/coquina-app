@@ -2,7 +2,8 @@
 // DeleteSettingsSection. The delete itself runs in services/accountDeletion.ts; this watches it.
 import { DeleteWords, type AuthService, type DataContainer, type DeleteOutcome } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { deletionRunner, startDelete } from '../../services/accountDeletion';
 import type { Cloud } from '../../services/cloud';
 import { useStateFlow } from '../hooks';

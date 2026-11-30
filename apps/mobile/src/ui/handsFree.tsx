@@ -20,7 +20,8 @@ import {
   type VoiceCommand,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, Text, ToastAndroid } from 'react-native';
+import { Alert, Platform, Pressable, ToastAndroid } from 'react-native';
+import { Text } from './typography';
 import { phoneVoice } from '../../modules/coquina-voice';
 import { voicePack } from '../services/voice';
 

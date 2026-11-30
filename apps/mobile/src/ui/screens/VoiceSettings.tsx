@@ -15,7 +15,8 @@ import {
   type VoicePackState,
 } from '@coquina/core';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../typography';
 import { voicePack } from '../../services/voice';
 import { Button } from '../components';
 import { useStateFlow } from '../hooks';

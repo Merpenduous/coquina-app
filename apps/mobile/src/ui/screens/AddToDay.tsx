@@ -3,7 +3,8 @@
 // and "Also add to grocery list" remembered in settings.
 import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, planEntry, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
