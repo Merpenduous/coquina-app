@@ -19,7 +19,8 @@ import { Text } from '../typography';
 import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { planDayLabel } from './AddToDay';
+import { planDayLabel } from './AddToDay';
+import { Icon } from '../icons';
 
 /** Me | family: one tap moves between your own plan and list and the family's (several families: pick which). */
 export function FamilyToggle({ family }: { family: FamilyService }) {
@@ -82,7 +83,7 @@ export function FamilyWishes({ family }: { family: FamilyService }) {
               <Text style={{ color: t.primary, fontWeight: '600' }}>Add to a day</Text>
             </Pressable>
             <Pressable onPress={() => void family.dropWish(w)} accessibilityRole="button" accessibilityLabel="Not this time" hitSlop={8}>
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>✕</Text>
+              <Icon name="close_rounded" size={20} color={t.onSurfaceVariant} />
             </Pressable>
           </View>
           {planning?.id === w.id && (

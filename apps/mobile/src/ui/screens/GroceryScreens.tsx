@@ -156,7 +156,7 @@ function Check({ on, round = false }: { on: boolean; round?: boolean }) {
   const t = useTheme();
   return (
     <View style={[styles.box, { borderRadius: round ? 12 : 6, borderColor: on ? t.primary : t.outline, backgroundColor: on ? t.primary : 'transparent' }]}>
-      {on && <Text style={{ color: t.onPrimary, fontSize: 14 }}>✓</Text>}
+      {on && <Icon name="check_rounded" size={16} color={t.onPrimary} />}
     </View>
   );
 }
@@ -184,7 +184,7 @@ function AddItemRow({ onAdd, suggest, hint = 'Add an item' }: { onAdd: (t: strin
           style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
         />
         <Pressable onPress={() => submit()} disabled={text.trim() === ''} accessibilityRole="button" accessibilityLabel="Add to the list" style={{ padding: space.sm }}>
-          <Text style={{ fontSize: 26, color: text.trim() === '' ? t.outlineVariant : t.primary }}>＋</Text>
+          <Icon name="add_rounded" size={30} color={text.trim() === '' ? t.outlineVariant : t.primary} />
         </Pressable>
       </View>
       {offers.length > 0 && (
@@ -396,7 +396,7 @@ export function ListScreen({
             accessibilityLabel={item.store === null ? `Put ${item.name} in a store` : `Move ${item.name}`}
             style={item.store === null ? { padding: space.sm } : [styles.chip, { borderColor: t.outline }]}
           >
-            <Text style={{ color: t.onSurfaceVariant, fontSize: item.store === null ? 18 : 12 }}>{item.store === null ? '🛒' : item.store}</Text>
+            {item.store === null ? <Icon name="shopping_cart_rounded" size={20} color={t.onSurfaceVariant} /> : <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.store}</Text>}
           </Pressable>
         )}
       </Pressable>
@@ -409,7 +409,7 @@ export function ListScreen({
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable onPress={() => vm.toggleChecked()} accessibilityRole="button" style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
-              CHECKED · {state.checked.length} {state.showChecked ? '▴' : '▾'}
+              CHECKED · {state.checked.length} <Icon name={state.showChecked ? 'expand_less_rounded' : 'expand_more_rounded'} size={16} color={t.onSurfaceVariant} />
             </Text>
           </Pressable>
           <Pressable onPress={() => vm.clearChecked()} accessibilityRole="button" style={{ padding: space.sm }}>
@@ -428,7 +428,7 @@ export function ListScreen({
         <AddItemRow onAdd={(s) => vm.addManual(s)} suggest={(s) => stores.suggestions(s)} />
         {state.loaded && GroceryUi.isEmpty(state) && (
           <View style={{ alignItems: 'center', paddingVertical: space.xl * 2, gap: space.sm }}>
-            <Text style={{ fontSize: 44 }}>🧺</Text>
+            <Icon name="shopping_basket_rounded" size={56} color={t.onSurfaceVariant} />
             <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800' }}>YOUR LIST IS EMPTY</Text>
             <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>Type above to add something, add a recipe from its page, or tap Make list on your plan.</Text>
           </View>
@@ -439,7 +439,7 @@ export function ListScreen({
         {skipped > 0 && (
           <Pressable onPress={() => vm.toggleSkipped()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-              🏠 Skipped {skipped} thing{skipped === 1 ? '' : 's'} you have at home · {state.showSkipped ? 'Hide' : 'Show'}
+              <Icon name="home_rounded" size={14} color={t.onSurfaceVariant} /> Skipped {skipped} thing{skipped === 1 ? '' : 's'} you have at home · {state.showSkipped ? 'Hide' : 'Show'}
             </Text>
           </Pressable>
         )}
@@ -450,7 +450,7 @@ export function ListScreen({
           <View key={aisle}>
             <Pressable onPress={() => vm.toggleAisle(aisle)} accessibilityRole="button" accessibilityLabel={`${AISLE_LABELS[aisle]}, ${rows.length}. ${state.collapsed.has(aisle) ? 'Show' : 'Hide'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
-                {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} {state.collapsed.has(aisle) ? '▾' : '▴'}
+                {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} <Icon name={state.collapsed.has(aisle) ? 'expand_more_rounded' : 'expand_less_rounded'} size={16} color={t.onSurfaceVariant} />
               </Text>
             </Pressable>
             {!state.collapsed.has(aisle) && rows.map((r) => renderRow(r, -1))}
@@ -493,7 +493,7 @@ export function ListScreen({
             accessibilityLabel={`Sort ${store}`}
             style={{ padding: space.sm }}
           >
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>⇅</Text>
+            <Icon name="sort_rounded" size={22} color={t.onSurfaceVariant} />
           </Pressable>
         </View>
         {state.storeRows.length > 0 ? (
@@ -517,10 +517,10 @@ export function ListScreen({
     actions = (
       <>
         <Pressable onPress={() => vm.clearSelection()} accessibilityRole="button" accessibilityLabel="Cancel" style={{ padding: space.sm }}>
-          <Text style={{ color: t.onSurface, fontSize: 20 }}>✕</Text>
+          <Icon name="close_rounded" size={24} color={t.onSurface} />
         </Pressable>
         <Pressable onPress={() => removeAll(picked)} accessibilityRole="button" accessibilityLabel={`Remove ${picked.length}`} style={{ padding: space.sm }}>
-          <Text style={{ color: t.onSurface, fontSize: 20 }}>🗑</Text>
+          <Icon name="delete_outline_rounded" size={24} color={t.onSurface} />
         </Pressable>
         <View style={{ flex: 1 }}>
           <Button label={onAll ? `Add ${picked.length} to store` : `Put ${picked.length} in…`} onPress={() => pickStore(picked)} />
@@ -572,11 +572,11 @@ export function ListScreen({
           <View style={{ flexDirection: 'row' }}>
             {state.loaded && !GroceryUi.isEmpty(state) && (
               <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
-                <Icon name="broom" size={26} color="#FFFFFF" />
+                <Icon name="delete_sweep_rounded" size={26} color="#FFFFFF" />
               </Pressable>
             )}
             <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
-              <Icon name="share-variant-outline" size={26} color="#FFFFFF" />
+              <Icon name="ios_share_rounded" size={26} color="#FFFFFF" />
             </Pressable>
           </View>
         }
@@ -594,7 +594,7 @@ export function ListScreen({
       </ScrollView>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primary, bottom: actions === null ? space.lg : 80 }]}>
-          <Icon name="qrcode-scan" size={28} color={t.onPrimary} />
+          <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
         </Pressable>
       )}
       <SnackBar snack={snack} onClose={() => setSnack(null)} onUndo={() => {
@@ -641,7 +641,7 @@ function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; on
       <BackBar title={SHOP_THE_LIST} onBack={onBack} />
       {state.stores.length === 0 ? (
         <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, gap: space.md }}>
-          <Text style={{ fontSize: 44, textAlign: 'center' }}>🏪</Text>
+          <View style={{ alignItems: 'center' }}><Icon name="storefront_rounded" size={56} color={t.onSurfaceVariant} /></View>
           <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', textAlign: 'center' }}>NO STORES YET</Text>
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>On the list, check the things you want and tap Add to store.</Text>
           <Button label="Back to the list" onPress={onBack} />
@@ -653,12 +653,12 @@ function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; on
             const left = state.counts.get(s) ?? 0;
             return (
               <Pressable key={`shop-store-${s}`} onPress={() => onOpen(s)} accessibilityRole="button" style={[styles.storeRow, { backgroundColor: t.surfaceContainerHigh }]}>
-                <Text style={{ color: t.primary, fontSize: 22 }}>{left === 0 ? '✓' : '🏪'}</Text>
+                <Icon name={left === 0 ? 'check_circle_rounded' : 'storefront_rounded'} size={26} color={t.primary} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '600' }}>{s}</Text>
                   <Text style={{ color: t.onSurfaceVariant }}>{ShopStores.line(left)}</Text>
                 </View>
-                <Icon name="chevron-right" size={26} color={t.onSurfaceVariant} />
+                <Icon name="chevron_right_rounded" size={26} color={t.onSurfaceVariant} />
               </Pressable>
             );
           })}

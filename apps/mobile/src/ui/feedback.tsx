@@ -26,7 +26,8 @@ import { Text, TextInput } from './typography';
 import { currentDeviceInfo, feedbackSender, feedbackStatus } from '../services/feedbackRemote';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
-import { radius, space, useTheme } from './theme';
+import { radius, space, useTheme } from './theme';
+import { Icon } from './icons';
 
 /** The screen whose Feedback pill was tapped; null = the sheet is closed. */
 const openFor = new MutableStateFlow<string | null>(null);
@@ -34,14 +35,15 @@ const openFor = new MutableStateFlow<string | null>(null);
 export const feedbackLabel = 'Feedback';
 
 /** The labelled pill (no icon). color = the bar's content colour. */
-export function FeedbackButton({ screen, color }: { screen: string; color: string }) {
+/** pill: a background of its own (the recipe photo's white circle button) in place of the bar's tint. */
+export function FeedbackButton({ screen, color, pill }: { screen: string; color: string; pill?: string }) {
   return (
     <Pressable
       onPress={() => (openFor.value = screen)}
       accessibilityRole="button"
       accessibilityLabel="Send feedback"
       hitSlop={8}
-      style={[styles.pill, { backgroundColor: color === '#FFFFFF' ? 'rgba(0,0,0,0.18)' : 'rgba(127,127,127,0.14)' }]}
+      style={[styles.pill, { backgroundColor: pill ?? (color === '#FFFFFF' ? 'rgba(0,0,0,0.18)' : 'rgba(127,127,127,0.14)') }, pill !== undefined && { paddingVertical: 12, paddingHorizontal: space.lg, elevation: 2 }]}
     >
       <Text style={{ color, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>
         {feedbackLabel}
@@ -100,7 +102,7 @@ function Check({ checked, label, onToggle }: { checked: boolean; label: string; 
   return (
     <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} style={styles.checkRow}>
       <View style={[styles.box, { borderColor: t.primary, backgroundColor: checked ? t.primary : 'transparent' }]}>
-        {checked && <Text style={{ color: t.onPrimary, fontSize: 13, fontWeight: '700' }}>✓</Text>}
+        {checked && <Icon name="check_rounded" size={16} color={t.onPrimary} />}
       </View>
       <Text style={{ color: t.onSurface, flex: 1 }}>{label}</Text>
     </Pressable>
@@ -158,7 +160,7 @@ function FeedbackSheet({
         <Text style={[styles.title, { color: t.onSurface }]}>SEND FEEDBACK</Text>
         {onOpenIdeas !== undefined && (
           <Pressable onPress={onOpenIdeas} accessibilityRole="link">
-            <Text style={{ color: t.primary, fontWeight: '600' }}>💡 Ideas from everyone</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="lightbulb_outline_rounded" size={18} color={t.primary} /><Text style={{ color: t.primary, fontWeight: '600' }}>Ideas from everyone</Text></View>
           </Pressable>
         )}
         {sent ? (

@@ -20,7 +20,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, RecipeTile } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
+import { Checkbox } from '../faces';
 
 export type TidyTool = 'DUPLICATES' | 'PANTRY' | 'ORGANIZE' | 'CLEAN_UP' | 'EVERYTHING';
 
@@ -146,7 +148,7 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataCon
                     <Text style={{ color: t.primary, fontWeight: '600' }}>Undo</Text>
                   </Pressable>
                   <Pressable onPress={() => dismiss(new Set([b.id]))} accessibilityRole="button" accessibilityLabel={`Dismiss ${b.label}`} hitSlop={8}>
-                    <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>✕</Text>
+                    <Icon name="close_rounded" size={20} color={t.onSurfaceVariant} />
                   </Pressable>
                 </View>
               </Card>
@@ -326,7 +328,7 @@ export function PantryTidyScreen({ data, onBack }: { data: DataContainer; onBack
               accessibilityState={{ checked: on }}
               style={[styles.card, styles.pick, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}
             >
-              <Text style={{ color: on ? t.primary : t.onSurfaceVariant, fontSize: 20 }}>{on ? '☑' : '☐'}</Text>
+              <Checkbox checked={on} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Now</Text>
                 <Text style={{ color: t.onSurfaceVariant }}>{m.items.map(line).join(' + ')}</Text>

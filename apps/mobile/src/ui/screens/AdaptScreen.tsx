@@ -25,7 +25,8 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { ReportAnswerButton } from '../safetyUi';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 export const AdaptWords = {
   button: 'Adapt to my preferences',
@@ -223,7 +224,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
             style={[styles.input, { flex: 1, color: t.onSurface, borderColor: t.outlineVariant }]}
           />
           <Pressable onPress={addTyped} accessibilityRole="button" accessibilityLabel="Add" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: t.primary, fontSize: 26 }}>+</Text>
+            <Icon name="add_rounded" size={28} color={t.primary} />
           </Pressable>
         </View>
         {message !== null && <Text style={{ color: t.error, fontSize: 16 }}>{message}</Text>}

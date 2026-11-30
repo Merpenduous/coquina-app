@@ -31,7 +31,9 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
 import { useObserved, useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
+import { Checkbox } from '../faces';
 
 /** A shared box, live (the remote listener is attached while a screen shows it). */
 export function useGroupRecipes(groups: GroupsRepository, groupId: string | null): GroupRecipe[] {
@@ -375,7 +377,7 @@ function ShareRecipesScreen({ groups, data, group, shared, onBack, onDone }: { g
                   accessibilityState={{ checked: on }}
                   style={styles.recipeRow}
                 >
-                  <Text style={{ color: on ? t.primary : t.onSurfaceVariant, fontSize: 20 }}>{on ? '☑' : '☐'}</Text>
+                  <Checkbox checked={on} />
                   <RecipeTile recipe={r} size={44} />
                   <Text style={{ color: t.onSurface, flex: 1 }}>{r.title}</Text>
                 </Pressable>
@@ -458,7 +460,7 @@ export function GroupRecipeScreen({
           <View style={styles.row}>
             {[1, 2, 3, 4, 5].map((n) => (
               <Pressable key={n} onPress={() => void groups.vote(groupId, recipeId, n).then((x) => x.kind !== 'Ok' && setMessage(resultText(x)))} accessibilityRole="button" accessibilityLabel={`${n} stars`} hitSlop={6}>
-                <Text style={{ fontSize: 28, color: myVote !== null && n <= myVote ? t.primary : t.outlineVariant }}>★</Text>
+                <Icon name="star_rounded" size={32} color={myVote !== null && n <= myVote ? t.primary : t.outlineVariant} />
               </Pressable>
             ))}
           </View>
@@ -484,7 +486,7 @@ export function GroupRecipeScreen({
         {!mine && user !== null && safety !== undefined && (
           <View style={styles.row}>
             <Pressable onPress={() => setReporting(true)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center', paddingRight: space.md }}>
-              <Text style={{ color: t.primary, fontWeight: '600' }}>⚑ Report</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="flag_outlined" size={18} color={t.primary} /><Text style={{ color: t.primary, fontWeight: '600' }}>Report</Text></View>
             </Pressable>
             <Pressable onPress={() => confirmBlock(safety, gr.ownerUid, gr.ownerName ?? '', (done) => done && onBack())} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={{ color: t.primary, fontWeight: '600' }}>{`⊘ Block ${gr.ownerName ?? 'them'}`}</Text>

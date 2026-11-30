@@ -270,7 +270,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
           style={styles.sectionRow}
         >
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '700', flex: 1 }}>{`${label.toUpperCase()} · ${list.length}`}</Text>
-          {!searchingNow && <Text style={{ color: t.onSurfaceVariant }}>{isOpen ? '▴' : '▾'}</Text>}
+          {!searchingNow && <Icon name={isOpen ? 'expand_less_rounded' : 'expand_more_rounded'} size={24} color={t.onSurfaceVariant} />}
         </Pressable>,
       );
       if (!isOpen) continue;
@@ -304,13 +304,13 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         right={
           <View style={{ flexDirection: 'row' }}>
             <Pressable onPress={toggleSearch} accessibilityRole="button" accessibilityLabel={searching ? 'Close search' : 'Search the pantry'} style={styles.barIcon}>
-              <Icon name={searching ? 'close' : 'magnify'} size={28} color={ON_BRAND} />
+              <Icon name={searching ? 'close_rounded' : 'search_rounded'} size={28} color={ON_BRAND} />
             </Pressable>
             <Pressable onPress={onOpenStarter} accessibilityRole="button" accessibilityLabel="Quick-add staples" style={styles.barIcon}>
-              <Icon name="fridge-outline" size={28} color={ON_BRAND} />
+              <Icon name="kitchen_outlined" size={28} color={ON_BRAND} />
             </Pressable>
             <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" accessibilityLabel="Add to the pantry" style={styles.barIcon}>
-              <Icon name="plus" size={30} color={ON_BRAND} />
+              <Icon name="add_rounded" size={30} color={ON_BRAND} />
             </Pressable>
           </View>
         }
@@ -332,7 +332,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
       </ScrollView>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan into the pantry" style={[styles.fab, { backgroundColor: t.primary }]}>
-          <Icon name="qrcode-scan" size={28} color={t.onPrimary} />
+          <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
         </Pressable>
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />
@@ -499,7 +499,7 @@ export function CanMakeScreen({ data, onBack, onOpenRecipe }: { data: DataContai
         </Pressable>
         {almost && (
           <Pressable onPress={() => addMissing(m)} accessibilityRole="button" accessibilityLabel={`Add what ${r.title} needs to the list`} style={{ padding: space.sm }}>
-            <Text style={{ fontSize: 20, color: t.primary }}>🛒</Text>
+            <Icon name="add_shopping_cart_rounded" size={24} color={t.primary} />
           </Pressable>
         )}
       </View>

@@ -56,11 +56,11 @@ const ListTab = memo(ListScreen);
 // Flutter's nav bar (lib/features/shell): the selected tab's icon sits filled, white, in a tomato pill; the others are
 // outlined in the muted ink.
 const TABS: readonly { tab: Tab; icon: IconName; selectedIcon: IconName }[] = [
-  { tab: 'Recipes', icon: 'book-open-page-variant-outline', selectedIcon: 'book-open-page-variant' },
-  { tab: 'Plan', icon: 'calendar-month-outline', selectedIcon: 'calendar-month' },
-  { tab: 'Pantry', icon: 'fridge-outline', selectedIcon: 'fridge' },
-  { tab: 'List', icon: 'basket-outline', selectedIcon: 'basket' },
-  { tab: 'Groups', icon: 'account-group-outline', selectedIcon: 'account-group' },
+  { tab: 'Recipes', icon: 'menu_book_outlined', selectedIcon: 'menu_book_rounded' },
+  { tab: 'Plan', icon: 'calendar_month_outlined', selectedIcon: 'calendar_month_rounded' },
+  { tab: 'Pantry', icon: 'kitchen_outlined', selectedIcon: 'kitchen_rounded' },
+  { tab: 'List', icon: 'shopping_basket_outlined', selectedIcon: 'shopping_basket_rounded' },
+  { tab: 'Groups', icon: 'group_outlined', selectedIcon: 'group_rounded' },
 ];
 
 export default function App() {
