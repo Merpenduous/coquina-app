@@ -166,6 +166,8 @@ export function RecipeScreen({
   };
   const favoriteLabel = recipe.favorite ? 'Remove from favorites' : 'Add to favorites';
   const heart: IconName = recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded';
+  /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
+  const avgMinutes = MakeTime.averageMinutes(recipe);
   const stats: Array<[string, number]> = [];
   for (const [label, m] of [['Prep', recipe.prepMinutes], ['Cook', recipe.cookMinutes], ['Total', effectiveTotalMinutes(recipe)]] as Array<[string, number | null]>) {
     if (m !== null && m > 0) stats.push([label, m]);
@@ -230,21 +232,21 @@ export function RecipeScreen({
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
               {recipe.rating !== null ? `You: ${ratingWord(recipe.rating)}` : 'Liked it? Tap to rate'}
             </Text>
-            {recipe.rating !== null && <ClearButton label="Clear your star rating" onPress={() => data.recipes.setRating(recipe.id, null)} />}
           </View>
           <View style={styles.metaRow}>
             <EaseRow ease={recipe.easeRating} size={28} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
               {recipe.easeRating !== null ? `${easeWord(recipe.easeRating)} to make` : 'How easy to make?'}
             </Text>
-            {recipe.easeRating !== null && <ClearButton label="Clear how easy it is" onPress={() => data.recipes.setEase(recipe.id, null)} />}
           </View>
-          <View style={[styles.metaRow, { paddingVertical: space.xs }]}>
-            <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }}>
-              {MakeTime.summary(recipe) ?? 'Your average time to make it shows here once you cook it in Cook mode.'}
-            </Text>
-          </View>
+          {avgMinutes !== null && (
+            // Todd (2026-11-30): just "Your Avg 30 min", and nothing before the first timed cook.
+            <View style={[styles.metaRow, { paddingVertical: space.xs }]} accessibilityLabel={`Your average time to make it: ${MakeTime.format(avgMinutes)}`}>
+              <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginLeft: space.sm }}>Your Avg </Text>
+              <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '700' }}>{MakeTime.format(avgMinutes)}</Text>
+            </View>
+          )}
           <View style={styles.metaRow}>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>Protein</Text>
             <Pressable onPress={() => setProteinMenu(true)} accessibilityRole="button" accessibilityLabel="Change the main protein" style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm }}>
@@ -420,16 +422,6 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.heroButton, { opacity: pressed ? 0.85 : 1 }]}>
       <Icon name={icon} size={28} color={color} />
-    </Pressable>
-  );
-}
-
-/** The small Clear link beside a rating. */
-function ClearButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
-      <Text style={{ color: t.primary, fontWeight: '700', fontSize: 16 }}>Clear</Text>
     </Pressable>
   );
 }

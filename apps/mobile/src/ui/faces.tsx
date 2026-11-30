@@ -1,6 +1,7 @@
 // Todd's ratings (2026-11-30): "liked it" as up to five stars, "ease of making it" as five faces from sad to happy,
-// and either one can go back to no rating. Also a small pick menu standing in for PopupMenuButton, and
+// and a double tap on either row takes it back to no rating. Also a small pick menu standing in for PopupMenuButton, and
 // CoquinaCheckbox.
+import { useRef } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon, type IconName } from './icons';
 import { Text } from './typography';
@@ -8,15 +9,38 @@ import { radius, space, useTheme } from './theme';
 
 const clamp5 = (i: number): number => Math.min(5, Math.max(1, Math.round(i)));
 
+/** Two taps on a rating row this close together clear it. */
+const DOUBLE_TAP_MS = 350;
+
+/** Todd's change (2026-11-30, "to clear the faces and stars just double tap"): a tap picks i; a second tap anywhere
+ * on the row within DOUBLE_TAP_MS clears it (null). */
+function useDoubleTapClear(set: (i: number | null) => void): (i: number) => void {
+  const last = useRef(0);
+  return (i) => {
+    const now = Date.now();
+    if (now - last.current < DOUBLE_TAP_MS) {
+      last.current = 0;
+      set(null);
+    } else {
+      last.current = now;
+      set(i);
+    }
+  };
+}
+
+/** Screen readers use a double tap to press, so they get a Clear action instead. */
+const clearAction = [{ name: 'clear', label: 'Clear rating' }] as const;
+
 const RATING_WORDS = ['did not like it', 'not great', 'it was OK', 'liked it', 'loved it'] as const;
 /** What star i (1..5) means: "liked it". */
 export const ratingWord = (i: number): string => RATING_WORDS[clamp5(i) - 1]!;
 
 const STAR_GOLD = '#F5A623';
 
-/** Up to five stars: 1..rating gold, the rest grey. Tapping the star already given takes the rating away (null). */
+/** Up to five stars: 1..rating gold, the rest grey. A double tap on the row takes the rating away (null). */
 export function StarRating({ rating, size = 22, onRate }: { rating: number | null; size?: number; onRate?: (i: number | null) => void }) {
   const t = useTheme();
+  const tap = useDoubleTapClear((i) => onRate?.(i));
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }} accessibilityLabel={onRate === undefined ? (rating === null ? 'Not rated' : `${rating} of 5 stars`) : undefined}>
       {[1, 2, 3, 4, 5].map((i) => {
@@ -26,9 +50,11 @@ export function StarRating({ rating, size = 22, onRate }: { rating: number | nul
         return (
           <Pressable
             key={i}
-            onPress={() => onRate(rating === i ? null : i)}
+            onPress={() => tap(i)}
             accessibilityRole="button"
-            accessibilityLabel={rating === i ? `${i} of 5 stars, tap to clear` : `${i} of 5 stars, ${ratingWord(i)}`}
+            accessibilityLabel={`${i} of 5 stars, ${ratingWord(i)}`}
+            accessibilityActions={clearAction}
+            onAccessibilityAction={() => onRate(null)}
             accessibilityState={{ selected: rating === i }}
             style={{ width: size + 10, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
@@ -50,10 +76,11 @@ const EASE_WORDS = ['Very hard', 'Hard', 'OK', 'Easy', 'Very easy'] as const;
 export const easeWord = (i: number): string => EASE_WORDS[clamp5(i) - 1]!;
 
 /** Five faces from sad (hard to make) to happy (easy): the picked one in its colour and larger, the others grey (all
- * in colour until one is picked). Tapping the picked face again takes the rating away (null). */
+ * in colour until one is picked). A double tap on the row takes the rating away (null). */
 export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size?: number; onPick: (stored: number | null) => void }) {
   const t = useTheme();
   const picked = ease === null ? null : clamp5(ease);
+  const tap = useDoubleTapClear(onPick);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {EASE_FACES.map((name, k) => {
@@ -62,9 +89,11 @@ export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size
         return (
           <Pressable
             key={i}
-            onPress={() => onPick(picked === i ? null : i)}
+            onPress={() => tap(i)}
             accessibilityRole="button"
-            accessibilityLabel={picked === i ? `How easy: ${easeWord(i)}, tap to clear` : `How easy: ${easeWord(i)}`}
+            accessibilityLabel={`How easy: ${easeWord(i)}`}
+            accessibilityActions={clearAction}
+            onAccessibilityAction={() => onPick(null)}
             accessibilityState={{ selected: picked === i }}
             style={{ width: size + 10, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
