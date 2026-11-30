@@ -342,6 +342,21 @@ describe('Library filters (1.0.39)', () => {
     expect(filtersKey(RecipeFilters.decodeAll(RecipeFilters.encodeAll(all)))).toEqual(['Tag(name=Soup)']);
     expect(RecipeSearchQueries.filterCount(q({ filters: all }))).toBe(1);
   });
+
+  test('several proteins from the Filters sheet mean any of them, still ANDed with the rest', () => {
+    const box = [
+      r('Lemon chicken', ['chicken'], { total: 25, ease: 5 }),
+      r('Pot roast', ['beef chuck roast'], { total: 180, ease: 2 }),
+      r('Baked salmon', ['salmon'], { total: 20, ease: 5 }),
+    ];
+    const titles = (x: RecipeSearchQuery): string[] => finder.find(box, x).visible.map((y) => y.title);
+    const two = RecipeSearchQueries.toggle(RecipeSearchQueries.toggle(RecipeSearchQueries.empty, RecipeFilters.protein('Chicken')), RecipeFilters.protein('Fish'));
+    expect(titles(two)).toEqual(['Lemon chicken', 'Baked salmon']);
+    expect(titles(RecipeSearchQueries.setOne(two, 'Ease', RecipeFilters.ease('effort')))).toEqual([]);
+    expect(titles(RecipeSearchQueries.toggle(two, RecipeFilters.protein('Chicken')))).toEqual(['Baked salmon']);
+    expect(filtersKey(RecipeSearchQueries.setOne(two, 'Protein', RecipeFilters.protein('Beef')).filters)).toEqual(['Protein(name=Beef)']);
+    expect(RecipeFilters.encodeAll(two.filters)).toBe('[]');
+  });
 });
 
 describe('Library sort (1.0.2)', () => {

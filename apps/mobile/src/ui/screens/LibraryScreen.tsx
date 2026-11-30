@@ -188,7 +188,9 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
     (query.filters.find((f) => f.kind === kind) as Extract<RecipeFilter, { kind: K }> | undefined) ?? null;
   const ease = picked('Ease');
   const time = picked('Time');
-  const protein = picked('Protein');
+  // Several proteins can be on at once from the Filters sheet; the chip names one, or says how many.
+  const pickedProteins = query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : []));
+  const proteinLabel = pickedProteins.length === 0 ? null : pickedProteins.length === 1 ? pickedProteins[0] : `${pickedProteins.length} proteins`;
   const proteins = useMemo(() => {
     const present = new Set((result.all ?? []).map((r) => ProteinGuess.of(r)));
     return ProteinGuess.names.filter((n) => present.has(n));
@@ -225,7 +227,7 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
         <OutlineChip label="Favorites" icon="favorite_rounded" selected={favorites} onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))} />
         {drop('Ease', ease === null ? null : EaseLevels.label(ease.level))}
         {drop('Time', time === null ? null : TimeBuckets.label(time.bucket))}
-        {(proteins.length > 0 || protein !== null) && drop('Protein', protein === null ? null : protein.name)}
+        {(proteins.length > 0 || proteinLabel !== null) && drop('Protein', proteinLabel)}
       </ScrollView>
       <PickMenu
         visible={menu !== null}
@@ -234,7 +236,7 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
         onPick={(f) => menu !== null && setQuery(RecipeSearchQueries.setOne(query, menu, f))}
         onClose={() => setMenu(null)}
       />
-      <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} onClose={() => setSheet(false)} />
+      <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} onClose={() => setSheet(false)} />
     </>
   );
 }
@@ -256,13 +258,20 @@ function OutlineChip({ label, icon, selected = false, onPress, a11y }: { label: 
   );
 }
 
-/** Flutter's filters_panel.dart: Course, Lifestyle, Ingredient (with its own search) and Tags, "Clear all", and a
- * button that says how many recipes match. */
-function FiltersSheet({ visible, result, query, setQuery, shownCount, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; onClose: () => void }) {
+/** Flutter's filters_panel.dart: Course, Protein, Lifestyle, Ingredient (with its own search) and Tags, "Clear all",
+ * and a button that says how many recipes match. Protein is Todd's ask (2026-11-30): the same choices as the main
+ * row's Protein dropdown (the proteins this box has), but several at once, meaning any of them. */
+function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; proteins: readonly string[]; onClose: () => void }) {
   const t = useTheme();
   const [find, setFind] = useState('');
   const toggle = (f: RecipeFilter): void => setQuery(RecipeSearchQueries.toggle(query, f));
-  const clearAll = (): void => setQuery({ ...query, filters: query.filters.filter((f) => f.kind === 'Favorites' || RecipeFilters.sessionOnly(f)) });
+  const clearAll = (): void => setQuery({ ...query, filters: query.filters.filter((f) => f.kind === 'Favorites' || (RecipeFilters.sessionOnly(f) && f.kind !== 'Protein')) });
+  const pickedProteins = query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : []));
+  const proteinChips: FilterChipUi[] = [...proteins, ...pickedProteins.filter((n) => !proteins.includes(n))].map((n) => ({
+    filter: RecipeFilters.protein(n),
+    label: n,
+    selected: pickedProteins.includes(n),
+  }));
   const needle = find.trim().toLowerCase();
   const ingredients = result.ingredientChips.filter((c) => c.selected || needle === '' || c.label.toLowerCase().includes(needle));
   const shownIngredients = [...ingredients.filter((c) => c.selected), ...ingredients.filter((c) => !c.selected)].slice(0, MAX_INGREDIENT_CHIPS);
@@ -293,6 +302,7 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, onClose }:
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
           {section('Course', result.courseChips)}
+          {section('Protein', proteinChips, 'No recipes in your box yet')}
           {section('Lifestyle', result.dietChips)}
           <View style={{ gap: space.sm, marginTop: space.lg }}>
             <Text style={[display.section, { color: t.onSurface }]}>INGREDIENT</Text>

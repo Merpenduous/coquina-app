@@ -117,7 +117,8 @@ export type RecipeFilter =
   | { readonly kind: 'Diet'; readonly name: string; readonly key: string }
   /** Todd's change (1.0.19): key is an IngredientKeys key. */
   | { readonly kind: 'Ingredient'; readonly key: string }
-  /** Todd's change (1.0.39): one of each at a time, and for this visit only (never saved). */
+  /** Todd's change (1.0.39): one of each at a time, and for this visit only (never saved). Protein can be several at
+   * once from the Filters sheet (Todd's ask, 2026-11-30), and several then mean "any of these" like courses. */
   | { readonly kind: 'Ease'; readonly level: EaseLevel }
   | { readonly kind: 'Time'; readonly bucket: TimeBucket }
   | { readonly kind: 'Protein'; readonly name: string };
@@ -348,7 +349,8 @@ export class RecipeFinder {
     // Todd's change (1.0.19): within one kind any of them will do; the kinds and Favorites / Under 30 must all hold.
     const wantedDiets = new Set(query.filters.flatMap((f) => (f.kind === 'Diet' ? [f.key] : [])));
     const wantedIngredients = new Set(query.filters.flatMap((f) => (f.kind === 'Ingredient' ? [f.key] : [])));
-    const others = query.filters.filter((f) => f.kind === 'Favorites' || f.kind === 'Under30' || RecipeFilters.sessionOnly(f));
+    const wantedProteins = new Set(query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : [])));
+    const others = query.filters.filter((f) => f.kind === 'Favorites' || f.kind === 'Under30' || (RecipeFilters.sessionOnly(f) && f.kind !== 'Protein'));
     return {
       query,
       chips: [chip(RecipeFilters.favorites, 'Favorites'), ...tagLabels.map((t) => chip(RecipeFilters.tag(t), t)), chip(RecipeFilters.under30, 'Under 30')],
@@ -368,6 +370,7 @@ export class RecipeFinder {
           (wantedDiets.size === 0 || r.tags.some((t) => wantedDiets.has(DietTags.key(t)))) &&
           (wantedIngredients.size === 0 || [...this.index.ingredientKeys(r)].some((k) => wantedIngredients.has(k))) &&
           (selectedTags.length === 0 || selectedTags.some((name) => hasTag(r, name))) &&
+          (wantedProteins.size === 0 || wantedProteins.has(ProteinGuess.of(r))) &&
           others.every((f) => matchesFilter(r, f)) &&
           this.index.matches(r, words, query.fields),
       ),
