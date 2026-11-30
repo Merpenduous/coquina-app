@@ -3,7 +3,7 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { EaseLevels, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from '../typography';
@@ -15,7 +15,7 @@ import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
-import { EaseRow } from '../faces';
+import { EaseRow, easeWord } from '../faces';
 
 /** Cook Together's hooks into Cook mode (Flutter CookTogetherHooks); absent = ordinary cooking. */
 export interface CookTogetherHooks {
@@ -70,6 +70,8 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
   const [exactWarning, setExactWarning] = useState<'none' | 'shown' | 'gone'>('none');
   const [highlight, setHighlight] = useState<string | null>(null);
   const [started] = useState(Date.now());
+  /** This cook's seconds once "You made it!" shows, when it counts toward the average (MakeTime's limits). */
+  const thisCook = madeItAt === null ? null : MakeTime.secondsBetween(started, madeItAt);
   const step = steps[index];
 
   const inline = useMemo(
@@ -198,7 +200,12 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
           <View style={styles.easeRow}>
             <EaseRow ease={ease} onPick={setEase} />
           </View>
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? "We'll ask how it tasted in half an hour." : `${EaseLevels.label(EaseLevels.of(ease)!)} to make`}</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? "We'll ask how it tasted in half an hour." : `${easeWord(ease)} to make`}</Text>
+          {thisCook !== null && (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>
+              This time: {MakeTime.format(Math.max(1, Math.round(thisCook / 60)))}. It goes into your average time.
+            </Text>
+          )}
           <TextInput
             value={note}
             onChangeText={setNote}

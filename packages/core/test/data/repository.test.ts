@@ -165,6 +165,20 @@ test('a signed-in save queues the row and its changes with one timestamp', () =>
   expect(c.db.syncOutbox.next(10)[3]!.fieldsJson).toContain('"sortOrder":0');
 });
 
+test('stars and ease can each go back to no rating, and sync sends the clear as null', () => {
+  const c = container('u1');
+  const saved = c.recipes.save(recipe('Soup'));
+  c.recipes.setRating(saved.id, 4);
+  c.recipes.setEase(saved.id, 2);
+  expect(c.recipes.get(saved.id)!).toMatchObject({ rating: 4, easeRating: 2 });
+  c.recipes.setRating(saved.id, null);
+  c.recipes.setEase(saved.id, null);
+  expect(c.recipes.get(saved.id)!).toMatchObject({ rating: null, easeRating: null });
+  const writes = c.db.syncOutbox.next(10).map((w) => JSON.parse(w.fieldsJson) as Record<string, unknown>);
+  expect(writes[3]).toMatchObject({ rating: null });
+  expect(writes[4]).toMatchObject({ easeRating: null });
+});
+
 test('toRecipeEntity search text, and the decoder reuses unchanged rows', () => {
   const r = mkRecipe('r2', 'Frittata', { ingredients: [ingredient('6 eggs', { name: 'eggs' })], tags: ['Breakfast', 'Quick'] });
   expect(toRecipeEntity(r).searchText).toBe('frittata eggs breakfast quick ');
