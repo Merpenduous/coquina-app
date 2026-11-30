@@ -1,19 +1,20 @@
 // Todd's changes (2026-11-30): one chef's hat button at the top of the recipe page, beside Feedback, that pops up
 // everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Add to grocery
 // list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the
-// favourite heart and Share. It began as a + by Start cooking; the hat replaced it, and the heart and share icons
+// favourite heart, Share, and Adapt to my preferences (moved here from under Simplify, Todd 2026-11-30). It began as a + by Start cooking; the hat replaced it, and the heart and share icons
 // that sat in the header went into its menu. What happened shows for a few seconds just above Start cooking.
-// Flutter's Material Icons font has no chef's hat, so this one glyph comes from Material Design Icons (chef-hat).
+// The hat is the one on the app's own icon (assets/chef-hat.png, cut from icon.png with its heart showing the red
+// through), white on the app's red, as Todd asked (2026-11-30): "red background and white hat".
 import { type DataContainer, type Recipe } from '@coquina/core';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { radius, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
 
 const FLASH_MS = 3500;
+const CHEF_HAT = require('../../../assets/chef-hat.png') as number;
 
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
@@ -30,6 +31,7 @@ export function RecipeActions({
   share,
   onMessage,
   look,
+  adapt = null,
 }: {
   data: DataContainer;
   recipe: Recipe;
@@ -38,6 +40,8 @@ export function RecipeActions({
   share: () => void;
   onMessage: (m: string) => void;
   look: 'hero' | 'bar';
+  /** "Adapt to my preferences" (only while Advanced features has it on); null = not in the menu. */
+  adapt?: (() => void) | null;
 }) {
   const t = useTheme();
   const anchor = useRef<HostInstance>(null);
@@ -79,9 +83,9 @@ export function RecipeActions({
         accessibilityRole="button"
         accessibilityLabel="Recipe actions: add to a day, grocery list, Sounds good, favorite, share"
         hitSlop={hero ? 0 : 8}
-        style={({ pressed }) => [hero ? styles.heroButton : styles.barButton, { opacity: pressed ? 0.85 : 1 }]}
+        style={({ pressed }) => [styles.button, hero ? styles.heroSize : styles.barSize, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
-        <MaterialCommunityIcons name="chef-hat" size={hero ? 30 : 28} color={t.onSurface} />
+        <Image source={CHEF_HAT} style={hero ? styles.heroHat : styles.barHat} accessibilityIgnoresInvertColors />
       </Pressable>
 
       <Modal visible={menuTop !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
@@ -92,6 +96,7 @@ export function RecipeActions({
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
+          {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
       </Modal>
 
@@ -142,9 +147,12 @@ function MenuRow({ icon, label, onPress }: { icon: IconName; label: string; onPr
 }
 
 const styles = StyleSheet.create({
-  // The same white round button as Back on the photo (RecipeScreen's heroButton).
-  heroButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', elevation: 2 },
-  barButton: { paddingHorizontal: space.sm },
+  // A red round button: the same size as Back on the photo, smaller in a top bar.
+  button: { alignItems: 'center', justifyContent: 'center', elevation: 2 },
+  heroSize: { width: 56, height: 56, borderRadius: 28 },
+  barSize: { width: 40, height: 40, borderRadius: 20, marginHorizontal: space.xs },
+  heroHat: { width: 38, height: 38 },
+  barHat: { width: 28, height: 28 },
   scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.32)' },
   menu: { position: 'absolute', right: space.sm, minWidth: 260, borderRadius: radius.md, paddingVertical: space.sm, elevation: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, paddingVertical: space.md },

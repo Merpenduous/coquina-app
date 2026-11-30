@@ -49,7 +49,7 @@ export function RecipeScreen({
   extra?: (r: Recipe) => React.ReactNode;
   /** "Report this answer" under the simplified steps (App Store 5.1.2). */
   safety?: Safety | null;
-  /** "Adapt to my preferences" (Todd's change 1.0.21), beside Simplify; null = not offered. */
+  /** "Adapt to my preferences" (Todd's change 1.0.21), in the chef's hat menu since 2026-11-30; null = not offered. */
   onAdapt?: (() => void) | null;
   /** "Sounds good" in the add-to pop-up; null = signed out. */
   soundsGood?: SoundsGood;
@@ -160,7 +160,7 @@ export function RecipeScreen({
   const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
   // Todd (2026-11-30): the chef's hat holds Add to a day, grocery list, Sounds good, the heart and Share.
   const actions = (look: 'hero' | 'bar'): React.ReactNode => (
-    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} />
+    <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} look={look} adapt={advanced && !adaptOff ? onAdapt : null} />
   );
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
@@ -309,7 +309,6 @@ export function RecipeScreen({
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
-          {advanced && onAdapt !== null && !adaptOff && <Button label="Adapt to my preferences" kind="outlined" onPress={onAdapt} />}
           {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
           {steps.map((s, i) => (
             <View key={i} style={styles.step}>
