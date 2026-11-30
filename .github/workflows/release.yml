@@ -1,8 +1,13 @@
 # Coquina (Expo) releases. FULL AUTO on every push to main (Todd, 2026-11-29: no manual press), after CI passes:
 #
 #   1. Over-the-air update to the PREVIEW channel (the internal .dev builds), every push.
-#   2. Only when the repo variable STORE_RELEASES is "on":
-#      - over-the-air update to the PRODUCTION channel, every push;
+#   2. Over-the-air update to the PRODUCTION channel (the store app), every push, unless the repo variable
+#      OTA_PRODUCTION is "off". Today only Play internal testers have a store build, so this reaches only them. Before
+#      a Play production rollout, decide whether merges should keep reaching everyone automatically (set
+#      OTA_PRODUCTION=off to stop, and publish by hand with eas update --channel production).
+#      An update reaches only builds with the SAME runtime fingerprint (native side): a native change waits for the
+#      next store build.
+#   3. Only when the repo variable STORE_RELEASES is "on":
 #      - when apps/mobile/app.config.ts's BUILD number changed (a release bump): EAS builds Android + iPhone and
 #        submits them itself: Android to Play INTERNAL testing, iPhone to TESTFLIGHT. Never Play production, never App
 #        Store review (those stay by hand: beta tracks first, staged rollout).
@@ -13,7 +18,8 @@
 # Credentials (names only; values live in GitHub and on expo.dev, never in the repo):
 #   secrets.EXPO_TOKEN                   Expo robot token for the bluegrass-digital-strategies organization
 #   secrets.GOOGLE_SERVICES_JSON_BASE64  android google-services.json, base64 (the OTA needs its Google web client id)
-#   vars.STORE_RELEASES                  "on" to turn on production updates and store builds
+#   vars.OTA_PRODUCTION                  "off" to stop production-channel updates (default: on)
+#   vars.STORE_RELEASES                  "on" to turn on EAS store builds
 #   vars.ASC_APP_ID                      App Store Connect Apple ID of Coquina (a number), for the TestFlight submit
 #   expo.dev project credentials         Android upload keystore, Play service account key, App Store Connect API key,
 #                                        and the GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_PLIST file variables
@@ -92,8 +98,8 @@ jobs:
           set -euo pipefail
           msg=$(git log -1 --format=%s)
           eas update --channel preview --environment preview --message "$msg" --non-interactive
-      - name: Update the production channel
-        if: vars.STORE_RELEASES == 'on'
+      - name: Update the production channel (store builds)
+        if: vars.OTA_PRODUCTION != 'off'
         run: |
           set -euo pipefail
           msg=$(git log -1 --format=%s)

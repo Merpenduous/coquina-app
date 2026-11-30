@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1005;
+const BUILD = 1006;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -73,7 +73,16 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
     revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? '',
   },
-  updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
+  // Over-the-air updates (EAS Update). The channel is baked in HERE because store builds are made locally with Gradle
+  // (tools\build-short-path.ps1), not by EAS Build, which is what normally writes it: without it a build asks for
+  // updates with no channel and never gets one (2.0.0 (1005) shipped that way). The store app follows "production",
+  // the .dev app "preview"; release.yml publishes both on every merge. An EAS Build overrides this with eas.json's
+  // channel, which is the same name. runtimeVersion's fingerprint keeps an update off any build whose native side
+  // differs, so a native change needs a new store build and the update waits for it.
+  updates: {
+    url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4',
+    requestHeaders: { 'expo-channel-name': isDev ? 'preview' : 'production' },
+  },
   ios: {
     bundleIdentifier: id,
     buildNumber: String(BUILD),
