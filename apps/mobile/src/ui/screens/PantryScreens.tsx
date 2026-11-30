@@ -270,7 +270,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
           style={styles.sectionRow}
         >
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '700', flex: 1 }}>{`${label.toUpperCase()} · ${list.length}`}</Text>
-          {!searchingNow && <Text style={{ color: t.onSurfaceVariant }}>{isOpen ? '▴' : '▾'}</Text>}
+          {!searchingNow && <Icon name={isOpen ? 'expand_less_rounded' : 'expand_more_rounded'} size={24} color={t.onSurfaceVariant} />}
         </Pressable>,
       );
       if (!isOpen) continue;

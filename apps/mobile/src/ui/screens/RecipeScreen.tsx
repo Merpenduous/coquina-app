@@ -67,6 +67,7 @@ export function RecipeScreen({
   const [addingToDay, setAddingToDay] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [proteinMenu, setProteinMenu] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   if (recipe === null) {
     return (
@@ -188,7 +189,15 @@ export function RecipeScreen({
           }
         />
       )}
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 120 }}
+        scrollEventThrottle={32}
+        // Flutter's _CollapsingHeader: past the photo, a compact bar (back, title, share, favourite, Feedback) takes over.
+        onScroll={(e) => {
+          const past = src !== null && e.nativeEvent.contentOffset.y > e.nativeEvent.layoutMeasurement.width / 1.5 - 80;
+          if (past !== collapsed) setCollapsed(past);
+        }}
+      >
         {src !== null && (
           // Flutter's _Hero: the photo edge to edge under the status bar, with white round buttons along its foot.
           <View>
@@ -373,6 +382,24 @@ export function RecipeScreen({
           </View>
         </View>
       </ScrollView>
+      {src !== null && collapsed && (
+        <View style={styles.compact}>
+          <BackBar
+            title={recipe.title}
+            onBack={onBack}
+            right={
+              <View style={{ flexDirection: 'row' }}>
+                <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                  <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
+                </Pressable>
+                <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
+                  <Icon name={heart} size={26} color={t.primary} />
+                </Pressable>
+              </View>
+            }
+          />
+        </View>
+      )}
       {steps.length > 0 && (
         // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
         <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
@@ -431,6 +458,7 @@ const styles = StyleSheet.create({
   segmented: { flexDirection: 'row', borderRadius: radius.pill, padding: 3 },
   segment: { paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  compact: { position: 'absolute', top: 0, left: 0, right: 0 },
   cookFab: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, height: 64, borderRadius: 18, elevation: 6 },
   line: { fontSize: 16, lineHeight: 24 },
   step: { flexDirection: 'row', gap: space.md, marginTop: space.sm },

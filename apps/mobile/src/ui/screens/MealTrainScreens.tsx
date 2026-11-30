@@ -168,17 +168,17 @@ function DayStepper({ label, day, earlier, later, onEarlier, onLater }: {
   label: string; day: LocalDate; earlier: string; later: string; onEarlier: (() => void) | null; onLater: (() => void) | null;
 }) {
   const t = useTheme();
-  const arrow = (glyph: string, desc: string, on: (() => void) | null) => (
+  const arrow = (glyph: 'chevron_left_rounded' | 'chevron_right_rounded', desc: string, on: (() => void) | null) => (
     <Pressable onPress={on ?? undefined} disabled={on === null} accessibilityRole="button" accessibilityLabel={desc} accessibilityState={{ disabled: on === null }} style={styles.arrow}>
-      <Text style={{ fontSize: 26, color: on === null ? t.outlineVariant : t.onSurface }}>{glyph}</Text>
+      <Icon name={glyph} size={30} color={on === null ? t.outlineVariant : t.onSurface} />
     </Pressable>
   );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Text style={{ color: t.onSurface, fontWeight: '600', flex: 1 }}>{label}</Text>
-      {arrow('‹', earlier, onEarlier)}
+      {arrow('chevron_left_rounded', earlier, onEarlier)}
       <Text style={{ color: t.onSurface, fontSize: 16 }}>{MealTrainLogic.longDay(day)}</Text>
-      {arrow('›', later, onLater)}
+      {arrow('chevron_right_rounded', later, onLater)}
     </View>
   );
 }
@@ -377,7 +377,7 @@ function TrainRow({ data, train, today, onPress }: { data: DataContainer; train:
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{rangeText(train.start, train.end)}</Text>
         <Text style={{ color: open > 0 ? t.primary : t.onSurfaceVariant, fontSize: 13, fontWeight: '600' }}>{openText(open)}</Text>
       </View>
-      <Text style={{ color: t.onSurfaceVariant, fontSize: 24 }}>›</Text>
+      <Icon name="chevron_right_rounded" size={26} color={t.onSurfaceVariant} />
     </Pressable>
   );
 }

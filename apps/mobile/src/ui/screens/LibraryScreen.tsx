@@ -220,7 +220,7 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
           );
         })}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={styles.chips}>
         <OutlineChip label={count === 0 ? 'Filters' : `Filters · ${count}`} icon="tune_rounded" selected={count > 0} onPress={() => setSheet(true)} a11y={count === 0 ? 'Filters' : `Filters, ${count} on`} />
         <OutlineChip label="Favorites" icon="favorite_rounded" selected={favorites} onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))} />
         {drop('Ease', ease === null ? null : EaseLevels.label(ease.level))}
@@ -251,7 +251,7 @@ function OutlineChip({ label, icon, selected = false, onPress, a11y }: { label: 
       style={[styles.outlineChip, { borderColor: selected ? t.primary : t.outline, backgroundColor: selected ? t.primaryContainer : 'transparent' }]}
     >
       {icon !== undefined && <Icon name={icon} size={22} color={color} />}
-      <Text style={{ color, fontSize: 18, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color, fontSize: 17, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
 }
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   chips: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   ticks: { flexDirection: 'row', paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.xl },
   tick: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  outlineChip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: space.lg, height: 48 },
+  outlineChip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: space.md + 2, height: 46 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
   sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg },

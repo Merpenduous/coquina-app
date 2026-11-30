@@ -184,7 +184,7 @@ function AddItemRow({ onAdd, suggest, hint = 'Add an item' }: { onAdd: (t: strin
           style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
         />
         <Pressable onPress={() => submit()} disabled={text.trim() === ''} accessibilityRole="button" accessibilityLabel="Add to the list" style={{ padding: space.sm }}>
-          <Text style={{ fontSize: 26, color: text.trim() === '' ? t.outlineVariant : t.primary }}>＋</Text>
+          <Icon name="add_rounded" size={30} color={text.trim() === '' ? t.outlineVariant : t.primary} />
         </Pressable>
       </View>
       {offers.length > 0 && (
@@ -409,7 +409,7 @@ export function ListScreen({
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable onPress={() => vm.toggleChecked()} accessibilityRole="button" style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
-              CHECKED · {state.checked.length} {state.showChecked ? '▴' : '▾'}
+              CHECKED · {state.checked.length} <Icon name={state.showChecked ? 'expand_less_rounded' : 'expand_more_rounded'} size={16} color={t.onSurfaceVariant} />
             </Text>
           </Pressable>
           <Pressable onPress={() => vm.clearChecked()} accessibilityRole="button" style={{ padding: space.sm }}>
@@ -450,7 +450,7 @@ export function ListScreen({
           <View key={aisle}>
             <Pressable onPress={() => vm.toggleAisle(aisle)} accessibilityRole="button" accessibilityLabel={`${AISLE_LABELS[aisle]}, ${rows.length}. ${state.collapsed.has(aisle) ? 'Show' : 'Hide'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
-                {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} {state.collapsed.has(aisle) ? '▾' : '▴'}
+                {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} <Icon name={state.collapsed.has(aisle) ? 'expand_more_rounded' : 'expand_less_rounded'} size={16} color={t.onSurfaceVariant} />
               </Text>
             </Pressable>
             {!state.collapsed.has(aisle) && rows.map((r) => renderRow(r, -1))}
