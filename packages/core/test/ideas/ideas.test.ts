@@ -5,6 +5,12 @@ import { idea, IdeaLimits, IdeaProblem, Ideas, IdeaVote, InMemoryIdeasRemote } f
 test('first names only, and the limits', () => {
   expect(IdeaLimits.firstName('Todd Clark')).toBe('Todd');
   expect(IdeaLimits.firstName(null)).toBe('Someone');
+  expect(IdeaLimits.maskedName('toddclark@example.com')).toBe('to...rk');
+  expect(IdeaLimits.maskedName('david1@example.com')).toBe('da...d1');
+  expect(IdeaLimits.maskedName('david@example.com')).toBe('Anon');
+  expect(IdeaLimits.maskedName('toddclark')).toBe('to...rk');
+  expect(IdeaLimits.maskedName(null)).toBe('Anon');
+  expect(IdeaLimits.maskedName('')).toBe('Anon');
   expect(IdeaLimits.problem('ab', '')).not.toBeNull();
   expect(IdeaLimits.problem('Dark mode', 'x'.repeat(501))).not.toBeNull();
   expect(IdeaLimits.problem('Dark mode', '')).toBeNull();
