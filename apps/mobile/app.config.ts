@@ -39,17 +39,12 @@ function webClientId(): string {
 
 const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
 
-/** The iPhone's Google sign-in URL scheme (REVERSED_CLIENT_ID in GoogleService-Info.plist, as codemagic.yaml added it
- * for Flutter). Not a secret. Empty when the plist is not here (Android-only builds on this PC). */
-function iosUrlScheme(): string {
-  try {
-    if (!existsSync(googleServicesPlist)) return '';
-    const m = /<key>REVERSED_CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(googleServicesPlist, 'utf8'));
-    return m?.[1]?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
+/** The iPhone's Google sign-in URL scheme: REVERSED_CLIENT_ID of the iOS app in Firebase recipe-14bb2, as it is in
+ * GoogleService-Info.plist (and as codemagic.yaml added it for Flutter). Not a secret: every iPhone build carries it as
+ * a URL scheme. A CONSTANT on purpose, never read from the plist: the plugin entry it goes into is part of the runtime
+ * fingerprint on BOTH platforms, and the plist is present for EAS (file variable GOOGLE_SERVICES_PLIST) but not for
+ * this PC's Android builds, so reading it made every published update miss every locally built store app. */
+const IOS_URL_SCHEME = 'com.googleusercontent.apps.235618445593-4t1daq5t9ro796dtoqfr74bh8v0f5fo6';
 
 export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   ...config,
@@ -168,7 +163,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
-    iosUrlScheme() === '' ? '@react-native-google-signin/google-signin' : ['@react-native-google-signin/google-signin', { iosUrlScheme: iosUrlScheme() }],
+    ['@react-native-google-signin/google-signin', { iosUrlScheme: IOS_URL_SCHEME }],
     // Sign in with Apple's sheet (iPhone only; nothing on Android).
     'expo-apple-authentication',
     // The iPhone Share Extension (targets/share), linked into the Xcode project at prebuild. iOS only.
