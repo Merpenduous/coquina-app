@@ -93,6 +93,26 @@ export function levelOfFraction(fraction: number): PantryLevel {
   return 'OUT';
 }
 
+/**
+ * The pantry gauge has five bars (three, one per level, until 2026-11-30). The bars come from the amount left
+ * (fraction), so nothing new is stored: level stays FULL / HALF / LOW / OUT for older phones, the website and the
+ * "at home" checks, and an item saved on the old scale reads proportionally: Full 1.0 = 5, Half 0.66 = 3, Low 0.33 = 2,
+ * Out = 0. Setting bars stores fifths: 5-4 bars are Full, 3-2 Half, 1 Low, 0 Out.
+ */
+export const PANTRY_BARS = 5;
+
+/** Bars lit for an item: 0 only when it is out, otherwise at least 1. A fraction outside its level's bucket loses. */
+export function pantryBars(p: { readonly level: PantryLevel; readonly fraction: number }): number {
+  if (p.level === 'OUT') return 0;
+  const f = clampFraction(p.fraction);
+  const amount = levelOfFraction(f) === p.level ? f : topFraction(p.level);
+  return Math.min(PANTRY_BARS, Math.max(1, Math.round(amount * PANTRY_BARS)));
+}
+
+/** The amount a number of bars stands for: 5 = 1.0, 4 = 0.8 ... 0 = 0.0 (out). */
+export const barsFraction = (bars: number): number =>
+  clampFraction(Math.min(PANTRY_BARS, Math.max(0, Math.round(bars))) / PANTRY_BARS);
+
 /** 0.0..1.0, rounded to 3 places so repeated draws leave no float noise in synced docs. */
 export function clampFraction(value: number): number {
   if (Number.isNaN(value)) return 1.0;

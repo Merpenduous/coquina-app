@@ -3,7 +3,7 @@
 // lean on: grouping, search, probably low, edit with the package size, the latest-wins "You can make".
 import { describe, expect, test } from 'vitest';
 import { ingredient } from '../../src/model/units';
-import { pantryItem, recipe } from '../../src/model/models';
+import { barsFraction, levelOfFraction, pantryBars, pantryItem, recipe, type PantryLevel } from '../../src/model/models';
 import { PantryPackage } from '../../src/pantry/package';
 import {
   CanMakeRunner,
@@ -11,6 +11,9 @@ import {
   missingGroceryItems,
   missingLine,
   newPantryItem,
+  PANTRY_AMOUNTS,
+  pantryAmountLabel,
+  pantryBarsGlyphs,
   pantryGroceryItem,
   pantryView,
   WhatCanIMakeRunner,
@@ -63,10 +66,10 @@ describe('pantryView', () => {
 
 describe('add and edit', () => {
   test('a new item: trimmed, package first in the note; blank is nothing', () => {
-    const it = newPantryItem('  Rice ', 'PANTRY', 'HALF', PantryPackage.typed('2 lb'));
-    expect(it).toMatchObject({ name: 'Rice', category: 'PANTRY', level: 'HALF' });
+    const it = newPantryItem('  Rice ', 'PANTRY', 3, PantryPackage.typed('2 lb'));
+    expect(it).toMatchObject({ name: 'Rice', category: 'PANTRY', level: 'HALF', fraction: 0.6 });
     expect(it!.note).toBe(PantryPackage.typed('2 lb')!.label);
-    expect(newPantryItem('  ', 'OTHER', 'FULL', null)).toBeNull();
+    expect(newPantryItem('  ', 'OTHER', 5, null)).toBeNull();
   });
   test('rename / move keeps level, note and use count; nothing changed is null', () => {
     const cur = pantryItem('x', 'Flour', { category: 'OTHER', level: 'LOW', note: 'top shelf', usesSinceRestock: 2 });
@@ -125,5 +128,25 @@ describe('the latest-wins runners', () => {
     r.update([crepes, pancakes], pantry);
     queued.forEach((f) => f());
     expect(got).toEqual({ ready: ['Pancakes'], almost: ['Crepes'] });
+  });
+});
+
+describe('five-bar gauge', () => {
+  test('old 3-step values read proportionally; a draw shows as bars; out is 0 and nothing else is', () => {
+    expect(['FULL', 'HALF', 'LOW', 'OUT'].map((level) => pantryBars(pantryItem('x', 'x', { level: level as PantryLevel })))).toEqual([5, 3, 2, 0]);
+    expect(pantryBars(pantryItem('x', 'x', { level: 'FULL', fraction: 0.75 }))).toBe(4);
+    expect(pantryBars(pantryItem('x', 'x', { level: 'LOW', fraction: 0.01 }))).toBe(1);
+    // A level an older phone changed without the fraction: the level wins.
+    expect(pantryBars(pantryItem('x', 'x', { level: 'LOW', fraction: 1.0 }))).toBe(2);
+    expect(pantryBars(pantryItem('x', 'x', { level: 'OUT', fraction: 0.5 }))).toBe(0);
+  });
+  test('bars to amount and back, and the level each lands in', () => {
+    for (const [bars] of PANTRY_AMOUNTS) {
+      const f = barsFraction(bars);
+      expect(pantryBars({ level: levelOfFraction(f), fraction: f })).toBe(bars);
+    }
+    expect([5, 4, 3, 2, 1, 0].map((b) => levelOfFraction(barsFraction(b)))).toEqual(['FULL', 'FULL', 'HALF', 'HALF', 'LOW', 'OUT']);
+    expect(pantryBarsGlyphs(3)).toBe('▮▮▮▯▯');
+    expect(pantryAmountLabel(0)).toBe('Out');
   });
 });

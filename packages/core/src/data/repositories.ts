@@ -12,10 +12,14 @@ import { kotlinJsonEncode } from '../kotlin/json';
 import { kotlinIsBlank, kotlinLowercase } from '../kotlin/strings';
 import type { StateFlow } from '../kotlin/stateFlow';
 import {
+  barsFraction,
   copyRecipe,
   groceryItemFromJson,
   groceryItemToJson,
+  levelOfFraction,
   MY_BOX,
+  PANTRY_BARS,
+  pantryBars,
   pantryItem,
   pantryItemToJson,
   recipeFromJson,
@@ -30,7 +34,7 @@ import {
 } from '../model/models';
 import type { Step } from '../model/units';
 import { PlanCourses, planEntryToJson, type PlanEntry } from '../model/plan';
-import { PantryDraw, reconciled, type PantryUse } from '../pantry/draw';
+import { PantryDraw, reconciled, withFraction, type PantryUse } from '../pantry/draw';
 import { PhotoRefs } from '../photo/photoBackup';
 import { RecipePhotos } from '../tidy/duplicates';
 import { kx } from '../kotlin/jsonElement';
@@ -69,7 +73,7 @@ export const cookLog = (id: string, recipeId: string, cookedAt: number, f: Parti
   photo: f.photo ?? null,
 });
 
-/** PantryLevel.next(): one tap on the gauge drops one full bar; OUT wraps to FULL. */
+/** PantryLevel.next(): the old 3-bar tap (one level per tap; OUT wraps to FULL). The gauge now taps by bars (tap()). */
 export const nextPantryLevel = (l: PantryLevel): PantryLevel => ({ FULL: 'HALF', HALF: 'LOW', LOW: 'OUT', OUT: 'FULL' } as const)[l];
 
 /** PantryItem.withLevel: a whole bucket; the fraction goes to its top value. */
@@ -585,15 +589,26 @@ export class PantryRepository {
     this.write([{ ...withLevel(item, level), usesSinceRestock: level === 'FULL' ? 0 : item.usesSinceRestock }]);
   }
 
-  /** One tap on the gauge drops one full bar; OUT wraps to full. Null when the item is gone. */
+  /** A number of bars (0..5, PANTRY_BARS) from the hold menu or the scanner: the amount goes to that many fifths. */
+  setBars(item: PantryItem, bars: number): void {
+    this.db.transaction(() => this.writeBars(this.stored(item.id) ?? item, bars));
+  }
+
+  private writeBars(item: PantryItem, bars: number): void {
+    const f = barsFraction(bars);
+    this.write([{ ...withFraction(item, f), usesSinceRestock: f >= 1.0 ? 0 : item.usesSinceRestock }]);
+  }
+
+  /** One tap on the gauge uses one of the five bars; out wraps to full. The new level; null when the item is gone. */
   tap(item: PantryItem): PantryLevel | null {
     return this.db.transaction(() => {
       // The stored row, not the (possibly a frame old) item the screen drew: two quick taps must be two bars.
       const current = this.stored(item.id);
       if (current === null) return null;
-      const next = nextPantryLevel(current.level);
-      this.writeLevel(current, next);
-      return next;
+      const bars = pantryBars(current);
+      const next = bars === 0 ? PANTRY_BARS : bars - 1;
+      this.writeBars(current, next);
+      return levelOfFraction(barsFraction(next));
     });
   }
 

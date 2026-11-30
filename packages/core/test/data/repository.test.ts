@@ -5,7 +5,7 @@ import { RecipeDatabase } from '../../src/data/recipeDatabase';
 import { cookLog, GroceryRepository, PantryRepository, PlanRepository, RecipeDecoder, RecipeRepository, toRecipeEntity } from '../../src/data/repositories';
 import { prepareRoomDatabase } from '../../src/data/roomSchema';
 import { SyncOutboxWriter } from '../../src/data/syncOutboxWriter';
-import { groceryItem, pantryItem, recipe as mkRecipe, type Recipe } from '../../src/model/models';
+import { groceryItem, pantryBars, pantryItem, recipe as mkRecipe, type Recipe } from '../../src/model/models';
 import { planEntry, type PlanEntry } from '../../src/model/plan';
 import { amount, ingredient, step } from '../../src/model/units';
 import { nodeSql } from './nodeSql';
@@ -202,10 +202,31 @@ test('toRecipeEntity search text, and the decoder reuses unchanged rows', () => 
   expect(d.decodes).toBe(5); // r2 had gone (least recently used), and reading it back pushed r3 out
 });
 
-test('pantry tap drops one bar and wraps; undo of a draw-down puts items back', () => {
+test('pantry tap drops one of five bars and wraps; undo of a draw-down puts items back', () => {
   const c = container();
-  c.pantry.upsert([pantryItem('p1', 'Salt', { level: 'LOW' })]);
+  c.pantry.upsert([pantryItem('p1', 'Salt', { level: 'LOW' })]); // old scale: Low 0.33 reads as 2 bars
+  expect(pantryBars(c.pantry.all()[0]!)).toBe(2);
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('LOW');
   expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('OUT');
   expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('FULL');
   expect(c.pantry.tap(pantryItem('gone', 'x'))).toBeNull();
+});
+
+test('five bars: a full cycle of taps, the level each stores, and setBars', () => {
+  const c = container();
+  c.pantry.upsert([pantryItem('p1', 'Cumin', { level: 'FULL', usesSinceRestock: 2 })]);
+  const seen: [number, string, number][] = [];
+  for (let i = 0; i < 6; i++) {
+    c.pantry.tap(c.pantry.all()[0]!);
+    const it = c.pantry.all()[0]!;
+    seen.push([pantryBars(it), it.level, it.fraction]);
+  }
+  expect(seen).toEqual([
+    [4, 'FULL', 0.8], [3, 'HALF', 0.6], [2, 'HALF', 0.4], [1, 'LOW', 0.2], [0, 'OUT', 0], [5, 'FULL', 1],
+  ]);
+  expect(c.pantry.all()[0]!.usesSinceRestock).toBe(0); // back to full is a restock
+  c.pantry.setBars(c.pantry.all()[0]!, 3);
+  expect(c.pantry.all()[0]).toMatchObject({ level: 'HALF', fraction: 0.6 });
+  c.pantry.setBars(c.pantry.all()[0]!, 0);
+  expect(c.pantry.all()[0]).toMatchObject({ level: 'OUT', fraction: 0 });
 });

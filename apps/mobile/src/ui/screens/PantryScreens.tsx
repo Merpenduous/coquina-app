@@ -13,19 +13,20 @@ import {
   missingLine,
   newPantryItem,
   PANTRY_CATEGORY_LABELS,
-  PANTRY_LEVEL_LABELS,
+  PANTRY_AMOUNTS,
+  PANTRY_BARS,
   PantryPackage,
+  pantryAmountLabel,
+  pantryBars,
+  pantryBarsGlyphs,
   pantryCategoryLabel,
   pantryDuplicateOf,
   pantryGroceryItem,
-  pantryLevelBars,
-  pantryLevelLabel,
   pantryView,
   WhatCanIMakeRunner,
   type DataContainer,
   type PantryCategory,
   type PantryItem,
-  type PantryLevel,
   type PantryMatch,
   type Recipe,
 } from '@coquina/core';
@@ -75,12 +76,13 @@ function SnackLine({ snack, onClose }: { snack: Snack | null; onClose: () => voi
   );
 }
 
-export function LevelGauge({ level }: { level: PantryLevel }) {
+/** Five bars from the amount left (core PANTRY_BARS), so a recipe's draw-down shows before a whole level goes. */
+export function LevelGauge({ item }: { item: Pick<PantryItem, 'level' | 'fraction'> }) {
   const t = useTheme();
-  const bars = pantryLevelBars(level);
+  const bars = pantryBars(item);
   return (
     <View style={styles.gauge}>
-      {[0, 1, 2].map((b) => (
+      {Array.from({ length: PANTRY_BARS }, (_, b) => b).map((b) => (
         <View key={b} style={[styles.bar, { backgroundColor: b < bars ? t.primary : t.outlineVariant }]} />
       ))}
     </View>
@@ -173,9 +175,9 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
     setMenu({
       title: item.name,
       options: [
-        ...PANTRY_LEVEL_LABELS.map(([level, label]) => ({
-          label: `${'▮'.repeat(pantryLevelBars(level))}${'▯'.repeat(3 - pantryLevelBars(level))}  ${label}`,
-          onPick: () => act(() => data.pantry.setLevel(item, level)),
+        ...PANTRY_AMOUNTS.map(([bars, label]) => ({
+          label: `${pantryBarsGlyphs(bars)}  ${label}`,
+          onPick: () => act(() => data.pantry.setBars(item, bars)),
         })),
         { label: 'Rename', onPick: () => setDialog({ editing: item }) },
         { label: 'Change category', onPick: () => setDialog({ editing: item }) },
@@ -281,7 +283,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
             onPress={() => cycle(item)}
             onLongPress={() => holdMenu(item)}
             accessibilityRole="button"
-            accessibilityLabel={`${item.name}, ${pantryLevelLabel(item.level)}`}
+            accessibilityLabel={`${item.name}, ${pantryAmountLabel(pantryBars(item))}, ${pantryBars(item)} of ${PANTRY_BARS} bars`}
             accessibilityHint="Tap to use a bar. Hold for more options."
             style={[styles.pantryRow, { borderBottomColor: t.outlineVariant }]}
           >
@@ -289,7 +291,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
               <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
               {item.note !== null && item.note.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.note}</Text>}
             </View>
-            <LevelGauge level={item.level} />
+            <LevelGauge item={item} />
           </Pressable>,
         );
       }
@@ -342,11 +344,11 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
           editing={dialog.editing}
           duplicateOf={(name, c) => pantryDuplicateOf(items ?? [], name, c, dialog.editing?.id)}
           onClose={() => setDialog(null)}
-          onSave={(name, c, level, pack) =>
+          onSave={(name, c, bars, pack) =>
             act(() => {
               const editing = dialog.editing;
               if (editing === null) {
-                const it = newPantryItem(name, c, level, pack);
+                const it = newPantryItem(name, c, bars, pack);
                 if (it !== null) data.pantry.upsert([it]);
               } else {
                 const current = data.pantry.all().find((p) => p.id === editing.id) ?? editing;
@@ -370,13 +372,13 @@ function PantryItemDialog({
 }: {
   editing: PantryItem | null;
   duplicateOf: (name: string, c: PantryCategory) => PantryItem | null;
-  onSave: (name: string, c: PantryCategory, level: PantryLevel, pack: PantryPackage | null) => void;
+  onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [name, setName] = useState(editing?.name ?? '');
   const [category, setCategory] = useState<PantryCategory>(editing?.category ?? 'OTHER');
-  const [level, setLevel] = useState<PantryLevel>('FULL');
+  const [bars, setBars] = useState<number>(PANTRY_BARS);
   const [packText, setPackText] = useState(PantryPackage.inNote(editing?.note ?? null)?.amountText ?? '');
   const dup = duplicateOf(name, category);
   const pack = PantryPackage.typed(packText);
@@ -419,9 +421,9 @@ function PantryItemDialog({
           />
           <Text style={{ color: packBad ? t.error : t.onSurfaceVariant, fontSize: 12 }}>{packBad ? 'Like 500 g, 1 l or 16 oz' : 'Cooking takes what each recipe uses from it.'}</Text>
           {editing === null && (
-            <View style={{ flexDirection: 'row', gap: space.xs }}>
-              {PANTRY_LEVEL_LABELS.map(([l, label]) => (
-                <Chip key={l} label={label} selected={l === level} onPress={() => setLevel(l)} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              {PANTRY_AMOUNTS.map(([b, label]) => (
+                <Chip key={b} label={label} selected={b === bars} onPress={() => setBars(b)} />
               ))}
             </View>
           )}
@@ -432,7 +434,7 @@ function PantryItemDialog({
             <Pressable
               disabled={!ok}
               onPress={() => {
-                onSave(name, category, level, pack);
+                onSave(name, category, bars, pack);
                 onClose();
               }}
               accessibilityRole="button"
@@ -540,7 +542,7 @@ const styles = StyleSheet.create({
   sectionRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   pantryRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, gap: 10 },
   gauge: { flexDirection: 'row', gap: 3 },
-  bar: { width: 14, height: 10, borderRadius: 2 },
+  bar: { width: 9, height: 10, borderRadius: 2 },
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
