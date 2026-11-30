@@ -6,6 +6,8 @@ import { kotlinDoubleToString } from '../kotlin/numbers';
 import { JavaRegex, kotlinIsBlank, kotlinLowercase, kotlinSplit, substringBefore } from '../kotlin/strings';
 import {
   clampFraction,
+  clampCount,
+  levelOfCount,
   levelOfFraction,
   topFraction,
   type PantryCategory,
@@ -65,18 +67,29 @@ export const useNowOut = (u: PantryUse): boolean => u.after.level === 'OUT' && u
 
 // ------------------------------------------------------------------------------------------------ item helpers
 
-/** PantryItem.reconciled(): the fraction if it falls in level's bucket, else the level's top value. */
+/**
+ * PantryItem.reconciled(): the fraction if it falls in level's bucket, else the level's top value. A counted item's
+ * level and fraction follow its count; when an older phone changed the level without the count, the level wins
+ * (Out = 0, Low or Half = 1, Full = at least 2).
+ */
 export function reconciled(p: PantryItem): PantryItem {
+  if (p.count !== null) {
+    let count = clampCount(p.count);
+    if (levelOfCount(count) !== p.level) count = p.level === 'OUT' ? 0 : p.level === 'FULL' ? Math.max(2, count) : 1;
+    const level = levelOfCount(count);
+    const fraction = topFraction(level);
+    return count === p.count && level === p.level && fraction === p.fraction ? p : { ...p, count, level, fraction };
+  }
   const f = clampFraction(p.fraction);
   if (levelOfFraction(f) !== p.level) return { ...p, fraction: topFraction(p.level) };
   if (f !== p.fraction) return { ...p, fraction: f };
   return p;
 }
 
-/** Sets the amount left; level follows. */
+/** Sets the amount left; level follows. A counted item goes back to the bars (the amount is of one container). */
 export function withFraction(p: PantryItem, value: number): PantryItem {
   const f = clampFraction(value);
-  return { ...p, fraction: f, level: levelOfFraction(f) };
+  return { ...p, fraction: f, level: levelOfFraction(f), count: null };
 }
 
 // ------------------------------------------------------------------------------------------------ PantryMatcher
@@ -291,7 +304,8 @@ export const PantryDraw = {
       if (before === undefined) continue;
       const current = reconciled(before);
       const take = Math.min(amount, rates.capPerMake) + (exact.get(id) ?? 0.0);
-      const after = take > 0 && current.fraction > 0 ? withFraction(current, current.fraction - take) : current;
+      // A counted item (a can, a box) is not drained by the teaspoon; only its use count moves.
+      const after = take > 0 && current.fraction > 0 && current.count === null ? withFraction(current, current.fraction - take) : current;
       out.push({ before, after: { ...after, usesSinceRestock: (before.usesSinceRestock + 1) | 0, updatedAt: now } });
     }
     return out;

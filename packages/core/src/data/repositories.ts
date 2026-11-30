@@ -18,6 +18,9 @@ import {
   groceryItemToJson,
   levelOfFraction,
   MY_BOX,
+  toBars,
+  toCounted,
+  withCount,
   PANTRY_BARS,
   pantryBars,
   pantryItem,
@@ -530,8 +533,13 @@ export class RecipeRepository {
 
 // ---------------------------------------------------------------------------------------------- pantry
 
-const toPantryItem = (e: PantryEntity): PantryItem =>
-  reconciled(pantryItem(e.id, e.name, { category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction }));
+const toPantryItem = (e: PantryEntity, counts: ReadonlyMap<string, number>): PantryItem =>
+  reconciled(
+    pantryItem(e.id, e.name, {
+      category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction,
+      count: counts.get(e.id) ?? null,
+    }),
+  );
 
 const toPantryEntity = (p: PantryItem): PantryEntity => ({
   id: p.id, name: p.name, category: p.category, level: p.level, note: p.note, usesSinceRestock: p.usesSinceRestock, updatedAt: p.updatedAt,
@@ -548,11 +556,15 @@ export class PantryRepository {
 
   observe(onValue: (items: PantryItem[]) => void): Closeable {
     const emit = distinctUntilChanged(listEquals(pantryItemEquals), onValue);
-    return this.db.pantry.observe((rows) => emit(rows.map(toPantryItem)));
+    return this.db.pantry.observe((rows) => {
+      const counts = this.db.pantry.counts();
+      emit(rows.map((r) => toPantryItem(r, counts)));
+    });
   }
 
   all(): PantryItem[] {
-    return this.db.pantry.all().map(toPantryItem);
+    const counts = this.db.pantry.counts();
+    return this.db.pantry.all().map((r) => toPantryItem(r, counts));
   }
 
   /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
@@ -573,6 +585,7 @@ export class PantryRepository {
     // reconciled(): a copy with a new level keeps a stale fraction; the level name wins.
     const stored = items.map((it) => ({ ...reconciled(it), id: kotlinIsBlank(it.id) ? newId() : it.id, updatedAt: now }));
     this.db.pantry.upsertAll(stored.map(toPantryEntity));
+    this.db.pantry.setCounts(stored.map((it) => [it.id, it.count] as const));
     for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
   }
 
@@ -599,12 +612,38 @@ export class PantryRepository {
     this.write([{ ...withFraction(item, f), usesSinceRestock: f >= 1.0 ? 0 : item.usesSinceRestock }]);
   }
 
-  /** One tap on the gauge uses one of the five bars; out wraps to full. The new level; null when the item is gone. */
+  /** Counted items: how many there are (the + and - and the scanner). Back up from none is a restock. */
+  setCount(item: PantryItem, count: number): void {
+    this.db.transaction(() => {
+      const current = this.stored(item.id) ?? item;
+      const next = withCount(current, count);
+      const restocked = (current.count ?? 0) < (next.count ?? 0);
+      this.write([{ ...next, usesSinceRestock: restocked ? 0 : current.usesSinceRestock }]);
+    });
+  }
+
+  /** "Count it" / "Use bars" from the hold menu. */
+  setCounted(item: PantryItem, counted: boolean): void {
+    this.db.transaction(() => {
+      const current = this.stored(item.id) ?? item;
+      this.write([counted ? toCounted(current) : toBars(current)]);
+    });
+  }
+
+  /**
+   * One tap on the gauge uses one of the five bars; out wraps to full. On a counted item it uses one (down to none).
+   * The new level; null when the item is gone.
+   */
   tap(item: PantryItem): PantryLevel | null {
     return this.db.transaction(() => {
       // The stored row, not the (possibly a frame old) item the screen drew: two quick taps must be two bars.
       const current = this.stored(item.id);
       if (current === null) return null;
+      if (current.count !== null) {
+        const next = withCount(current, current.count - 1);
+        this.write([next]);
+        return next.level;
+      }
       const bars = pantryBars(current);
       const next = bars === 0 ? PANTRY_BARS : bars - 1;
       this.writeBars(current, next);

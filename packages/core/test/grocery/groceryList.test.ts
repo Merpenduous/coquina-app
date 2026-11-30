@@ -18,6 +18,7 @@ import {
   ScanDebounce,
   scanIntoGrocery,
   scanIntoPantry,
+  scansCounted,
   setScannedAmount,
   undoGroceryScan,
   undoPantryScan,
@@ -26,7 +27,7 @@ import {
 import { GroceryController, GroceryUi, itemFromText, KrogerSearch, restockFromGrocery, ShopStores, StoreBookFile, undoRestock } from '../../src/grocery/groceryList';
 import { StoreBook } from '../../src/grocery/storeBook';
 import { PantryPackage } from '../../src/pantry/package';
-import { groceryItem, pantryItem, type GroceryItem } from '../../src/model/models';
+import { groceryItem, pantryItem, withCount, type GroceryItem } from '../../src/model/models';
 import { withFraction } from '../../src/pantry/draw';
 import { nodeFiles } from '../data/nodeFiles';
 import { nodeSql } from '../data/nodeSql';
@@ -389,18 +390,45 @@ describe('barcode scan', () => {
     expect(items.every((i) => i.manual)).toBe(true);
   });
 
-  test('a scan from the Pantry adds the product full; the same thing again is marked full, not added twice', async () => {
+  test('a scan from the Pantry adds a spice full; the same thing again is marked full, not added twice', async () => {
     const data = DataContainer.inMemory(nodeSql(), nodeSql());
-    const lookup = new Lookup({ '5000159484695': 'Barilla Spaghetti' });
-    expect(await addScannedToPantry(data, lookup, '5000159484695')).toBe('Barilla Spaghetti');
+    const lookup = new Lookup({ '0052100004648': 'Ground cumin' });
+    expect(await addScannedToPantry(data, lookup, '0052100004648')).toBe('Ground cumin');
     const first = data.pantry.all()[0]!;
-    expect(first.level).toBe('FULL');
+    expect(first).toMatchObject({ level: 'FULL', count: null }); // a spice keeps the five bars
     data.pantry.upsert([{ ...first, level: 'LOW' }]);
-    expect(await addScannedToPantry(data, lookup, '5000159484695')).toBe('Barilla Spaghetti (full again)');
+    expect(await addScannedToPantry(data, lookup, '0052100004648')).toBe('Ground cumin (full again)');
     const after = data.pantry.all();
     expect(after.length).toBe(1);
     expect(after[0]!.level).toBe('FULL');
     expect(data.grocery.all()).toEqual([]);
+  });
+
+  test('counted: a scanned can is one, each scan of it one more; spices are not counted', async () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup({ '0039400016342': 'Bush\'s Black Beans' });
+    const first = await scanIntoPantry(data, lookup, '0039400016342');
+    expect(first).toMatchObject({ counted: true, before: null });
+    expect(data.pantry.all()[0]).toMatchObject({ count: 1, level: 'LOW' }); // the last can: the list nudges
+    const second = await scanIntoPantry(data, lookup, '0039400016342');
+    expect(second).toMatchObject({ counted: true, line: "Bush's Black Beans (2)" });
+    await scanIntoPantry(data, lookup, '0039400016342');
+    expect(data.pantry.all()[0]).toMatchObject({ count: 3, level: 'FULL', fraction: 1 });
+    undoPantryScan(data, second); // changed again since: back to how it was before that scan
+    expect(data.pantry.all()[0]!.count).toBe(1);
+    expect(scansCounted('SPICES')).toBe(false);
+    expect(scansCounted('HERBS')).toBe(false);
+    expect(scansCounted('BASICS')).toBe(false);
+    expect(scansCounted('PANTRY')).toBe(true);
+  });
+
+  test('counted: buying it off the list adds as many as were bought', () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    data.pantry.upsert([withCount(pantryItem('beans', 'Black beans', { category: 'PANTRY' }), 1)]);
+    restockFromGrocery(data, itemFromText('3 black beans'));
+    expect(data.pantry.all()[0]!.count).toBe(4);
+    restockFromGrocery(data, itemFromText('black beans'));
+    expect(data.pantry.all()[0]!.count).toBe(5);
   });
 
   test('a pantry scan writes the exact package amount first in the note', async () => {
