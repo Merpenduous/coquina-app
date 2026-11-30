@@ -3,8 +3,9 @@
 // list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the
 // favourite heart, Share, and Adapt to my preferences (moved here from under Simplify, Todd 2026-11-30). It began as a + by Start cooking; the hat replaced it, and the heart and share icons
 // that sat in the header went into its menu. What happened shows for a few seconds just above Start cooking.
-// The hat is the one on the app's own icon (assets/chef-hat.png, cut from icon.png with its heart showing the red
-// through), white on the app's red, as Todd asked (2026-11-30): "red background and white hat".
+// The hat is the one on the app's own icon, as line art (assets/chef-hat.png: its outline and heart traced from
+// icon.png, white lines tinted at render), in the app's red on a white round button. Todd (2026-11-30) first asked
+// for white on red, then: "make the chef hat white background and red lines".
 import { type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
@@ -83,9 +84,9 @@ export function RecipeActions({
         accessibilityRole="button"
         accessibilityLabel="Recipe actions: add to a day, grocery list, Sounds good, favorite, share"
         hitSlop={hero ? 0 : 8}
-        style={({ pressed }) => [styles.button, hero ? styles.heroSize : styles.barSize, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
+        style={({ pressed }) => [styles.button, hero ? styles.heroSize : styles.barSize, { backgroundColor: '#FFFFFF', opacity: pressed ? 0.85 : 1 }]}
       >
-        <Image source={CHEF_HAT} style={hero ? styles.heroHat : styles.barHat} accessibilityIgnoresInvertColors />
+        <Image source={CHEF_HAT} style={[hero ? styles.heroHat : styles.barHat, { tintColor: t.primary }]} accessibilityIgnoresInvertColors />
       </Pressable>
 
       <Modal visible={menuTop !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
@@ -147,7 +148,7 @@ function MenuRow({ icon, label, onPress }: { icon: IconName; label: string; onPr
 }
 
 const styles = StyleSheet.create({
-  // A red round button: the same size as Back on the photo, smaller in a top bar.
+  // A white round button: the same as Back on the photo, smaller in a top bar.
   button: { alignItems: 'center', justifyContent: 'center', elevation: 2 },
   heroSize: { width: 56, height: 56, borderRadius: 28 },
   barSize: { width: 40, height: 40, borderRadius: 20, marginHorizontal: space.xs },
