@@ -15,22 +15,29 @@ import {
   OpenFoodFactsLookup,
   SHOP_THE_LIST,
   STORE_SORTS,
+  ScanDebounce,
   ScanWords,
   STEP_SHOP_SITES,
   ShopStores,
   StoreBook,
-  addScanned,
   isStepShopChain,
   isProductBarcode,
+  renameGroceryScan,
+  renamePantryScan,
+  scanIntoGrocery,
   scanIntoPantry,
   setScannedAmount,
+  undoGroceryScan,
+  undoPantryScan,
   storeChainOf,
   WalmartSearch,
   type DataContainer,
   type FamilyService,
   type GroceryItem,
   type GroceryRow,
+  type GroceryScan,
   type GroceryUiState,
+  type PantryScan,
   type ScanTarget,
   type StepShopChain,
   type StoreBookFile,
@@ -723,43 +730,116 @@ function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; on
 
 // ------------------------------------------------------------------------------------------------ barcode scanner
 
+/**
+ * The barcode scanner (List and Pantry, and the starter's "Stock your spice rack"). Todd's change (2026-11-30):
+ * "Continuous scan", remembered on the phone. On, the camera keeps going: "scan scan scan" for the list (each one added,
+ * with Undo for the last), and "scan, mark amount, scan" for the pantry (after each scan it waits for how much is
+ * there, then takes the next). Off, it takes one code and waits for "Scan another". One hold is one scan (ScanDebounce);
+ * an unknown code still goes on as "Item <code>", with a box to name it.
+ */
 export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }: { data: DataContainer; target: ScanTarget; onBack: () => void; stores?: StoreBookFile }) {
   const t = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const lastCode = useRef<string | null>(null);
+  const debounce = useRef(new ScanDebounce());
   const [added, setAdded] = useState<string[]>([]);
-  const [last, setLast] = useState<{ id: string; name: string } | null>(null);
+  // The last scan, for Undo (and, on the Pantry, how much is there).
+  const [last, setLast] = useState<{ pantry: PantryScan } | { grocery: GroceryScan } | null>(null);
+  // An unknown code waiting for a name, and its code.
+  const [toName, setToName] = useState<{ code: string; scan: { pantry: PantryScan } | { grocery: GroceryScan } } | null>(null);
+  const [nameText, setNameText] = useState('');
   const [bars, setBars] = useState(5);
+  const [needsAmount, setNeedsAmount] = useState(false);
+  const [held, setHeld] = useState(false); // one-at-a-time: a code was taken; waits for "Scan another"
   const toMaster = useStateFlow(stores.scansToMaster);
+  const continuous = useStateFlow(stores.continuousScan);
+  const waiting = (continuous && target === 'pantry' && needsAmount) || (!continuous && held);
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
 
+  useEffect(() => stores.load(), [stores]);
   useEffect(() => {
     if (permission !== null && !permission.granted && permission.canAskAgain) void requestPermission();
   }, [permission, requestPermission]);
 
+  const lineOf = (s: { pantry: PantryScan } | { grocery: GroceryScan }): string => ('pantry' in s ? s.pantry.line : s.grocery.line);
+
   const onCode = async (raw: string | undefined): Promise<void> => {
     const code = (raw ?? '').trim();
-    // noDuplicates, as Flutter's DetectionSpeed: the same code held in front of the camera is taken once.
-    if (busyRef.current || !isProductBarcode(code) || code === lastCode.current) return;
+    if (!isProductBarcode(code)) return;
+    const now = Date.now();
+    if (busyRef.current || waitingRef.current) {
+      debounce.current.touch(code, now);
+      return;
+    }
+    if (!debounce.current.accept(code, now)) return;
     busyRef.current = true;
-    lastCode.current = code;
     setBusy(true);
     try {
+      let scan: { pantry: PantryScan } | { grocery: GroceryScan };
+      let known: boolean;
       if (target === 'pantry') {
         const r = await scanIntoPantry(data, lookup, code);
-        setAdded((a) => [r.line, ...a]);
-        setLast({ id: r.id, name: r.name });
+        scan = { pantry: r };
+        known = r.known;
         setBars(5);
+        setNeedsAmount(true);
       } else {
-        const line = await addScanned(data, lookup, code, stores);
-        setAdded((a) => [line, ...a]);
+        const r = await scanIntoGrocery(data, lookup, code, stores);
+        scan = { grocery: r };
+        known = r.known;
       }
+      setAdded((a) => [lineOf(scan), ...a]);
+      setLast(scan);
+      if (!known) {
+        setToName({ code, scan });
+        setNameText('');
+      }
+      setHeld(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   };
+
+  const markAmount = (n: number): void => {
+    if (last === null || !('pantry' in last)) return;
+    setBars(n);
+    setScannedAmount(data, last.pantry.id, n);
+    setNeedsAmount(false);
+  };
+
+  const undoLast = (): void => {
+    if (last === null) return;
+    if ('pantry' in last) undoPantryScan(data, last.pantry);
+    else undoGroceryScan(data, last.grocery);
+    const line = lineOf(last);
+    setAdded((a) => {
+      const i = a.indexOf(line);
+      return i < 0 ? a : [...a.slice(0, i), ...a.slice(i + 1)];
+    });
+    if (toName !== null && lineOf(toName.scan) === line) setToName(null);
+    setLast(null);
+    setNeedsAmount(false);
+    setHeld(false);
+  };
+
+  const saveName = (): void => {
+    if (toName === null) return;
+    const s = toName.scan;
+    const renamed: { pantry: PantryScan } | { grocery: GroceryScan } | null =
+      'pantry' in s
+        ? (() => { const r = renamePantryScan(data, s.pantry, nameText); return r === null ? null : { pantry: r }; })()
+        : (() => { const r = renameGroceryScan(data, s.grocery, nameText, stores); return r === null ? null : { grocery: r }; })();
+    if (renamed === null) return;
+    const before = lineOf(s);
+    setAdded((a) => a.map((l) => (l === before ? lineOf(renamed) : l)));
+    if (last !== null && lineOf(last) === before) setLast(renamed);
+    setToName(null);
+  };
+
+  const lastPantry = last !== null && 'pantry' in last ? last.pantry : null;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -788,30 +868,72 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           </View>
         )}
       </View>
-      <View style={{ padding: space.lg, gap: space.sm }}>
-        <Text style={{ color: t.onSurface }}>{added.length === 0 ? ScanWords.idle : ScanWords.added(added)}</Text>
-        {last !== null && (
+      <ScrollView style={{ flexGrow: 0, maxHeight: '55%' }} contentContainerStyle={{ padding: space.lg, gap: space.sm }} keyboardShouldPersistTaps="handled">
+        {last !== null ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Icon name="check_circle_rounded" size={20} color={t.primary} />
+            <Text style={{ color: t.onSurface, flex: 1, fontWeight: '600' }} numberOfLines={2}>{lineOf(last)}</Text>
+            <Pressable onPress={undoLast} accessibilityRole="button" accessibilityLabel={`Undo ${lineOf(last)}`} style={{ padding: space.sm }}>
+              <Text style={{ color: t.primary, fontWeight: '700' }}>Undo</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <Text style={{ color: t.onSurfaceVariant }} numberOfLines={3}>{added.length === 0 ? ScanWords.idle : ScanWords.added(added)}</Text>
+        {toName !== null && (
+          <View style={{ gap: space.xs }}>
+            <Text style={{ color: t.onSurface }}>{ScanWords.unknown(toName.code)}</Text>
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+              <TextInput
+                value={nameText}
+                onChangeText={setNameText}
+                onSubmitEditing={saveName}
+                placeholder="What is it?"
+                accessibilityLabel={ScanWords.nameIt}
+                returnKeyType="done"
+                placeholderTextColor={t.onSurfaceVariant}
+                style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+              />
+              <Pressable onPress={saveName} accessibilityRole="button" style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.nameIt}</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+        {lastPantry !== null && (
           <>
-            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMuch(last.name)}</Text>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMuch(lastPantry.name)}</Text>
             <View style={{ flexDirection: 'row', gap: space.xs }}>
               {[1, 2, 3, 4, 5].map((n) => (
                 <Pressable
                   key={n}
-                  onPress={() => {
-                    setBars(n);
-                    setScannedAmount(data, last.id, n);
-                  }}
+                  onPress={() => markAmount(n)}
                   accessibilityRole="button"
                   accessibilityLabel={n === 5 ? 'Full' : `${n} of 5`}
-                  accessibilityState={{ selected: n === bars }}
+                  accessibilityState={{ selected: !needsAmount && n === bars }}
                   style={{ flex: 1, height: 36, justifyContent: 'center' }}
                 >
-                  <View style={{ height: 14, borderRadius: 999, backgroundColor: n <= bars ? t.primary : t.surfaceContainerHigh }} />
+                  <View style={{ height: 14, borderRadius: 999, backgroundColor: n <= bars ? t.primary : t.surfaceContainerHigh, opacity: needsAmount ? 0.55 : 1 }} />
                 </Pressable>
               ))}
             </View>
+            {continuous && needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markToGoOn}</Text>}
           </>
         )}
+        {!continuous && held && <Button label={ScanWords.scanAnother} onPress={() => setHeld(false)} />}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>{ScanWords.continuous}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{continuous ? ScanWords.continuousOn(target) : ScanWords.continuousOff}</Text>
+          </View>
+          <Switch
+            value={continuous}
+            onValueChange={(on) => {
+              stores.setContinuousScan(on);
+              if (on) setHeld(false);
+            }}
+            accessibilityLabel={ScanWords.continuous}
+          />
+        </View>
         {target === 'grocery' && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
             <View style={{ flex: 1 }}>
@@ -822,7 +944,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           </View>
         )}
         <Button label="Done" onPress={onBack} />
-      </View>
+      </ScrollView>
     </View>
   );
 }

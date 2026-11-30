@@ -46,6 +46,8 @@ export class StoreBookFile {
   readonly history = new MutableStateFlow<readonly string[]>([]);
   /** Todd's barcode pantry: a scanned item goes to the store it was last pushed to, unless this is on. */
   readonly scansToMaster = new MutableStateFlow<boolean>(false);
+  /** Todd's change (2026-11-30): the scanner keeps scanning ("scan, mark amount, scan"; "scan scan scan" for the list). */
+  readonly continuousScan = new MutableStateFlow<boolean>(false);
   private read = false;
 
   constructor(
@@ -70,6 +72,7 @@ export class StoreBookFile {
         const h = j['history'];
         if (Array.isArray(h)) this.history.value = h.filter((x): x is string => typeof x === 'string');
         this.scansToMaster.value = j['scansToMaster'] === true;
+        this.continuousScan.value = j['continuousScan'] === true;
       }
     } catch {
       // a broken file starts fresh
@@ -81,6 +84,7 @@ export class StoreBookFile {
     try {
       const out: Record<string, unknown> = { book: this.book.value.toJson(), history: this.history.value };
       if (this.scansToMaster.value) out['scansToMaster'] = true;
+      if (this.continuousScan.value) out['continuousScan'] = true;
       FileText.writeAtomic(this.files, this.path, JSON.stringify(out));
     } catch {
       // kept for this run
@@ -99,6 +103,13 @@ export class StoreBookFile {
     this.load();
     if (this.scansToMaster.value === on) return;
     this.scansToMaster.value = on;
+    this.save();
+  }
+
+  setContinuousScan(on: boolean): void {
+    this.load();
+    if (this.continuousScan.value === on) return;
+    this.continuousScan.value = on;
     this.save();
   }
 
