@@ -1,13 +1,13 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, ProteinGuess, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
+import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
-import { Checkbox, EaseRow, easeWord, PickMenu, ratingWord, StarRating } from '../faces';
+import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
 import { RecipeAddTo, type SoundsGood } from './RecipeAddTo';
@@ -68,7 +68,6 @@ export function RecipeScreen({
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const [proteinMenu, setProteinMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   if (recipe === null) {
@@ -224,41 +223,15 @@ export function RecipeScreen({
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
 
-          <View style={styles.metaRow}>
-            <StarRating rating={recipe.rating} size={30} onRate={(n) => data.recipes.setRating(recipe.id, n)} />
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
-              {recipe.rating !== null ? `You: ${ratingWord(recipe.rating)}` : 'Liked it? Tap to rate'}
-            </Text>
+          {/* Todd (2026-11-30): "Taste" and "Ease of Cooking", the faces in the same columns as the stars. */}
+          <View style={styles.ratingRow}>
+            <Text style={[styles.ratingLabel, { color: t.onSurfaceVariant }]}>Taste</Text>
+            <StarRating rating={recipe.rating} size={RATING_SIZE} onRate={(n) => data.recipes.setRating(recipe.id, n)} />
           </View>
-          <View style={styles.metaRow}>
-            <EaseRow ease={recipe.easeRating} size={28} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
-              {recipe.easeRating !== null ? `${easeWord(recipe.easeRating)} to make` : 'How easy to make?'}
-            </Text>
+          <View style={styles.ratingRow}>
+            <Text style={[styles.ratingLabel, { color: t.onSurfaceVariant }]}>Ease of Cooking</Text>
+            <EaseRow ease={recipe.easeRating} size={RATING_SIZE} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
           </View>
-          {avgMinutes !== null && (
-            // Todd (2026-11-30): just "Your Avg 30 min", and nothing before the first timed cook.
-            <View style={[styles.metaRow, { paddingVertical: space.xs }]} accessibilityLabel={`Your average time to make it: ${MakeTime.format(avgMinutes)}`}>
-              <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginLeft: space.sm }}>Your Avg </Text>
-              <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '700' }}>{MakeTime.format(avgMinutes)}</Text>
-            </View>
-          )}
-          <View style={styles.metaRow}>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>Protein</Text>
-            <Pressable onPress={() => setProteinMenu(true)} accessibilityRole="button" accessibilityLabel="Change the main protein" style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm }}>
-              <Text style={{ color: t.primary, fontWeight: '700', fontSize: 17 }}>{recipe.protein === null ? `${ProteinGuess.of(recipe)} (guessed)` : ProteinGuess.of(recipe)}</Text>
-              <Icon name="arrow_drop_down_rounded" size={26} color={t.primary} />
-            </Pressable>
-          </View>
-          <PickMenu
-            visible={proteinMenu}
-            title="Main protein"
-            options={ProteinGuess.names.map((n) => ({ value: n, label: n }))}
-            selected={ProteinGuess.of(recipe)}
-            onPick={(n) => data.recipes.setProtein(recipe.id, n)}
-            onClose={() => setProteinMenu(false)}
-          />
           {stats.length > 0 && (
             <View style={styles.statRow}>
               {stats.map(([label, m], i) => (
@@ -267,6 +240,14 @@ export function RecipeScreen({
                   <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }}>{minutesText(m)}</Text>
                 </View>
               ))}
+            </View>
+          )}
+          {avgMinutes !== null && (
+            // Todd (2026-11-30): "Your Avg 30 min" under the recipe's own times, and nothing before the first timed cook.
+            <View style={[styles.metaRow, { paddingVertical: space.xs }]} accessibilityLabel={`Your average time to make it: ${MakeTime.format(avgMinutes)}`}>
+              <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginLeft: space.sm }}>Your Avg </Text>
+              <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '700' }}>{MakeTime.format(avgMinutes)}</Text>
             </View>
           )}
           {recipe.yieldText !== null && recipe.yieldText.trim() !== '' && <Text style={{ color: t.onSurfaceVariant }}>Makes {recipe.yieldText}</Text>}
@@ -293,13 +274,6 @@ export function RecipeScreen({
                 </Text>
               </Pressable>
             )}
-            <View style={[styles.segmented, { backgroundColor: t.surfaceContainer }]}>
-              {(['US', 'METRIC'] as const).map((u) => (
-                <Pressable key={u} onPress={() => data.settings.setUnitSystem(u)} accessibilityRole="button" accessibilityState={{ selected: units === u }} style={[styles.segment, units === u && { backgroundColor: t.surface }]}>
-                  <Text style={{ color: units === u ? t.onSurface : t.onSurfaceVariant, fontSize: 15 }}>{u === 'US' ? 'US' : 'Metric'}</Text>
-                </Pressable>
-              ))}
-            </View>
           </View>
           {recipe.ingredients.map((ing, i) => {
             const on = ticked.has(i);
@@ -413,6 +387,9 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
   );
 }
 
+/** Stars and faces share one icon size, so each is the same width and they line up in columns. */
+const RATING_SIZE = 30;
+
 const minutesText = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 > 0 ? ` ${m % 60} min` : ''}` : `${m} min`);
 
 /** Flutter shareTextOf (or the title and the link, when the recipe came from one). */
@@ -444,13 +421,14 @@ const styles = StyleSheet.create({
   h1: { ...display.recipeTitle, fontSize: display.recipeTitle.fontSize * 1.25, lineHeight: display.recipeTitle.fontSize * 1.32 },
   h2: { ...display.section, marginTop: space.lg },
   metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  ratingRow: { flexDirection: 'row', alignItems: 'center' },
+  /** One width for both labels, so the five faces sit under the five stars. */
+  ratingLabel: { width: 128, fontSize: 15 },
   statRow: { flexDirection: 'row', marginTop: space.md },
   stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  segmented: { flexDirection: 'row', borderRadius: radius.pill, padding: 3 },
-  segment: { paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },
   fabs: { position: 'absolute', right: space.lg, bottom: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md },
