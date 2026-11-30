@@ -1,12 +1,16 @@
 // The herb & spice starter (Flutter features/pantry starter_controller.dart, starter_screen.dart): three steps of
 // pills (spice rack, pantry staples, fridge and fresh), "More options" per rack section, then the picks go into the
 // pantry. Opened from Pantry and as a step of the first-run Welcome. Same words as Flutter.
+// Todd's change (2026-11-30, "on first run, for stock your spice rack, also give the bar code scanner"): step 1 also
+// offers the pantry barcode scanner (the same BarcodeScanScreen as Pantry's scan button, in a Modal so the picks
+// here survive). Scanned items go straight into the pantry; any that match a pill show ticked on return.
 import { kotlinLowercase, kotlinTrim, rackAllNames, rackExtras, SpiceStarter, type DataContainer, type RackSection } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { space, useTheme } from '../theme';
+import { BarcodeScanScreen } from './GroceryScreens';
 
 interface Section {
   readonly key: string;
@@ -34,6 +38,9 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
   const [initial, setInitial] = useState<ReadonlySet<string>>(defaults);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  // Bumped when the scanner closes, so what it added to the pantry shows ticked.
+  const [scans, setScans] = useState(0);
 
   // Items already in the pantry show ticked.
   useEffect(() => {
@@ -42,7 +49,12 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
     const owned = [...all].filter((n) => names.has(norm(n)));
     setSelected((s) => new Set([...s, ...owned]));
     setInitial((s) => new Set([...s, ...owned]));
-  }, [data, all]);
+  }, [data, all, scans]);
+
+  const closeScanner = (): void => {
+    setScanning(false);
+    setScans((n) => n + 1);
+  };
 
   const sections = steps[step] ?? [];
   const pickedHere = new Set(sections.flatMap((s) => (s.rack !== null ? rackAllNames(s.rack) : [...s.names])).filter((n) => selected.has(n))).size;
@@ -95,6 +107,12 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
           {title}
         </Text>
         <Text style={{ color: t.onSurfaceVariant }}>{intro}</Text>
+        {step === 1 && (
+          <View style={{ gap: space.xs }}>
+            <Button label="Scan barcodes" kind="outlined" onPress={() => setScanning(true)} />
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Jars and packets with a barcode go straight into your pantry.</Text>
+          </View>
+        )}
         {sections.map((s) => {
           const extras = s.rack !== null ? rackExtras(s.rack) : [];
           const extrasPicked = extras.filter((n) => selected.has(n)).length;
@@ -143,6 +161,9 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
       <View style={styles.footer}>
         <Button label={button} onPress={next} />
       </View>
+      <Modal visible={scanning} animationType="slide" onRequestClose={closeScanner}>
+        {scanning && <BarcodeScanScreen data={data} target="pantry" onBack={closeScanner} />}
+      </Modal>
     </View>
   );
 }
