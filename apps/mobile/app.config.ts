@@ -60,7 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   scheme: 'coquina',
   version: VERSION,
   orientation: 'portrait',
-  // Terracotta tile with the Greek pot (Todd, 2026-11-29). The .dev app gets the same icon on charcoal.
+  // Marble tile with the Greek pot in relief (Todd, 2026-11-30; replaced the terracotta tile). The .dev app gets the
+  // same icon on dark grey marble.
   icon: isDev ? './assets/icon-dev.png' : './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
@@ -103,7 +104,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     adaptiveIcon: {
       // The foreground is the whole opaque tile (emblem inside the 72dp safe circle); the colour only shows while
       // a launcher loads it.
-      backgroundColor: isDev ? '#2B2B2B' : '#9C5F42',
+      backgroundColor: isDev ? '#2B2B2B' : '#E8E1D5',
       foregroundImage: isDev ? './assets/android-icon-foreground-dev.png' : './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
