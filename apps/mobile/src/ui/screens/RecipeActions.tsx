@@ -1,7 +1,7 @@
 // Todd's changes (2026-11-30): one chef's hat button at the top of the recipe page, beside Feedback, that pops up
 // everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Add to grocery
 // list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the
-// favourite heart and Share. It began as a + by Start cooking; the hat replaced it, and the heart and share icons
+// favourite heart, Share, and Adapt to my preferences (moved here from under Simplify, Todd 2026-11-30). It began as a + by Start cooking; the hat replaced it, and the heart and share icons
 // that sat in the header went into its menu. What happened shows for a few seconds just above Start cooking.
 // The hat is the one on the app's own icon (assets/chef-hat.png, cut from icon.png with its heart showing the red
 // through), white on the app's red, as Todd asked (2026-11-30): "red background and white hat".
@@ -31,6 +31,7 @@ export function RecipeActions({
   share,
   onMessage,
   look,
+  adapt = null,
 }: {
   data: DataContainer;
   recipe: Recipe;
@@ -39,6 +40,8 @@ export function RecipeActions({
   share: () => void;
   onMessage: (m: string) => void;
   look: 'hero' | 'bar';
+  /** "Adapt to my preferences" (only while Advanced features has it on); null = not in the menu. */
+  adapt?: (() => void) | null;
 }) {
   const t = useTheme();
   const anchor = useRef<HostInstance>(null);
@@ -93,6 +96,7 @@ export function RecipeActions({
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
+          {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
       </Modal>
 
