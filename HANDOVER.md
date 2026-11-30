@@ -86,4 +86,9 @@ tools/           gradle-locked.ps1
 
 ## Parity delta
 
-Flutter releases after the Expo work started, still to port: none yet (baseline Flutter 1.0.44 (144)). Flutter main also has the Kroger commit 5378284 (app 1.0.46): ported here on 2026-11-29.
+Flutter releases after the Expo work started, still to port: nothing outstanding (baseline Flutter 1.0.44 (144)).
+
+- Flutter 1.0.45 (2026-11-29): new launcher icon (terracotta tile, Greek pot). **Already ported**: same assets in
+  `apps/mobile/assets/` (icon.png, android-icon-foreground/-monochrome, `-dev` variants on charcoal for
+  APP_VARIANT=development). Built by `tools/app_icon/` in the Flutter repo. In-app theme and splash unchanged.
+- Flutter main also has the Kroger commit 5378284 (app 1.0.46): ported here on 2026-11-29.

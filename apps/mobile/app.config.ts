@@ -60,7 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   scheme: 'coquina',
   version: VERSION,
   orientation: 'portrait',
-  icon: './assets/icon.png',
+  // Terracotta tile with the Greek pot (Todd, 2026-11-29). The .dev app gets the same icon on charcoal.
+  icon: isDev ? './assets/icon-dev.png' : './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
   // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
@@ -100,9 +101,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: BUILD,
     googleServicesFile: googleServicesJson,
     adaptiveIcon: {
-      backgroundColor: '#E6F4FE',
-      foregroundImage: './assets/android-icon-foreground.png',
-      backgroundImage: './assets/android-icon-background.png',
+      // The foreground is the whole opaque tile (emblem inside the 72dp safe circle); the colour only shows while
+      // a launcher loads it.
+      backgroundColor: isDev ? '#2B2B2B' : '#9C5F42',
+      foregroundImage: isDev ? './assets/android-icon-foreground-dev.png' : './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
