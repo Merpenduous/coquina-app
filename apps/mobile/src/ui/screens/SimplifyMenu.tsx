@@ -6,22 +6,13 @@
 // away (still only on the person's tap), and the card's "Change" link, a long press or Settings brings the menu back.
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { SIMPLIFY_STRENGTHS, strengthLabel, strengthOf, type SimplifyStrength } from '@coquina/core';
 import { Checkbox } from '../faces';
 import { Text } from '../typography';
 import { radius, space, useTheme } from '../theme';
 
-export type SimplifyStrength = 'simplify' | 'aggressive' | 'ruthless';
-
-export const SIMPLIFY_STRENGTHS: readonly { readonly strength: SimplifyStrength; readonly label: string; readonly note: string }[] = [
-  { strength: 'simplify', label: 'Simplify', note: 'About half as many steps, in plainer words. Every amount, time and temperature stays.' },
-  { strength: 'aggressive', label: 'Aggressive Simplify', note: 'Cuts harder: merges more steps and drops anything repeated or obvious.' },
-  { strength: 'ruthless', label: 'Ruthless Simplify', note: 'Only the actions, for a cook who knows the basics: no how-tos, pan sizes or tips.' },
-];
-
-/** A saved setting back to a strength; anything else (including '') = ask each time. */
-export const strengthOf = (saved: string): SimplifyStrength | null =>
-  saved === 'simplify' || saved === 'aggressive' || saved === 'ruthless' ? saved : null;
-export const strengthLabel = (s: SimplifyStrength): string => SIMPLIFY_STRENGTHS.find((x) => x.strength === s)?.label ?? 'Simplify';
+// The three strengths live in core (tidy/tidyEverything.ts), so Tidy everything offers exactly the same ones.
+export { SIMPLIFY_STRENGTHS, strengthLabel, strengthOf, type SimplifyStrength };
 
 /** The server's "pass" for a strength: null for the ordinary Simplify. */
 export const passFor = (s: SimplifyStrength): 2 | 3 | null => (s === 'aggressive' ? 2 : s === 'ruthless' ? 3 : null);

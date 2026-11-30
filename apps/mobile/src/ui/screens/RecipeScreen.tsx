@@ -2,6 +2,7 @@
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
 import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
+import { GetActionsButton } from '../getActions';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
@@ -23,8 +24,6 @@ export function simplifiedStepsLine(simplified: number, original: number): strin
 /** A simplification an older version saved with as many steps as the original is redone once. */
 const NO_PHOTO = { photo: null, photoRef: null };
 const isStaleSimplification = (simplified: number, original: number): boolean => original >= 4 && simplified >= original;
-/** Todd's change (1.0.26): up to two bolder "Go further" passes per visit. */
-const MAX_FURTHER_PASSES = 2;
 
 export function RecipeScreen({
   data,
@@ -64,8 +63,6 @@ export function RecipeScreen({
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
-  const [furtherPasses, setFurtherPasses] = useState(0);
-  const [furtherDone, setFurtherDone] = useState(false);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
@@ -86,7 +83,6 @@ export function RecipeScreen({
   const shownServings = servings ?? base;
   const factor = base !== null && shownServings !== null && base > 0 ? shownServings / base : 1;
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
-  const canGoFurther = simplified && !simplifying && !furtherDone && furtherPasses < MAX_FURTHER_PASSES && (recipe.simplifiedSteps?.length ?? 0) > 0;
 
   const saved = recipe.simplifiedSteps;
   const savedUsable = saved !== null && saved.length > 0 && !isStaleSimplification(saved.length, recipe.steps.length);
@@ -133,32 +129,11 @@ export function RecipeScreen({
       .then((st) => {
         if (st === null) return failed();
         data.recipes.setSimplified(id, st);
-        // Go further carries on from the strength picked: one bolder pass after Aggressive, none after Ruthless.
-        setFurtherPasses(pass === null ? 0 : pass - 1);
-        setFurtherDone(pass === 3);
       })
       .catch(failed)
       .finally(() => setSimplifying(false));
   };
 
-  const goFurther = (): void => {
-    const current = recipe.simplifiedSteps;
-    if (!canGoFurther || current === null || current.length === 0) return;
-    setSimplifying(true);
-    const asSimpleAsItGets = (): void => {
-      setFurtherDone(true);
-      setNote("That's as simple as it gets");
-    };
-    void ai
-      .simplifyFurther(recipe, current, furtherPasses + 2)
-      .then((st) => {
-        if (st === null) return asSimpleAsItGets();
-        data.recipes.setSimplified(id, st);
-        setFurtherPasses(furtherPasses + 1);
-      })
-      .catch(asSimpleAsItGets)
-      .finally(() => setSimplifying(false));
-  };
   const src = heroSrc;
   const credit = SamplePhotos.creditFor(recipe.photo);
 
@@ -342,11 +317,12 @@ export function RecipeScreen({
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </Pressable>
           )}
+          {advanced && <GetActionsButton />}
           <SimplifyMenu visible={menu} remembered={remembered} onPick={pickStrength} onShowSaved={showSaved} onClose={() => setMenu(false)} />
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
-          {advanced && canGoFurther && <Button label={`Go further (${MAX_FURTHER_PASSES - furtherPasses} left, 1 use each)`} kind="outlined" onPress={goFurther} />}
+          {/* Todd (2026-11-30): "Go further" (one more use per pass) is gone: pick Aggressive or Ruthless in the menu, one use. */}
           {steps.map((s, i) => (
             <View key={i} style={styles.step}>
               <Text style={[styles.stepNumber, { color: t.primary }]}>{i + 1}</Text>

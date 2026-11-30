@@ -7,6 +7,7 @@ import {
   EverythingStates,
   MANY_BATCHES_MESSAGE,
   SIMPLIFY_LEVELS,
+  strengthOf,
   CleanUpLogic,
   COURSE_LABELS,
   FunctionsAiGateway,
@@ -30,6 +31,7 @@ import {
   type TidyEverythingController,
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
+import { GetActionsButton } from '../getActions';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
@@ -104,7 +106,12 @@ function AiCost<T>({ vm, s, needed, onSignIn }: { vm: AiTidyController<T>; s: Ai
   const left = usesLeft(r.quota);
   const text =
     left <= 0 ? TIDY_NONE_LEFT : needed === 0 ? 'Pick some recipes first.' : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
-  return <Note bold={needed > 0 ? priceOf(r, needed) : ''} text={text} warn={needed > left || left <= 0} />;
+  return (
+    <>
+      <Note bold={needed > 0 ? priceOf(r, needed) : ''} text={text} warn={needed > left || left <= 0} />
+      <GetActionsButton quota={r.quota} />
+    </>
+  );
 }
 
 function Problem({ text, button, onPress }: { text: string; button: string; onPress: () => void }) {
@@ -218,6 +225,7 @@ function Review<T>({ vm, s, header, button, row, onDone, report }: {
           ))}
         </View>
       )}
+      {s.rows.length > 0 && <Button label={`Accept all ${s.rows.length}`} kind="outlined" onPress={() => vm.acceptAllAndApply()} />}
       {s.rows.length > 0 ? (
         <Button label={button} onPress={() => vm.applyAccepted()} kind={!s.busy && vm.toApply(s).length > 0 ? 'filled' : 'outlined'} />
       ) : (
@@ -369,11 +377,18 @@ const KEEPS_GOING_EVERYTHING =
 const stepsLabel = (n: number): string => (n === 1 ? '1 step' : `${n} steps`);
 
 /** Todd's change (1.0.39): Clean up, Organize and Simplify every new or edited recipe in one go, with one review. */
-export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety = null }: {
+export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferred = '', safety = null }: {
   vm: TidyEverythingController; onBack: () => void; onSignIn: () => void; simplifyOn: boolean; safety?: Safety | null;
+  /** The recipe page's remembered Simplify strength ("Remember my preference"): the level picked here to start with. */
+  preferred?: string;
 }) {
   const t = useTheme();
   const s = useStateFlow(vm.state);
+  // Todd (2026-11-30): a strength remembered on the recipe page is the one picked here when the screen opens.
+  useEffect(() => {
+    const want = strengthOf(preferred);
+    if (want !== null && vm.state.value.stage === 'PICK') vm.setLevel(want);
+  }, [vm, preferred]);
   // Opening the screen re-checks a stale "signed out" or "offline" answer (Todd, 2026-11-30).
   useEffect(() => {
     const r = vm.state.value.readiness;
@@ -396,7 +411,12 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety 
     : (() => {
         const left = usesLeft(r.quota);
         const text = left <= 0 ? TIDY_NONE_LEFT : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
-        return needed === 0 ? null : <Note bold={priceOf(r, needed)} text={text} warn={needed > left || left <= 0} />;
+        return (
+          <>
+            {needed > 0 && <Note bold={priceOf(r, needed)} text={text} warn={needed > left || left <= 0} />}
+            <GetActionsButton quota={r.quota} />
+          </>
+        );
       })();
 
   const part = <T,>(phase: EverythingPhase, title: string, rows: readonly EvRow<T>[], setOne: (id: string, on: boolean) => void, body: (row: EvRow<T>) => ReactNode, kind: string, answer: (row: EvRow<T>) => string) => {
@@ -446,7 +466,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety 
               ))}
             </View>
             <Muted>{SIMPLIFY_LEVELS.find((l) => l.level === s.level)?.note ?? ''}</Muted>
-            <Muted>Simplify keeps your own steps: the recipe shows the simpler ones when you switch Simplify on.</Muted>
+            <Muted>Each one is a single answer per recipe, the same three as Simplify on a recipe. Simplify keeps your own steps: the recipe shows the simpler ones when you switch Simplify on.</Muted>
           </>
         )}
         <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>This run</Text>
@@ -473,7 +493,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety 
     footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && void vm.run()} kind={vm.canStart ? 'filled' : 'outlined'} />;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
-    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : s.level === 'further' ? `Step 3 of 3: Simplify (pass ${s.pass} of 3)` : 'Step 3 of 3: Simplify';
+    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
     const perCall = s.phase === 'organize' ? 20 : 1;
     const range = batchProgressLabel(done, total, perCall, total * perCall);
     children = (
@@ -523,7 +543,16 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, safety 
         )}
       </>
     );
-    footer = accepted > 0 ? <Button label={s.busy ? 'Applying…' : `Apply ${accepted === 1 ? '1 change' : `${accepted} changes`}`} onPress={() => vm.applyAccepted()} /> : <Button label="Done" onPress={leave} />;
+    const total = s.cleanRows.length + s.organizeRows.length + s.simplifyRows.length;
+    footer =
+      accepted > 0 || total > 0 ? (
+        <View style={{ gap: space.sm }}>
+          {total > 0 && <Button label={`Accept all ${total === 1 ? '1 change' : `${total} changes`}`} kind="outlined" onPress={() => vm.acceptAllAndApply()} />}
+          {accepted > 0 && <Button label={s.busy ? 'Applying…' : `Apply ${accepted === 1 ? '1 change' : `${accepted} changes`}`} onPress={() => vm.applyAccepted()} />}
+        </View>
+      ) : (
+        <Button label="Done" onPress={leave} />
+      );
   } else {
     const a = s.applied;
     const undone = s.undone;

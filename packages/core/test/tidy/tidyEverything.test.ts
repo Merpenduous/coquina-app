@@ -99,30 +99,33 @@ test('the estimate: every recipe for Clean up and Organize, Simplify skips a one
   expect(light.simplifyNew.length).toBe(2);
   expect(EverythingPlans.uses(light)).toBe(3 + 1 + 2);
   expect(server.asks.size).toBe(0); // nothing is sent for an estimate
-  vm.setLevel('further');
-  expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 1 + 2 * 3);
+  // Todd (2026-11-30): every strength is one answer per recipe, so one use each.
+  for (const level of ['aggressive', 'ruthless'] as const) {
+    vm.setLevel(level);
+    expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 1 + 2);
+  }
   vm.setLevel('off');
   expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 1);
 });
 
-test('Go further: one review of all three, nothing changed until Apply, Undo takes it all back', async () => {
+test('Ruthless: one review of all three, nothing changed until Apply, Undo takes it all back', async () => {
   const vm = await started();
-  vm.setLevel('further');
+  vm.setLevel('ruthless');
   await vm.run();
   const s = vm.state.value;
   expect(s.stage).toBe('REVIEW');
   expect(s.stopped).toBeNull();
   expect(server.asks.get('TIDY')).toBe(3);
   expect(server.asks.get('ORGANIZE')).toBe(1);
-  // 4 steps -> 3 -> 2 -> (pass 3 cannot shorten 2): three passes each for the two recipes.
-  expect(server.asks.get('SIMPLIFY')).toBe(6);
-  expect(server.simplifyPayloads.filter((p) => p['pass'] === 3).length).toBe(2);
+  // One answer per recipe, sent straight as the ruthless pass (Todd, 2026-11-30): 4 steps -> 3.
+  expect(server.asks.get('SIMPLIFY')).toBe(2);
+  expect(server.simplifyPayloads.every((p) => p['pass'] === 3)).toBe(true);
   // Simplify read the cleaned-up steps.
   expect(JSON.stringify(server.simplifyPayloads[0]).includes('untill')).toBe(false);
   expect(s.cleanRows.map((r) => r.recipe.title)).toEqual(['aple pie']);
   expect(s.organizeRows.length).toBe(3);
   expect(s.simplifyRows.length).toBe(2);
-  expect(s.simplifyRows.every((r) => r.value.length === 2)).toBe(true);
+  expect(s.simplifyRows.every((r) => r.value.length === 3)).toBe(true);
   expect(EverythingStates.accepted(s)).toBe(6); // everything starts ticked
   expect(byTitle('aple').tags).toEqual([]); // nothing written before Apply
 
@@ -134,7 +137,7 @@ test('Go further: one review of all three, nothing changed until Apply, Undo tak
   const pie = byTitle('apple');
   expect(pie.tags).toContain('quick');
   expect(pie.steps.map((it) => it.text)).toEqual(['Peel.', 'Slice.', 'Bake until golden.', 'Cool.']); // Simplify never replaces the steps
-  expect(pie.simplifiedSteps!.map((it) => it.text)).toEqual(['Peel.', 'Slice.']);
+  expect(pie.simplifiedSteps!.map((it) => it.text)).toEqual(['Peel.', 'Slice.', 'Bake until golden.']);
 
   vm.undo();
   expect(vm.state.value.undone!.leftAlone).toBe(0);

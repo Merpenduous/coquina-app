@@ -171,6 +171,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     cleanUpDone,
     organizeDone,
     simplifyDone: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'simplify'), false),
+    aggressiveDone: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'simplify_aggressive'), false),
     furtherDone: new TidyDoneStore(expoFiles, TidyDoneStore.fileIn(files, 'simplify_further'), false),
     busyElsewhere: () => cleanUp.state.value.stage === 'RUNNING' || organize.state.value.stage === 'RUNNING',
     onMarked: () => {

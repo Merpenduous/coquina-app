@@ -418,6 +418,13 @@ export abstract class AiTidyController<T> {
     this.update((s) => ({ ...s, rows: s.rows.map((r) => (r.recipe.id === id ? { ...r, accepted } : r)) }));
   }
 
+  /** Todd (2026-11-30): "Accept all" on every review: every suggestion accepted, then saved, in one tap. */
+  acceptAllAndApply(): void {
+    if (this.flow.value.stage !== 'REVIEW' || this.flow.value.busy) return;
+    this.update((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, accepted: true })) }));
+    this.applyAccepted();
+  }
+
   stopRun(): void {
     this.update((s) => ({ ...s, stopping: true }));
   }

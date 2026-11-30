@@ -19,6 +19,7 @@ import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { PacksScreen } from './src/ui/screens/PacksScreen';
+import { setPacksLink } from './src/ui/getActions';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
@@ -123,6 +124,8 @@ export default function App() {
     opened.data.setAccountPulledForSeeding((uid) => cloud.sync.pullBeforeSeeding(uid));
     // No actions left: nothing was sent; show where they come from (Flutter app.dart gate.onOutOfActions).
     cloud.ai.onOutOfActions = () => setPacks(true);
+    // Todd (2026-11-30): the "Get more advanced feature actions" link on every advanced features page opens the same screen.
+    setPacksLink({ open: () => setPacks(true), quota: () => cloud.ai.remaining() });
     if (AppState.currentState === 'active') cloud.sync.start();
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -311,7 +314,7 @@ export default function App() {
         ) : tidy === 'ORGANIZE' && cloud !== null ? (
           <OrganizeScreen vm={cloud.tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'EVERYTHING' && cloud !== null ? (
-          <TidyEverythingScreen vm={cloud.tidyRuns.everything} safety={cloud.safety} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+          <TidyEverythingScreen vm={cloud.tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'CLEAN_UP' && cloud !== null ? (
           <CleanUpScreen vm={cloud.tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
