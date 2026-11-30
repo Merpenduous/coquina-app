@@ -164,10 +164,10 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     'expo-apple-authentication',
     // The iPhone Share Extension (targets/share), linked into the Xcode project at prebuild. iOS only.
     '@bacons/apple-targets',
-    // React Native Firebase on iOS needs static frameworks; Android matches Flutter's minSdk 26 / targetSdk 36.
+    // React Native Firebase on iOS needs DYNAMIC frameworks (Firebase 13+ is SPM-only and RNFB refuses SPM with static pods); Android matches Flutter's minSdk 26 / targetSdk 36.
     // Kotlin 2.4: firebase-auth 25 (Firebase BOM 35.2.0, React Native Firebase 27) ships Kotlin 2.4 metadata and does
     // not compile against React Native 0.88's default Kotlin 2.2.
-    ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
+    ['expo-build-properties', { ios: { useFrameworks: 'dynamic' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
     ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: HANDS_FREE_MIC }],
