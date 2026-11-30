@@ -20,7 +20,7 @@ import {
   type Safety,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { ActionSheetIOS, Alert, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
@@ -48,6 +48,10 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
   const blocked = useStateFlow(safety.blocked);
   const admin = isIdeaAdmin(user?.email);
   const [newest, setNewest] = useState(false);
+  /** Todd's change (2026-11-30): unshipped ideas by default; the slide-out Filters show only mine and/or only shipped. */
+  const [mineOnly, setMineOnly] = useState(false);
+  const [shippedOnly, setShippedOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [review, setReview] = useState(false);
   const [list, setList] = useState<Idea[] | null>(null);
   const [waiting, setWaiting] = useState<Idea[]>([]);
@@ -119,7 +123,7 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
     if (user === null) return;
     setPosting(false);
     try {
-      await ideas.post(user.uid, IdeaLimits.firstName(user.displayName), title, detail);
+      await ideas.post(user.uid, IdeaLimits.maskedName(user.email), title, detail);
       // Todd's change (moderation): every new idea is checked before others see it.
       toast('Thanks for the idea! Others see it once it has been reviewed (usually within a day).');
     } catch (e) {
@@ -161,7 +165,8 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
       ...(admin ? [] : waiting.filter((i) => !listed.has(i.id))),
     ],
     newest || review,
-  );
+  ).filter((i) => (review || (i.status === 'shipped') === shippedOnly) && (!mineOnly || i.uid === user?.uid));
+  const filtered = mineOnly || shippedOnly;
   const toReview = admin ? (list ?? []).filter((i) => Ideas.awaitingReview(i)).length : 0;
 
   return (
@@ -187,14 +192,22 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
                   </Pressable>
                 );
               })}
+              <Pressable onPress={() => setFiltersOpen(true)} accessibilityRole="button" accessibilityLabel={filtered ? 'Filters, on' : 'Filters'} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: space.sm, borderRadius: radius.md, backgroundColor: filtered ? t.primaryContainer : t.surfaceContainerHigh }}>
+                <Icon name="tune_rounded" size={18} color={t.onSurface} />
+                <Text style={{ color: t.onSurface, fontWeight: filtered ? '700' : '400' }}>Filters</Text>
+              </Pressable>
             </View>
+            {filtered && (
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{[mineOnly ? 'Mine' : null, shippedOnly ? 'Shipped' : 'Not shipped yet'].filter(Boolean).join(' · ')}</Text>
+            )}
             {admin && (
               <Pressable onPress={() => setReview(!review)} accessibilityRole="checkbox" accessibilityState={{ checked: review }} style={{ alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 99, borderWidth: 1, borderColor: t.outlineVariant, backgroundColor: review ? t.tertiaryContainer : 'transparent' }}>
                 <Text style={{ color: t.onSurface }}>{`Review ideas (${toReview})`}</Text>
               </Pressable>
             )}
             {problem !== null && <Text style={{ color: t.onSurface }}>{problem}</Text>}
-            {list !== null && shown.length === 0 && <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>{embedded ? 'No ideas yet. Be the first: send some feedback.' : 'No ideas yet. Be the first: tap Share an idea.'}</Text>}
+            {list !== null && shown.length === 0 && filtered && <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>Nothing here with these filters.</Text>}
+            {list !== null && shown.length === 0 && !filtered && <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>{embedded ? 'No ideas yet. Be the first: send some feedback.' : 'No ideas yet. Be the first: tap Share an idea.'}</Text>}
             {shown.map((i) => (
               <IdeaRow key={i.id} idea={i} vote={mine.get(i.id) ?? 0} busy={busy.has(i.id)} admin={admin} onVote={i.hidden ? null : (tapped) => void vote(i, tapped)} onManage={admin ? () => manage(i) : null} onMore={i.uid === user.uid ? null : () => more(i)} />
             ))}
@@ -207,6 +220,7 @@ export function IdeasScreen({ auth, ideas, safety, agreements, onBack }: { auth:
         </View>
       )}
       {posting && <PostDialog onCancel={() => setPosting(false)} onPost={(a, b) => void post(a, b)} />}
+      <FiltersDrawer open={filtersOpen} mine={mineOnly} shipped={shippedOnly} onMine={setMineOnly} onShipped={setShippedOnly} onClose={() => setFiltersOpen(false)} />
       {report !== null && <ReportModal safety={safety} base={report} title="Report this idea" onClose={() => setReport(null)} />}
     </View>
   );
@@ -263,6 +277,40 @@ function IdeaRow({ idea: i, vote, busy, admin, onVote, onManage, onMore }: { ide
   );
 }
 
+/** Slides in from the right edge over the board. */
+function FiltersDrawer({ open, mine, shipped, onMine, onShipped, onClose }: { open: boolean; mine: boolean; shipped: boolean; onMine: (v: boolean) => void; onShipped: (v: boolean) => void; onClose: () => void }) {
+  const t = useTheme();
+  const [x] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (open) Animated.timing(x, { toValue: 0, duration: 220, useNativeDriver: true }).start();
+    else x.setValue(1);
+  }, [open, x]);
+  const row = (label: string, detail: string, value: boolean, set: (v: boolean) => void) => (
+    <View style={[styles.row, { gap: space.md, paddingVertical: space.sm }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.onSurface, fontSize: 16 }}>{label}</Text>
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{detail}</Text>
+      </View>
+      <Switch value={value} onValueChange={set} accessibilityLabel={label} />
+    </View>
+  );
+  return (
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' }} onPress={onClose} accessibilityLabel="Close filters" />
+        <Animated.View style={{ width: 280, backgroundColor: t.surface, padding: space.lg, gap: space.sm, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 280] }) }] }}>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>Filters</Text>
+          {row('Mine', 'Only ideas I sent', mine, onMine)}
+          {row('Shipped', 'Ideas that are already in the app', shipped, onShipped)}
+          <Pressable onPress={onClose} accessibilityRole="button" style={{ alignSelf: 'flex-end', paddingVertical: space.sm }}>
+            <Text style={{ color: t.primary, fontWeight: '700' }}>Done</Text>
+          </Pressable>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
 function PostDialog({ onCancel, onPost }: { onCancel: () => void; onPost: (title: string, detail: string) => void }) {
   const t = useTheme();
   const [title, setTitle] = useState('');
@@ -278,7 +326,7 @@ function PostDialog({ onCancel, onPost }: { onCancel: () => void; onPost: (title
           <TextInput value={title} onChangeText={setTitle} placeholder="Dark mode for Cook mode" placeholderTextColor={t.onSurfaceVariant} autoFocus accessibilityLabel="Your idea" style={input} />
           <TextInput value={detail} onChangeText={setDetail} placeholder="More detail (optional)" placeholderTextColor={t.onSurfaceVariant} multiline numberOfLines={3} accessibilityLabel="More detail (optional)" style={[input, { minHeight: 64, textAlignVertical: 'top' }]} />
           {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Everyone signed in sees it, with your first name.</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Everyone signed in sees it, with your name shown as the first two and last two letters of your email name (or Anon).</Text>
           <View style={[styles.row, { justifyContent: 'flex-end', gap: space.lg }]}>
             <Pressable onPress={onCancel} accessibilityRole="button">
               <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
