@@ -1,9 +1,11 @@
 // Settings > Family (Flutter features/family/family_screen.dart): one meal plan and one grocery list for everyone at
 // home. Start or join a family, the switcher between families and "your own plan and list", invite, people, rename,
 // the family-wide Advanced features switch, leave; and the "add my plan and list to the family's?" question after
-// joining. Same words as Flutter.
+// joining. Same words as Flutter. Todd's change (2026-11-30): the family's owner switches advanced features off or on
+// for each other member (services/advancedAccount.ts), and only the owner can remove the owner.
 import {
   FamilyException,
+  FamilyOwners,
   familyInviteShareText,
   familySyncs,
   InviteCodes,
@@ -19,6 +21,7 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
+import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
 
 const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
@@ -28,6 +31,7 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
   const user = useStateFlow(auth.signedInUser);
   const f = useStateFlow(family.family);
   const choices = useStateFlow(family.choices);
+  const docs = useStateFlow(familyDocs);
   const routed = useStateFlow(family.routed);
   const mergeOffer = useStateFlow(family.mergeOffer);
   const pendingCode = useStateFlow(family.pendingCode);
@@ -64,7 +68,7 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
       await run();
       if (done !== undefined) setMessage(done);
     } catch (e) {
-      setMessage(e instanceof FamilyException ? e.message : "That didn't work. Try again.");
+      setMessage(e instanceof FamilyException || e instanceof Error ? e.message : "That didn't work. Try again.");
     } finally {
       setBusy(false);
     }
@@ -76,6 +80,10 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
     ]);
 
   const me = user?.uid ?? null;
+  const raw = f !== null ? (docs.get(f.id) ?? null) : null;
+  const owner = FamilyOwners.ownerOf(raw);
+  const iOwn = owner !== null && owner === me;
+  const offUids = FamilyOwners.offUids(raw);
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Family" onBack={onBack} />
@@ -123,8 +131,20 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
                 <Text style={[styles.h2, { color: t.onSurface }]}>People</Text>
                 {f.members.map((m) => (
                   <View key={m.uid} style={styles.memberRow}>
-                    <Text style={{ color: t.onSurface, flex: 1 }}>{m.uid === me ? `${m.name} (you)` : m.name}</Text>
-                    {m.uid !== me && (
+                    <Text style={{ color: t.onSurface, flex: 1 }}>
+                      {m.uid === me ? `${m.name} (you)` : m.name}
+                      {m.uid === owner ? <Text style={{ color: t.onSurfaceVariant }}> · owner</Text> : null}
+                      {!iOwn && m.uid !== owner && offUids.includes(m.uid) ? <Text style={{ color: t.onSurfaceVariant }}> · advanced off</Text> : null}
+                    </Text>
+                    {iOwn && m.uid !== me && (
+                      <Switch
+                        value={!offUids.includes(m.uid)}
+                        disabled={busy}
+                        accessibilityLabel={`Advanced features for ${m.name}`}
+                        onValueChange={(on) => void act(() => setMemberAdvanced(f.id, m.uid, on), on ? `Advanced features are on for ${m.name}.` : `Advanced features are off for ${m.name}.`)}
+                      />
+                    )}
+                    {m.uid !== me && (iOwn || m.uid !== owner) && (
                       <Pressable
                         onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
                         accessibilityRole="button"
@@ -135,6 +155,9 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
                     )}
                   </View>
                 ))}
+                {iOwn && f.members.length > 1 && (
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>As the family&apos;s owner, you can turn advanced features off for anyone here. They can&apos;t turn them back on themselves.</Text>
+                )}
 
                 {notify !== undefined && (
                   <View style={styles.memberRow}>

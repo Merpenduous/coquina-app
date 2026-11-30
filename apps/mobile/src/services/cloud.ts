@@ -51,6 +51,7 @@ import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
+import { startAdvancedAccountSync } from './advancedAccount';
 import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
@@ -187,6 +188,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
+  startAdvancedAccountSync(auth, data.settings);
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
   familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.

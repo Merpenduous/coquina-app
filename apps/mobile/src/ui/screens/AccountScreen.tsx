@@ -56,6 +56,9 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
   const lastSync = useStateFlow(data.settings.lastSyncAt);
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
+  // Todd's change (2026-11-30): the switch shows the person's own choice; the family may still have them off.
+  const chosen = useStateFlow(data.settings.advancedFeaturesChosen);
+  const familyBlock = useStateFlow(data.settings.familyBlock);
   const simplifyStrength = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -191,9 +194,15 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features</Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Off: no AI help is offered and nothing is sent for it.</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+              {familyBlock
+                ? 'Your family has advanced features turned off for you.'
+                : user !== null
+                  ? 'Off: no AI help is offered and nothing is sent for it. Follows your account to every phone and the website.'
+                  : 'Off: no AI help is offered and nothing is sent for it.'}
+            </Text>
           </View>
-          <Switch value={advanced} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
+          <Switch value={chosen && !familyBlock} disabled={familyBlock} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
         </View>
         {advanced && simplifyStrength !== null && (
           // Todd (2026-11-30): the way back from the Simplify menu's "Remember my preference".

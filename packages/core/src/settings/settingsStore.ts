@@ -166,6 +166,31 @@ function derived<T>(source: () => StateFlow<Preferences>, read: (p: Preferences)
   };
 }
 
+/** `a && !b`, live (Todd's change 2026-11-30: the person's own switch, unless the family turned it off). */
+function onUnlessBlocked(a: StateFlow<boolean>, b: StateFlow<boolean>): StateFlow<boolean> {
+  return {
+    get value(): boolean {
+      return a.value && !b.value;
+    },
+    subscribe(onValue: (v: boolean) => void): Closeable {
+      let ready = false;
+      let last: boolean | null = null;
+      const emit = (): void => {
+        if (!ready) return;
+        const v = a.value && !b.value;
+        if (v === last) return;
+        last = v;
+        onValue(v);
+      };
+      const ca = a.subscribe(emit);
+      const cb = b.subscribe(emit);
+      ready = true;
+      emit();
+      return { close: () => { ca.close(); cb.close(); } };
+    },
+  };
+}
+
 const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Kotlin DataStoreSettings (and, over a memory-only PreferencesFile, InMemorySettings). */
@@ -257,8 +282,19 @@ export class SettingsStore {
   readonly fillMixed = this.view((p) => PrefRead.boolean(p, SettingsKeys.fillMixed) ?? false);
   setFillMixed = (on: boolean): void => this.put(SettingsKeys.fillMixed, pref.boolean(on));
 
-  /** Todd's change (1.0.15): the Settings switch "Advanced features". Default on. Per phone: settings never sync. */
-  readonly advancedFeaturesEnabled = this.view((p) => PrefRead.boolean(p, SettingsKeys.advancedFeaturesEnabled) ?? true);
+  /**
+   * Todd's change (1.0.15): the Settings switch "Advanced features". Default on. Since 2026-11-30 it follows the account
+   * (users/{uid}/settings/advanced, the app's AdvancedAccountSync, the website's Account page) and this is the person's
+   * own choice; [advancedFeaturesEnabled] is what the screens use.
+   */
+  readonly advancedFeaturesChosen = this.view((p) => PrefRead.boolean(p, SettingsKeys.advancedFeaturesEnabled) ?? true);
+  /**
+   * Todd's change (2026-11-30): true while the family has advanced features off for this person (its owner switched
+   * them off for them, or the family-wide switch is off). Never saved; the app's family watcher sets it.
+   */
+  readonly familyBlock = new MutableStateFlow<boolean>(false);
+  /** On only when the person's own switch is on and the family hasn't turned advanced features off. */
+  readonly advancedFeaturesEnabled: StateFlow<boolean> = onUnlessBlocked(this.advancedFeaturesChosen, this.familyBlock);
   setAdvancedFeaturesEnabled = (on: boolean): void => this.put(SettingsKeys.advancedFeaturesEnabled, pref.boolean(on));
 
   /** Todd's change (1.0.39): the advanced features switched off one by one (comma separated). Empty = every one on. */
