@@ -182,7 +182,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
             {mode === 'join' && (
               <View style={{ gap: space.sm }}>
                 <Field label="Invite code" value={code} onChange={setCode} placeholder="ABCD 2345" />
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Type the 8-character code from the invite, like ABCD 2345.</Text>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Type the 8-character code from the invite, like ABCD 2345. A family invite goes in Settings {'>'} Family instead.</Text>
                 <Button
                   label="Join a group"
                   onPress={() =>
