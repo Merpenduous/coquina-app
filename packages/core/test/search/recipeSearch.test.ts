@@ -98,6 +98,31 @@ describe('RecipeSearchTest', () => {
     expect(index.buildCount).toBe(3);
   });
 
+  test('theListAndItsChipsNeedNoSearchText_aSearchWithWordsMakesIt', () => {
+    // Drawing the box, its chips and a filter by ingredient reads no recipe's steps.
+    const drawn = finder.find(box, RecipeSearchQueries.empty);
+    expect(drawn.visible.length).toBe(box.length);
+    expect(drawn.ingredientChips.length).toBeGreaterThan(0);
+    finder.find(box, q({ filters: [drawn.ingredientChips[0]!.filter, RecipeFilters.favorites] }));
+    expect(index.buildCount).toBe(0);
+    finder.find(box, q({ text: 'x' }));
+    expect(index.buildCount).toBe(box.length);
+  });
+
+  test('warmFromMakesTheTextAFewRecipesAtATime_andSkipsWhatIsMade', () => {
+    const many = Array.from({ length: 10 }, (_, n) => recipe(`w${n}`, `Dish ${n}`, { steps: [step('Stir.')] }));
+    index.warmFrom(many, 7, 1); // one in the middle is already made
+    expect(index.buildCount).toBe(1);
+    let at = 0;
+    const stops: number[] = [];
+    while (at < many.length) stops.push((at = index.warmFrom(many, at, 4)));
+    expect(stops).toEqual([4, 9, 10]);
+    expect(index.buildCount).toBe(10);
+    expect(index.warmFrom(many, 0, 4)).toBe(10); // nothing left: straight to the end
+    finder.find(many, q({ text: 'stir' }));
+    expect(index.buildCount).toBe(10);
+  });
+
   test('bigBoxAnswersQuickly', () => {
     const words = ['chicken', 'garlic', 'simmer', 'crème', 'parsley', 'onion', 'stir', 'bake', 'lemon', 'pepper'];
     const big = Array.from({ length: 2000 }, (_, n) =>
