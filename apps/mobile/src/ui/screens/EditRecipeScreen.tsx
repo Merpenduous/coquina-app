@@ -25,17 +25,18 @@ import {
   type RecipePart,
 } from '@coquina/core';
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useStateFlow } from '../hooks';
 import { BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
 import { SnapScreen } from './SnapScreen';
+import { BrowserScreen } from './BrowserScreen';
 import type { SharedFile } from '../../../modules/coquina-intake';
 
 type Mode = 'paste' | 'type';
-type Start = 'choose' | 'link' | 'own' | 'file' | 'snap-cookbook' | 'snap-handwritten';
+type Start = 'choose' | 'link' | 'browse' | 'own' | 'file' | 'snap-cookbook' | 'snap-handwritten';
 
 const PART_WORDS: Record<RecipePart, string> = {
   TITLE: 'title',
@@ -76,9 +77,61 @@ export function EditRecipeScreen({
   const editing = editingId === null ? null : data.recipes.get(editingId);
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
   const [start, setStart] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
+  // Todd's change (1.0.17): the in-app browser, reached only from Import a recipe; Check opens over it and comes back.
+  const [browseUrl, setBrowseUrl] = useState<string | null>(null);
+  const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (id: string | null) => void } | null>(null);
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const advancedOff = useStateFlow(data.settings.advancedOff);
+  if (start === 'browse' && base === null)
+    return (
+      <>
+        <BrowserScreen
+          initialUrl={browseUrl}
+          onClose={() => setStart('link')}
+          importHtml={(h, u) => importer.importHtml(h, u)}
+          errorMessage={(e) => IMPORT_ERROR_MESSAGES[e]}
+          onReview={(r) =>
+            new Promise<string | null>((done) =>
+              setReview({ recipe: draftToRecipe(r.parsed.draft, importExtras(r.parsed)), note: missingNote(r.parsed.missing), done }),
+            )
+          }
+          onOpenRecipe={(id) => onDone(id)}
+          onWriteOwn={() => setStart('own')}
+          onSnap={advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') ? () => setStart('snap-cookbook') : null}
+        />
+        <Modal visible={review !== null} animationType="slide" onRequestClose={() => {
+          review?.done(null);
+          setReview(null);
+        }}>
+          {review !== null && (
+            <Check
+              data={data}
+              base={review.recipe}
+              note={review.note}
+              editingId={null}
+              onDone={(saved) => {
+                review.done(saved);
+                setReview(null);
+              }}
+            />
+          )}
+        </Modal>
+      </>
+    );
   if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} />;
   if (start === 'link')
-    return <ImportLink initialUrl={initialUrl ?? ''} onClose={() => onDone(null)} onWriteOwn={() => setStart('own')} onNext={(recipe, note) => setBase({ recipe, note })} />;
+    return (
+      <ImportLink
+        initialUrl={initialUrl ?? ''}
+        onClose={() => onDone(null)}
+        onWriteOwn={() => setStart('own')}
+        onNext={(recipe, note) => setBase({ recipe, note })}
+        onBrowse={(typed) => {
+          setBrowseUrl(typed);
+          setStart('browse');
+        }}
+      />
+    );
   if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} />;
   if (start === 'snap-cookbook' || start === 'snap-handwritten')
     return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={() => setStart('choose')} onDraft={(recipe) => setBase({ recipe, note: null })} />;
@@ -123,11 +176,14 @@ function ImportLink({
   onClose,
   onWriteOwn,
   onNext,
+  onBrowse,
 }: {
   initialUrl: string;
   onClose: () => void;
   onWriteOwn: () => void;
   onNext: (r: Recipe, note: string | null) => void;
+  /** Todd's change (1.0.17): open the in-app browser (its only way in), on the link typed here if there is one. */
+  onBrowse: (typed: string | null) => void;
 }) {
   const t = useTheme();
   const [url, setUrl] = useState(initialUrl);
@@ -196,6 +252,7 @@ function ImportLink({
         ) : (
           <Button label="Import" onPress={() => void go()} />
         )}
+        {!loading && <Button label="Browse" kind="outlined" onPress={() => onBrowse(url.trim() === '' ? null : url.trim())} />}
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>We read one page and keep the link to the original site.</Text>
       </ScrollView>
     </View>

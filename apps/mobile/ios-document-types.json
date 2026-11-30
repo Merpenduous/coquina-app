@@ -1,0 +1,124 @@
+{
+  "CFBundleDocumentTypes": [
+    {
+      "CFBundleTypeName": "Recipe export",
+      "CFBundleTypeRole": "Viewer",
+      "LSHandlerRank": "Alternate",
+      "LSItemContentTypes": [
+        "public.zip-archive",
+        "com.pkware.zip-archive",
+        "org.gnu.gnu-zip-archive",
+        "public.json",
+        "public.comma-separated-values-text",
+        "digital.bluegrass.coquina.paprikarecipes",
+        "digital.bluegrass.coquina.paprikarecipe",
+        "digital.bluegrass.coquina.mastercook-mxp",
+        "digital.bluegrass.coquina.mastercook-mx2",
+        "digital.bluegrass.coquina.mastercook-mz2",
+        "digital.bluegrass.coquina.mealmaster-mmf",
+        "digital.bluegrass.coquina.livingcookbook-fdx",
+        "digital.bluegrass.coquina.livingcookbook-fdxz"
+      ]
+    }
+  ],
+  "UTImportedTypeDeclarations": [
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "Paprika recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.paprikarecipes",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "paprikarecipes"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "Paprika recipe",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.paprikarecipe",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "paprikarecipe"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "MasterCook recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.mastercook-mxp",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "mxp"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "MasterCook recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.mastercook-mx2",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "mx2"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "MasterCook recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.mastercook-mz2",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "mz2"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "Meal-Master recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.mealmaster-mmf",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "mmf"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "Living Cookbook recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.livingcookbook-fdx",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "fdx"
+        ]
+      }
+    },
+    {
+      "UTTypeConformsTo": [
+        "public.data"
+      ],
+      "UTTypeDescription": "Living Cookbook recipes",
+      "UTTypeIdentifier": "digital.bluegrass.coquina.livingcookbook-fdxz",
+      "UTTypeTagSpecification": {
+        "public.filename-extension": [
+          "fdxz"
+        ]
+      }
+    }
+  ],
+  "LSSupportsOpeningDocumentsInPlace": false,
+  "ITSAppUsesNonExemptEncryption": false
+}

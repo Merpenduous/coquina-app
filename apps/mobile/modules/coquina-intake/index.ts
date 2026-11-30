@@ -1,5 +1,6 @@
-// The app side of the local CoquinaIntake module (android/.../CoquinaIntakeModule.kt). Optional on purpose: on iOS,
-// web or a build without it, every call answers as if nothing arrived.
+// The app side of the local CoquinaIntake module (android/.../CoquinaIntakeModule.kt, ios/CoquinaIntakeModule.swift).
+// Optional on purpose: on web or a build without it, every call answers as if nothing arrived. On iOS nothing is shared
+// through it: the Share Extension's inbox is drained by src/services/iosShareInbox.ts.
 import { requireOptionalNativeModule, type EventSubscription } from 'expo';
 
 interface NativeIntake {
@@ -9,6 +10,8 @@ interface NativeIntake {
   cancelLegacyWork(names: string[], tags: string[]): boolean;
   prepareJpeg(inPath: string, outPath: string, quarterTurns: number, crop: number[], maxSide: number, quality: number): Promise<boolean>;
   readText(path: string): Promise<string>;
+  /** iOS only: the Share Extension's App Group inbox as a file: URL, or null. */
+  shareInbox?(): string | null;
   addListener(event: 'onSharedText', listener: (e: { text: string }) => void): EventSubscription;
   addListener(event: 'onSharedFile', listener: (e: SharedFile) => void): EventSubscription;
 }
@@ -83,6 +86,15 @@ export const Intake = {
     if (native === null) return null;
     try {
       return (await native.readText(path)) ?? '';
+    } catch {
+      return null;
+    }
+  },
+
+  /** iOS: the Share Extension's App Group inbox (a file: URL), or null (Android, or no App Group in the build). */
+  shareInbox(): string | null {
+    try {
+      return native?.shareInbox?.() ?? null;
     } catch {
       return null;
     }

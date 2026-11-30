@@ -8,6 +8,13 @@
 const { existsSync, readFileSync } = require('fs') as { existsSync(p: string): boolean; readFileSync(p: string, enc: 'utf8'): string };
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+/** The Flutter iPhone app's own Info.plist entries for "Open in" (recipe exports and other apps' formats), copied
+ * verbatim into ios-document-types.json: CFBundleDocumentTypes, UTImportedTypeDeclarations,
+ * LSSupportsOpeningDocumentsInPlace (NO: iOS copies the document into Documents/Inbox) and ITSAppUsesNonExemptEncryption. */
+const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 'utf8')) as Record<string, unknown>;
+/** The Share Extension (targets/share) and the app share this App Group, as in the Flutter app's entitlements. */
+const APP_GROUP = 'group.digital.bluegrass.coquina';
+const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
 const BUILD = 1000;
 
@@ -30,6 +37,20 @@ function webClientId(): string {
   return process.env.WEB_CLIENT_ID ?? '';
 }
 
+const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
+
+/** The iPhone's Google sign-in URL scheme (REVERSED_CLIENT_ID in GoogleService-Info.plist, as codemagic.yaml added it
+ * for Flutter). Not a secret. Empty when the plist is not here (Android-only builds on this PC). */
+function iosUrlScheme(): string {
+  try {
+    if (!existsSync(googleServicesPlist)) return '';
+    const m = /<key>REVERSED_CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(googleServicesPlist, 'utf8'));
+    return m?.[1]?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: isDev ? 'Coquina Dev' : 'Coquina',
@@ -44,7 +65,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
   // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
-  extra: { eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' }, webClientId: webClientId() },
+  // RevenueCat's PUBLIC SDK keys (not secrets), from the build environment; empty = packs are not on sale in this build.
+  extra: {
+    eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
+    webClientId: webClientId(),
+    revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
+    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? '',
+  },
   updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
   ios: {
     bundleIdentifier: id,
@@ -52,7 +79,22 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // The Flutter app is iPhone-only.
     supportsTablet: false,
     appleTeamId: 'M8QF559MUV',
-    googleServicesFile: process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
+    googleServicesFile: googleServicesPlist,
+    // Phase 7: Sign in with Apple beside Google (App Review 4.8), as the Flutter app's Runner.entitlements.
+    usesAppleSignIn: true,
+    // Share -> Coquina (targets/share) hands shares over through the App Group; push for family grocery changes and
+    // meal-train reminders (React Native Firebase Messaging). The Flutter iPhone build never had aps-environment.
+    entitlements: {
+      'com.apple.security.application-groups': [APP_GROUP],
+      'aps-environment': 'production',
+    },
+    // Hands-free Cook mode (modules/coquina-voice; the Flutter app's own words), "Open in" and push.
+    infoPlist: {
+      NSMicrophoneUsageDescription: HANDS_FREE_MIC,
+      ...IOS_DOCUMENT_TYPES,
+      UIBackgroundModes: ['remote-notification'],
+      NSSpeechRecognitionUsageDescription: 'Hands-free Cook mode turns what you say into "next step" or "read step 2", on your iPhone where it can.',
+    },
   },
   android: {
     package: id,
@@ -116,13 +158,25 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
-    '@react-native-google-signin/google-signin',
+    iosUrlScheme() === '' ? '@react-native-google-signin/google-signin' : ['@react-native-google-signin/google-signin', { iosUrlScheme: iosUrlScheme() }],
+    // Sign in with Apple's sheet (iPhone only; nothing on Android).
+    'expo-apple-authentication',
+    // The iPhone Share Extension (targets/share), linked into the Xcode project at prebuild. iOS only.
+    '@bacons/apple-targets',
     // React Native Firebase on iOS needs static frameworks; Android matches Flutter's minSdk 26 / targetSdk 36.
     // Kotlin 2.4: firebase-auth 25 (Firebase BOM 35.2.0, React Native Firebase 27) ships Kotlin 2.4 metadata and does
     // not compile against React Native 0.88's default Kotlin 2.2.
     ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
-    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: false }],
+    ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: HANDS_FREE_MIC }],
+    // The barcode scanner (List and Pantry). The camera text is the Flutter app's NSCameraUsageDescription.
+    ['expo-camera', {
+      cameraPermission: 'Coquina uses the camera only if you choose to take a photo of a recipe or a dish, or to scan a barcode onto your grocery list.',
+      // Not false: false makes these plugins strip RECORD_AUDIO from the merged manifest, which silenced the
+      // coquina-voice module's own permission (hands-free could never listen). Hands-free Cook mode needs it.
+      microphonePermission: HANDS_FREE_MIC,
+      recordAudioAndroid: true,
+    }],
   ],
 });

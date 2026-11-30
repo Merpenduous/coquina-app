@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "about": "Coquina 1.0.13: the Advanced features example. Made ahead of time, shipped with the app, never sent anywhere. The 'before' is the sample Roasted Tomato Basil Soup as a typical recipe site gives it; each 'after' follows the server's prompts for that feature (functions/lib/aiKinds.js) and keeps every amount, temperature and time (test/features/plus/demo_content_test.dart checks the numbers).",
+  "photo": "sample_tomato_soup",
+  "cleanUp": {
+    "before": {
+      "title": "ROASTED TOMATO BASIL SOUP (The BEST!!)",
+      "ingredients": [
+        "3 lb ripe tomatoes halved",
+        "6 cloves garlic peeled",
+        "3 Tbsp. olive oil",
+        "1 yellow onion chopped",
+        "1 tsp kosher salt",
+        "1/2 tsp black pepper",
+        "2 c. vegetable stock",
+        "1/2 c heavy cream",
+        "1 cup fresh basil leaves",
+        "Advertisement"
+      ],
+      "steps": [
+        "Preheat your oven to 425 degrees F. Jump to Recipe",
+        "Cut the tomatoes in half and put them on a big sheet pan along with the garlic cloves and the chopped onion.",
+        "Drizzle everything with the olive oil, then sprinkle over the salt and the pepper and toss it all with your hands.",
+        "Roast in the oven for 35 minutes. The tomatoes should collapse and the edges should start to char a little.",
+        "Carefully tip everything from the pan into a large pot.",
+        "Pour in the vegetable stock and bring to a simmer, then let it simmer for 5 minutes.",
+        "Add the basil leaves.",
+        "Blend with an immersion blender (or in batches in a regular blender) until it's completely smooth.",
+        "Stir in the heavy cream, taste, add more salt if you need it and serve hot!! Enjoy :)"
+      ]
+    },
+    "after": {
+      "title": "Roasted Tomato Basil Soup",
+      "ingredients": [
+        "3 lb ripe tomatoes, halved",
+        "6 cloves garlic, peeled",
+        "3 tbsp olive oil",
+        "1 yellow onion, chopped",
+        "1 tsp kosher salt",
+        "½ tsp black pepper",
+        "2 cups vegetable stock",
+        "½ cup heavy cream",
+        "1 cup fresh basil leaves"
+      ],
+      "steps": [
+        "Heat the oven to 425°F.",
+        "Cut the tomatoes in half and put them on a big sheet pan with the garlic and the chopped onion.",
+        "Drizzle everything with the olive oil, sprinkle over the salt and pepper and toss it all with your hands.",
+        "Roast for 35 minutes, until the tomatoes collapse and the edges start to char a little.",
+        "Carefully tip everything from the pan into a large pot.",
+        "Pour in the vegetable stock, bring to a simmer and simmer for 5 minutes.",
+        "Add the basil leaves.",
+        "Blend with an immersion blender (or in batches in a regular blender) until completely smooth.",
+        "Stir in the heavy cream, taste, add more salt if needed and serve hot."
+      ]
+    },
+    "changes": [
+      "Wrote the title in normal case and took \"(The BEST!!)\" off it",
+      "Took out the \"Advertisement\" line and \"Jump to Recipe\"",
+      "Put a comma before each prep note (halved, peeled, chopped)",
+      "Wrote the units one way (tbsp, cups) and 1/2 as ½",
+      "Wrote 425 degrees F as 425°F"
+    ]
+  },
+  "simplify": {
+    "before": "cleanUp.after.steps",
+    "after": [
+      "Heat the oven to 425°F. Spread the tomatoes, garlic and onion on a sheet pan, drizzle with the olive oil and season with the salt and pepper.",
+      "Roast for 35 minutes, until the tomatoes collapse and their edges start to char.",
+      "Tip everything into a pot with the vegetable stock and simmer for 5 minutes.",
+      "Add the basil and blend until smooth.",
+      "Stir in the heavy cream, taste for salt and serve hot."
+    ]
+  },
+  "organize": {
+    "courses": ["Lunch", "Dinner"],
+    "tags": ["Soup", "Vegetarian", "Weeknight", "Make ahead"],
+    "cuisine": "Italian"
+  }
+}

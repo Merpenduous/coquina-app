@@ -20,6 +20,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button, Chip, photoSource, RecipeTile } from '../components';
+import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { StarterScreen } from './StarterScreen';
@@ -123,7 +124,7 @@ function SignInStep({ auth, onNext, onBack }: { auth: AuthService; onNext: () =>
       bottom={
         user === null ? (
           <>
-            {busy ? <ActivityIndicator color={t.primary} /> : <Button label="Continue with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} />}
+            {busy ? (<ActivityIndicator color={t.primary} />) : (<><AppleSignInButton auth={auth} onPress={() => void run(() => auth.signInWithApple(null))} /><Button label="Continue with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} /></>)}
             <Button label="Skip for now" kind="outlined" onPress={onNext} />
             <Pressable onPress={onBack} accessibilityRole="button" style={styles.link}>
               <Text style={{ color: t.primary }}>Back</Text>

@@ -1,5 +1,9 @@
 {
-  "platforms": ["android"],
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CoquinaIntakeModule"],
+    "podspecPath": ["ios/CoquinaIntake.podspec"]
+  },
   "android": {
     "modules": ["digital.bluegrass.coquina.intake.CoquinaIntakeModule"]
   }

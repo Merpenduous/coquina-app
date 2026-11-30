@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'digital.bluegrass.coquina'
+version = '1.0.0'
+
+android {
+  namespace "digital.bluegrass.coquina.voice"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    // Keep rules the app's R8 needs for Vosk and JNA (release builds minify).
+    consumerProguardFiles "proguard-rules.pro"
+  }
+}
+
+dependencies {
+  // Todd's change (1.0.22): offline hands-free on phones with no speech recognizer, as the Flutter app (same
+  // versions). Vosk is Apache-2.0, JNA Apache-2.0/LGPL-2.1; native code is 16 KB page aligned. The ~40 MB English model
+  // is NOT bundled: the app downloads it only when asked (packages/core cooking/voicePack.ts).
+  implementation "com.alphacephei:vosk-android:0.3.75@aar"
+  implementation "net.java.dev.jna:jna:5.18.1@aar"
+}

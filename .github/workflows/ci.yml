@@ -29,3 +29,35 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
+
+  ios-project:
+    # Expo will not generate the iOS project on Windows, where the app is written. This proves on every push that the
+    # config plugins run for iOS and that the Share Extension target, the App Group and push land in the project. A
+    # placeholder GoogleService-Info.plist stands in for the real one (an EAS file variable); nothing is compiled.
+    name: iOS project generates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Prebuild iOS with a placeholder Firebase file
+        working-directory: apps/mobile
+        run: |
+          cat > "$RUNNER_TEMP/GoogleService-Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CLIENT_ID</key><string>0-ci.apps.googleusercontent.com</string>
+          <key>REVERSED_CLIENT_ID</key><string>com.googleusercontent.apps.0-ci</string>
+          <key>API_KEY</key><string>ci</string><key>GCM_SENDER_ID</key><string>0</string>
+          <key>BUNDLE_ID</key><string>digital.bluegrass.coquina</string><key>PROJECT_ID</key><string>ci</string>
+          <key>GOOGLE_APP_ID</key><string>1:0:ios:0</string>
+          </dict></plist>
+          PLIST
+          GOOGLE_SERVICES_PLIST="$RUNNER_TEMP/GoogleService-Info.plist" npx expo prebuild -p ios --no-install
+      - name: Check the share target, entitlements and versions
+        run: node tools/check-ios-project.js

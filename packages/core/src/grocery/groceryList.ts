@@ -1,0 +1,580 @@
+// Port of coquina_flutter lib/features/grocery/grocery_controller.dart and restock.dart (app 1.0.44): the List tab's
+// state and actions. A master list ("All") plus the person's own stores: everything added lands on All; items are put
+// in a store's cart (GroceryItem.store), one, several or all at once, and can go back or move. Each store has its own
+// checklist, sorted by the path learned from the order things get checked off there (grocery/storeBook.ts).
+//
+// Deviation: the repositories here are synchronous, so the actions that awaited in Dart return at once; the screen's
+// Undo still takes a snapshot first, exactly as Flutter's did.
+import type { GroceryStorePreference } from '../cloud/cloudContracts';
+import type { Closeable } from '../cooktogether/cookTogether';
+import type { DataContainer } from '../data/dataContainer';
+import { FileText, type FilePort } from '../data/filePort';
+import { withLevel } from '../data/repositories';
+import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
+import { javaUrlEncode, kotlinTrim } from '../kotlin/strings';
+import { AISLES, groceryItem, pantryItem, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
+import type { UnitSystem } from '../model/units';
+import { IngredientParser } from '../parse/parsing';
+import { PantryMatcher } from '../pantry/draw';
+import { SpiceStarter } from '../pantry/logic';
+import { PantryTidy } from '../tidy/pantryTidy';
+import { AisleCategorizer, GroceryLists, GroceryMerger, newId } from './merger';
+import { MeijerSearch } from './meijerSearch';
+import { StoreBook, type StoreSort } from './storeBook';
+
+/** A plain "Search at Kroger" link per item: the same cleaned phrase Meijer gets, %20 for spaces. */
+export const KrogerSearch = {
+  searchUrl: 'https://www.kroger.com/search?query=',
+  url: (query: string): string => KrogerSearch.searchUrl + javaUrlEncode(kotlinTrim(query)).replace(/\+/g, '%20'),
+  urlForItem: (item: GroceryItem): string => KrogerSearch.url(MeijerSearch.query(item)),
+};
+
+export const INSTACART_URL = 'https://www.instacart.com/store/meijer/storefront';
+export const SHOP_THE_LIST = 'Shop the list';
+export const ALL_STORES = 'All';
+
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The stores, their learned paths and the names typed before, on the phone in one small file
+ * (`files/grocery-stores.json`, the Flutter file; memory only without a files folder). The list itself syncs; each item
+ * carries the store it was pushed to.
+ */
+export class StoreBookFile {
+  static readonly MAX_HISTORY = 200;
+  readonly book = new MutableStateFlow<StoreBook>(StoreBook.EMPTY);
+  readonly history = new MutableStateFlow<readonly string[]>([]);
+  /** Todd's barcode pantry: a scanned item goes to the store it was last pushed to, unless this is on. */
+  readonly scansToMaster = new MutableStateFlow<boolean>(false);
+  private read = false;
+
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+  ) {}
+
+  static pathIn(filesDir: string): string {
+    return `${filesDir}/grocery-stores.json`;
+  }
+
+  load(): void {
+    if (this.read) return;
+    this.read = true;
+    if (this.files === null || this.path === null) return;
+    try {
+      const text = FileText.read(this.files, this.path);
+      if (text === null) return;
+      const j: unknown = JSON.parse(text);
+      if (isMap(j)) {
+        this.book.value = StoreBook.fromJson(j['book']);
+        const h = j['history'];
+        if (Array.isArray(h)) this.history.value = h.filter((x): x is string => typeof x === 'string');
+        this.scansToMaster.value = j['scansToMaster'] === true;
+      }
+    } catch {
+      // a broken file starts fresh
+    }
+  }
+
+  private save(): void {
+    if (this.files === null || this.path === null) return;
+    try {
+      const out: Record<string, unknown> = { book: this.book.value.toJson(), history: this.history.value };
+      if (this.scansToMaster.value) out['scansToMaster'] = true;
+      FileText.writeAtomic(this.files, this.path, JSON.stringify(out));
+    } catch {
+      // kept for this run
+    }
+  }
+
+  update(change: (b: StoreBook) => StoreBook): void {
+    this.load();
+    const next = change(this.book.value);
+    if (next === this.book.value) return;
+    this.book.value = next;
+    this.save();
+  }
+
+  setScansToMaster(on: boolean): void {
+    this.load();
+    if (this.scansToMaster.value === on) return;
+    this.scansToMaster.value = on;
+    this.save();
+  }
+
+  /** Remembers a name typed into the add box (newest first, each once). */
+  typed(name: string): void {
+    this.load();
+    const n = name.trim();
+    if (n === '') return;
+    const low = n.toLowerCase();
+    this.history.value = [n, ...this.history.value.filter((h) => h.toLowerCase() !== low)].slice(0, StoreBookFile.MAX_HISTORY);
+    this.save();
+  }
+
+  /** Up to limit earlier names starting with (or containing) what is typed. */
+  suggestions(typed: string, limit = 4): string[] {
+    const t = typed.trim().toLowerCase();
+    if (t.length < 2) return [];
+    const starts: string[] = [];
+    const has: string[] = [];
+    for (const h of this.history.value) {
+      const l = h.toLowerCase();
+      if (l === t) continue;
+      if (l.startsWith(t)) starts.push(h);
+      else if (l.includes(t)) has.push(h);
+    }
+    return [...starts, ...has].slice(0, limit);
+  }
+}
+
+/** One list row, display text worked out once. */
+export interface GroceryRow {
+  readonly item: GroceryItem;
+  readonly text: string;
+  readonly detail: string | null;
+  /** Where it went last time (on the push chip of an item still on All). */
+  readonly suggested: string | null;
+}
+
+export interface GroceryUiState {
+  readonly loaded: boolean;
+  readonly system: UnitSystem;
+  /** Unchecked items on All (in no store this phone knows), by aisle in enum order. */
+  readonly groups: readonly (readonly [AisleCategory, readonly GroceryRow[]])[];
+  readonly checked: readonly GroceryRow[];
+  readonly skipped: readonly GroceryRow[];
+  readonly showSkipped: boolean;
+  /** Unchecked items for share / cart: All and every store. */
+  readonly toBuy: readonly GroceryItem[];
+  /** The unchecked items All shows. */
+  readonly onAll: readonly GroceryItem[];
+  /** Where "Search at ..." goes for an item in a store that is neither Kroger nor Meijer. */
+  readonly store: GroceryStorePreference;
+  readonly stores: readonly string[];
+  readonly counts: ReadonlyMap<string, number>;
+  /** Null = All; else the store whose checklist shows. */
+  readonly view: string | null;
+  readonly storeRows: readonly GroceryRow[];
+  readonly sort: StoreSort;
+  readonly learned: boolean;
+  readonly collapsed: ReadonlySet<AisleCategory>;
+  /** Ids picked for "Add N to store" (empty = not selecting). */
+  readonly selected: ReadonlySet<string>;
+  readonly showChecked: boolean;
+}
+
+export const EMPTY_GROCERY_STATE: GroceryUiState = {
+  loaded: false,
+  system: 'US',
+  groups: [],
+  checked: [],
+  skipped: [],
+  showSkipped: false,
+  toBuy: [],
+  onAll: [],
+  store: 'KROGER',
+  stores: [],
+  counts: new Map(),
+  view: null,
+  storeRows: [],
+  sort: 'path',
+  learned: false,
+  collapsed: new Set(),
+  selected: new Set(),
+  showChecked: true,
+};
+
+export const GroceryUi = {
+  /** Nothing anywhere (All, any store, the pantry-covered ones). */
+  isEmpty: (s: GroceryUiState): boolean => s.toBuy.length === 0 && s.checked.length === 0 && s.skipped.length === 0,
+  selecting: (s: GroceryUiState): boolean => s.selected.size > 0,
+  unpushed: (s: GroceryUiState): number => s.onAll.length,
+};
+
+// ------------------------------------------------------------------------------------------------ restock (1.0.44)
+
+/** What a check-off changed in the pantry, so a check-back can undo it (before null = the check-off added id). */
+export interface PantryRestock {
+  readonly id: string;
+  readonly before: PantryItem | null;
+}
+
+/** Flutter pantry_controller pantryDuplicateOf: the pantry row that is the same thing as name (Tidy pantry's merge). */
+export function pantryDuplicateOf(pantry: readonly PantryItem[], name: string, category: PantryItem['category'], exceptId?: string): PantryItem | null {
+  const clean = kotlinTrim(name);
+  if (clean === '') return null;
+  const probeId = '\u0000probe';
+  const others = pantry.filter((p) => p.id !== exceptId);
+  for (const m of PantryTidy.merges([...others, pantryItem(probeId, clean, { category })])) {
+    if (m.items.some((it) => it.id === probeId)) return m.items.find((it) => it.id !== probeId) ?? null;
+  }
+  return null;
+}
+
+/** Todd's change (1.0.44): bought = full in the pantry. Fills (or adds) the pantry item for item. */
+export function restockFromGrocery(data: DataContainer, item: GroceryItem): PantryRestock | null {
+  const name = item.name.trim();
+  if (name === '') return null;
+  const pantry = data.pantry.all();
+  const category = SpiceStarter.categoryOf(name);
+  const same = pantryDuplicateOf(pantry, name, category) ?? PantryMatcher.bestFor(name, pantry);
+  if (same !== null) {
+    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0 }]);
+    return { id: same.id, before: same };
+  }
+  const id = newId();
+  data.pantry.upsert([pantryItem(id, name, { category, level: 'FULL' })]);
+  return { id, before: null };
+}
+
+export function undoRestock(data: DataContainer, r: PantryRestock): void {
+  if (r.before === null) data.pantry.delete(r.id);
+  else data.pantry.upsert([r.before]);
+}
+
+/** "2 lb chicken thighs" -> name "Chicken thighs", amount 2, unit lb. Text the parser can't read stays as typed. */
+export function itemFromText(raw: string, store: string | null = null): GroceryItem {
+  const text = kotlinTrim(raw);
+  let ing: ReturnType<typeof IngredientParser.parse> | null;
+  try {
+    ing = IngredientParser.parse(text);
+  } catch {
+    ing = null;
+  }
+  const parsedName = kotlinTrim(ing?.name ?? '');
+  const useParsed = ing !== null && ing.amount !== null && parsedName !== '';
+  const name0 = useParsed ? parsedName : text;
+  const name = name0 === '' ? text : name0[0]!.toUpperCase() + name0.substring(1);
+  return groceryItem(newId(), GroceryMerger.keyOf(name), name, {
+    amount: useParsed ? ing!.amount : null,
+    unit: useParsed ? ing!.unit : null,
+    unitText: useParsed ? ing!.unitText : null,
+    category: AisleCategorizer.categorize(name),
+    manual: true,
+    store,
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ the controller
+
+export class GroceryController {
+  private readonly _state = new MutableStateFlow<GroceryUiState>(EMPTY_GROCERY_STATE);
+  readonly state: StateFlow<GroceryUiState> = this._state;
+  private readonly subs: Closeable[] = [];
+  private items: readonly GroceryItem[] | null = null;
+  private pantry: readonly PantryItem[] | null = null;
+  private system: UnitSystem | null = null;
+  private storePref: GroceryStorePreference | null = null;
+  private showSkipped = false;
+  private showChecked = true;
+  private view: string | null = null;
+  private collapsed: ReadonlySet<AisleCategory> = new Set();
+  private selected: ReadonlySet<string> = new Set();
+  private disposed = false;
+  /** What each check-off this session did to the pantry (by grocery item id), for the check-back. */
+  private readonly restocked = new Map<string, PantryRestock>();
+
+  constructor(
+    private readonly data: DataContainer,
+    readonly stores: StoreBookFile,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    this.stores.load();
+    this.subs.push(
+      data.grocery.observe((v) => {
+        this.items = v;
+        // A store named on a synced item joins this phone's stores.
+        const names = v.map((it) => it.store);
+        if (names.some((n) => n !== null && this.book.find(n) === null)) this.stores.update((b) => b.withNames(names));
+        this.emit();
+      }),
+    );
+    this.subs.push(
+      data.pantry.observe((v) => {
+        this.pantry = v;
+        this.emit();
+      }),
+    );
+    this.subs.push(
+      data.settings.unitSystem.subscribe((v) => {
+        this.system = v;
+        this.emit();
+      }),
+    );
+    this.subs.push(
+      data.settings.storePreference.subscribe((v) => {
+        this.storePref = v;
+        this.emit();
+      }),
+    );
+    this.subs.push(this.stores.book.subscribe(() => this.emit()));
+    this.stores.update((b) => b.settle(this.now()));
+  }
+
+  get book(): StoreBook {
+    return this.stores.book.value;
+  }
+
+  private emit(): void {
+    const items = this.items;
+    const pantry = this.pantry;
+    const system = this.system;
+    const store = this.storePref;
+    if (this.disposed || items === null || pantry === null || system === null || store === null) return;
+    const b = this.book;
+    // What to buy and what the pantry covers. An item pushed to a store is wanted: the pantry never hides it.
+    const [toBuy0, skipped0] = GroceryLists.skipPantry(items, pantry);
+    const toBuy = [...toBuy0, ...skipped0.filter((it) => it.store !== null)];
+    const skipped = skipped0.filter((it) => it.store === null);
+    const row = (item: GroceryItem): GroceryRow => ({
+      item,
+      text: GroceryLists.display(item, system),
+      detail: item.pantryNote ?? (item.fromRecipes.length > 0 ? item.fromRecipes.join(', ') : null),
+      suggested: item.store === null ? b.suggest(item) : null,
+    });
+    const open = toBuy.filter((it) => !it.checked);
+    const view = b.find(this.view);
+    if (view === null) this.view = null;
+    const inStore = view === null ? [] : b.ordered(view, open.filter((it) => b.find(it.store) === view));
+    // Todd's change (1.0.14): an item in a store leaves All. A store name this phone does not know stays on All.
+    const onAll = open.filter((it) => b.find(it.store) === null);
+    const ids = new Set(open.map((it) => it.id));
+    this.selected = new Set([...this.selected].filter((id) => ids.has(id)));
+    const groups: [AisleCategory, GroceryRow[]][] = [];
+    for (const [a] of AISLES) {
+      const l = onAll.filter((it) => it.category === a);
+      if (l.length > 0) groups.push([a, l.map(row)]);
+    }
+    const counts = new Map<string, number>();
+    for (const s of b.stores) counts.set(s, open.filter((it) => b.find(it.store) === s).length);
+    this._state.value = {
+      loaded: true,
+      system,
+      groups,
+      // Todd's change (1.0.13): bought is checked in a store's list only; bought items leave All.
+      checked: toBuy.filter((it) => it.checked && view !== null && b.find(it.store) === view).map(row),
+      skipped: skipped.map(row),
+      showSkipped: this.showSkipped,
+      toBuy: open,
+      onAll,
+      store,
+      stores: b.stores,
+      counts,
+      view,
+      storeRows: inStore.map(row),
+      sort: view === null ? 'path' : b.sortOf(view),
+      learned: view !== null && b.pathOf(view).learned,
+      collapsed: this.collapsed,
+      selected: this.selected,
+      showChecked: this.showChecked,
+    };
+  }
+
+  toggleSkipped(): void {
+    this.showSkipped = !this.showSkipped;
+    this.emit();
+  }
+
+  toggleChecked(): void {
+    this.showChecked = !this.showChecked;
+    this.emit();
+  }
+
+  toggleAisle(a: AisleCategory): void {
+    const next = new Set(this.collapsed);
+    if (next.has(a)) next.delete(a);
+    else next.add(a);
+    this.collapsed = next;
+    this.emit();
+  }
+
+  /** Null = All. */
+  show(store: string | null): void {
+    this.view = store;
+    this.selected = new Set();
+    this.emit();
+  }
+
+  select(item: GroceryItem): void {
+    const next = new Set(this.selected);
+    if (next.has(item.id)) next.delete(item.id);
+    else next.add(item.id);
+    this.selected = next;
+    this.emit();
+  }
+
+  clearSelection(): void {
+    this.selected = new Set();
+    this.emit();
+  }
+
+  private run(block: () => void): void {
+    try {
+      block();
+    } catch {
+      // as Flutter's _run: a failed write leaves the list as it was
+    }
+  }
+
+  setStore(store: GroceryStorePreference): void {
+    this.run(() => this.data.settings.setStorePreference(store));
+  }
+
+  remove(item: GroceryItem): void {
+    this.run(() => this.data.grocery.remove(item.id));
+  }
+
+  /** Todd's change (1.0.14): takes them off the list outright (not bought, so no aisle learning). */
+  removeAll(items: readonly GroceryItem[]): void {
+    this.selected = new Set();
+    for (const it of items) this.data.grocery.remove(it.id);
+    this.emit();
+  }
+
+  /** Todd's change (1.0.25): on All, every item in no store this phone knows; in a store's list, every item there. */
+  clearAllTargets(): GroceryItem[] {
+    const b = this.book;
+    const view = b.find(this.view);
+    return (this.items ?? []).filter((it) => b.find(it.store) === view);
+  }
+
+  addAnyway(item: GroceryItem): void {
+    this.run(() => this.data.grocery.setManual(item.id));
+  }
+
+  krogerUrl = (item: GroceryItem): string => KrogerSearch.urlForItem(item);
+  meijerUrl = (item: GroceryItem): string => MeijerSearch.urlForItem(item);
+
+  /** Checks item off (or back). In a store's list a check-off also teaches that store's path. */
+  setChecked(item: GroceryItem, checked: boolean): void {
+    const s = this.book.find(item.store) ?? this.book.find(this.view);
+    if (checked && s !== null && this.view !== null) this.stores.update((b) => b.checkedOff(s, item, this.now()));
+    this.run(() => this.data.grocery.setChecked(item.id, checked));
+    // Todd's change (1.0.44): bought = full in the pantry; checking it back on puts the pantry back.
+    this.run(() => {
+      if (checked) {
+        const r = restockFromGrocery(this.data, item);
+        if (r !== null) this.restocked.set(item.id, r);
+      } else {
+        const r = this.restocked.get(item.id);
+        if (r !== undefined) {
+          this.restocked.delete(item.id);
+          undoRestock(this.data, r);
+        }
+      }
+    });
+  }
+
+  /** "2 lb chicken thighs" -> Chicken thighs, 2 lb. Added to All (and to the store being shown). */
+  addManual(text: string): void {
+    const raw = kotlinTrim(text);
+    if (raw === '') return;
+    const item = itemFromText(raw, this.book.find(this.view));
+    this.stores.typed(item.name);
+    this.run(() => this.data.grocery.addItems([item]));
+  }
+
+  /** Puts items in store (null = back to All only). */
+  push(items: readonly GroceryItem[], store: string | null): void {
+    if (items.length === 0) return;
+    const s = store === null ? null : this.book.find(store);
+    if (store !== null && s === null) return;
+    if (s !== null) this.stores.update((b) => b.pushed(items, s));
+    this.data.grocery.setStore(items.map((it) => it.id), s);
+    this.selected = new Set();
+    this.emit();
+  }
+
+  /** Puts the list back exactly as it was (Undo). */
+  restore(before: readonly GroceryItem[]): void {
+    this.data.grocery.replaceAll(before);
+  }
+
+  snapshot(): GroceryItem[] {
+    return this.data.grocery.all();
+  }
+
+  addStore(name: string): boolean {
+    const c = StoreBook.clean(name);
+    if (c === null || this.book.find(c) !== null) return false;
+    this.stores.update((b) => b.add(c));
+    return this.book.find(c) !== null;
+  }
+
+  renameStore(from: string, to: string): boolean {
+    const old = this.book.find(from);
+    const c = StoreBook.clean(to);
+    if (old === null || c === null) return false;
+    const before = this.book;
+    // Deviation: the view moves to the new name BEFORE the book changes. Flutter set it after, but the book's listener
+    // had already emitted with the old name gone and sent the screen back to All.
+    const wasView = this.view !== null && before.find(this.view) === old;
+    if (wasView) this.view = c;
+    this.stores.update((b) => b.rename(old, c));
+    if (before === this.book) {
+      if (wasView) this.view = old;
+      return false;
+    }
+    const all = this.data.grocery.all();
+    this.data.grocery.setStore(all.filter((it) => before.find(it.store) === old).map((it) => it.id), c);
+    this.emit();
+    return true;
+  }
+
+  moveStore(name: string, by: number): void {
+    this.stores.update((b) => b.move(name, by));
+  }
+
+  /** Takes a store away; its items go back to All. */
+  deleteStore(name: string): void {
+    const s = this.book.find(name);
+    if (s === null) return;
+    const all = this.data.grocery.all();
+    this.data.grocery.setStore(all.filter((it) => this.book.find(it.store) === s).map((it) => it.id), null);
+    this.stores.update((b) => b.remove(s));
+    if (this.view === s) this.view = null;
+    this.emit();
+  }
+
+  sortBy(sort: StoreSort): void {
+    const s = this.book.find(this.view);
+    if (s !== null) this.stores.update((b) => b.sortBy(s, sort));
+  }
+
+  /** A drag in the shown store's list: from -> to (to counts the row already taken out). */
+  reorder(from: number, to: number): void {
+    const s = this.book.find(this.view);
+    const rows = this._state.value.storeRows;
+    if (s === null || from < 0 || from >= rows.length) return;
+    const shown = rows.map((r) => r.item);
+    const [moved] = shown.splice(from, 1);
+    const at = Math.min(Math.max(to, 0), shown.length);
+    shown.splice(at, 0, moved!);
+    const before = at > 0 ? shown[at - 1]!.key : null;
+    const after = at < shown.length - 1 ? shown[at + 1]!.key : null;
+    this.stores.update((b) => (b.sortOf(s) === 'path' ? b : b.sortBy(s, 'path')).placed(s, moved!, before, after, shown));
+  }
+
+  clearChecked(): void {
+    this.run(() => this.data.grocery.clearChecked());
+  }
+
+  /** Plain text of what is left to buy, for SMS / share (the shown store's only, in a store). */
+  shareText(): string {
+    const s = this._state.value;
+    return GroceryLists.shareText(s.view === null ? s.toBuy : s.storeRows.map((r) => r.item), s.system);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const s of this.subs) s.close();
+  }
+}
+
+/** The Shop the list screen (shop_stores_screen.dart): the stores with what is left in each. */
+export const ShopStores = {
+  line: (n: number): string => (n === 0 ? 'Nothing left to buy' : `${n} to buy`),
+  notInStore: (n: number): string | null =>
+    n === 0 ? null : `${n} thing${n === 1 ? '' : 's'} on All ${n === 1 ? 'is' : 'are'} not in a store yet.`,
+};

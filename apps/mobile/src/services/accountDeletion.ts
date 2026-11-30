@@ -20,6 +20,7 @@ import {
 } from '@coquina/core';
 import { getNetworkStateAsync } from 'expo-network';
 import { expoFiles } from '../data/expoFiles';
+import { appleRevoker } from './auth';
 import { phonePaths } from '../data/phonePaths';
 import { setCloudPhotos } from '../ui/components';
 import type { Cloud } from './cloud';
@@ -86,7 +87,7 @@ export function startDelete(data: DataContainer, auth: AuthService, cloud: Cloud
     auth,
     new FunctionsAccountDeletion(callable, isOnline, () => auth.signedInUser.value !== null),
     () => wipeLocalData(data, auth, cloud),
-    { stopSync: () => cloud?.sync.stop(), startSync: () => cloud?.sync.start() },
+    { apple: appleRevoker(), stopSync: () => cloud?.sync.stop(), startSync: () => cloud?.sync.start() },
   );
   return deletionRunner.start(async (): Promise<DeleteOutcome> => {
     if (!signedIn) return deleter.deletePhoneData();

@@ -1,0 +1,117 @@
+// The app side of the local CoquinaVoice module (android CoquinaVoiceModule.kt, ios CoquinaVoiceModule.swift): a
+// VoiceIO, a VoicePackPort and an AudioOut for packages/core cooking/handsFree.ts, voicePack.ts and naturalVoice.ts.
+// Optional on purpose: on web or a build without it, hands-free says this phone can't listen (NoVoice), as Flutter did
+// with no native half.
+import { NoVoice, VoiceProblem, type AudioOut, type OfflineListen, type VoiceIO, type VoicePackPort } from '@coquina/core';
+import { requireOptionalNativeModule, type EventSubscription } from 'expo';
+
+interface NativeVoice {
+  available(): { listen: boolean; speak: boolean; offline: boolean };
+  requestMic(): Promise<boolean>;
+  listen(engine: string | null, model: string | null, grammar: string | null): Promise<string[]>;
+  stopListening(): Promise<void>;
+  speak(text: string): Promise<void>;
+  stopSpeaking(): Promise<void>;
+  packDownload(url: string, to: string): Promise<void>;
+  packUnzip(zip: string, dir: string): Promise<void>;
+  deleteTree(path: string): void;
+  play(path: string): Promise<void>;
+  stopPlaying(): Promise<void>;
+  addListener(event: 'onPackProgress', listener: (e: { received: number; total: number | null }) => void): EventSubscription;
+}
+
+const native = requireOptionalNativeModule<NativeVoice>('CoquinaVoice');
+
+const codeOf = (e: unknown): string => {
+  const c = (e as { code?: unknown }).code;
+  return typeof c === 'string' && c !== '' ? c.replace(/^ERR_/, '') : 'speech';
+};
+
+function available(): { listen: boolean; speak: boolean; offline: boolean } | null {
+  try {
+    return native?.available() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The phone's recognizer and voice (Flutter ChannelVoiceIO). */
+export const phoneVoice: VoiceIO =
+  native === null
+    ? NoVoice
+    : {
+        canListen: async () => available()?.listen === true,
+        canListenOffline: async () => available()?.offline === true,
+        requestMic: async () => {
+          try {
+            return await native.requestMic();
+          } catch {
+            return false;
+          }
+        },
+        async listen(offline: OfflineListen | null = null) {
+          try {
+            const got =
+              offline === null
+                ? await native.listen(null, null, null)
+                : // Vosk's grammar: the phrases, plus "[unk]" so anything else is heard as nothing.
+                  await native.listen('offline', offline.modelDir, JSON.stringify([...offline.phrases, '[unk]']));
+            return got.filter((s): s is string => typeof s === 'string');
+          } catch (e) {
+            throw new VoiceProblem(codeOf(e));
+          }
+        },
+        stopListening: async () => {
+          try {
+            await native.stopListening();
+          } catch {
+            // nothing to stop
+          }
+        },
+        speak: async (text) => {
+          try {
+            await native.speak(text);
+          } catch {
+            // can't say it: the step is on screen anyway
+          }
+        },
+        stopSpeaking: async () => {
+          try {
+            await native.stopSpeaking();
+          } catch {
+            // nothing to stop
+          }
+        },
+      };
+
+/** The voice pack's download and unzip (Android only), or null where there is no offline engine. */
+export const voicePackPort: VoicePackPort | null =
+  native === null || available()?.offline !== true
+    ? null
+    : {
+        async download(url, to, progress) {
+          const sub = native.addListener('onPackProgress', (e) => progress(e.received, e.total ?? null));
+          try {
+            await native.packDownload(url, to);
+          } finally {
+            sub.remove();
+          }
+        },
+        unzip: (zip, dir) => native.packUnzip(zip, dir),
+        deleteTree: (path) => {
+          try {
+            native.deleteTree(path);
+          } catch {
+            // the next try clears it
+          }
+        },
+      };
+
+/** Plays one natural-voice MP3 (Flutter JustAudioOut). */
+export const audioOut: AudioOut | null =
+  native === null
+    ? null
+    : {
+        play: (path) => native.play(path),
+        stop: () => native.stopPlaying(),
+      };

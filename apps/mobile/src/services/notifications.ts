@@ -1,5 +1,5 @@
 // The app's one set of cook timers, its meal-train reminders and the notification prompt (Flutter main.dart's
-// NotificationsBridge + TimerManager.instance + the Channel* overrides). With the CoquinaNotify module (Android) the
+// NotificationsBridge + TimerManager.instance + the Channel* overrides). With the CoquinaNotify module (Android, iOS) the
 // timers ring from the phone's alarms while the app is closed; without it they ring in the app only.
 import {
   ChannelMealTrainReminders,
