@@ -291,3 +291,19 @@ test('pullBeforeSeeding reads the account from the server; offline answers false
   fake.serverUnreachable = true;
   expect(await sync.pullBeforeSeeding('u1')).toBe(false);
 });
+
+test('pushing a saved recipe re-runs no recipe watcher (sync bookkeeping is quiet)', async () => {
+  await signIn();
+  const saved = c.recipes.saveAll([recipe('Soup'), recipe('Stew')]);
+  void saved;
+  let runs = 0;
+  const sub = c.recipes.observe(() => runs++);
+  runs = 0;
+  await sync.drainOnce();
+  expect(c.db.syncOutbox.count()).toBe(0);
+  expect(runs).toBe(0);
+  // Unsynced again only after a real edit, which does tell the screens.
+  c.recipes.toggleFavorite(c.recipes.all()[0]!.id);
+  expect(runs).toBe(1);
+  sub.close();
+});
