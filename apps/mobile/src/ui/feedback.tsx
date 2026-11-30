@@ -31,6 +31,9 @@ import { ensureTermsAccepted } from './safetyUi';
 import { radius, space, useTheme } from './theme';
 import { Icon } from './icons';
 
+/** Todd's change (2026-11-30): Bug or Idea only; "Other" stays a valid wire value for older apps. */
+const TYPE_CHOICES = FEEDBACK_TYPE_ORDER.filter((k) => k !== 'OTHER');
+
 /** The screen whose Feedback pill was tapped; null = the sheet is closed. */
 const openFor = new MutableStateFlow<string | null>(null);
 
@@ -88,7 +91,6 @@ export function FeedbackHost({ auth, ideas, agreements, safety }: { auth: AuthSe
           onSend={(type, message) => feedbackSender.send(FeedbackPayloads.build(type, message, screen, true, currentDeviceInfo(), auth.signedInUser.value))}
           ideasBoard={board === null ? undefined : <IdeasScreen auth={auth} ideas={board.ideas} safety={board.safety} agreements={board.agreements} onBack={null} />}
           onPostIdea={user === null || board === null ? undefined : (m) => postAsIdea(auth, board.ideas, board.agreements, m)}
-          shownAs={user === null ? null : IdeaLimits.maskedName(user.email)}
         />
       )}
     </Modal>
@@ -101,7 +103,6 @@ function FeedbackSheet({
   onDone,
   ideasBoard,
   onPostIdea,
-  shownAs,
 }: {
   screen: string;
   onSend: (type: FeedbackType, message: string) => Promise<FeedbackSendResult>;
@@ -110,8 +111,6 @@ function FeedbackSheet({
   ideasBoard?: ReactNode;
   /** Posts the sent feedback to the Ideas board; undefined = signed out or no cloud. */
   onPostIdea?: (message: string) => Promise<string>;
-  /** The masked name the idea shows (to...rk / Anon); null = signed out. */
-  shownAs: string | null;
 }) {
   const t = useTheme();
   const [tab, setTab] = useState<'send' | 'ideas'>('send');
@@ -181,7 +180,7 @@ function FeedbackSheet({
           ) : (
             <>
               <View style={styles.types}>
-                {FEEDBACK_TYPE_ORDER.map((k) => (
+                {TYPE_CHOICES.map((k) => (
                   <Pressable
                     key={k}
                     onPress={() => setType(k)}
@@ -211,11 +210,6 @@ function FeedbackSheet({
                   {message.length} / {FeedbackLimits.MESSAGE_MAX}
                 </Text>
               </View>
-              {onPostIdea !== undefined && (
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>
-                  This also goes on the Ideas board, where everyone signed in can see it and vote on it once it has been reviewed. It shows your name as {shownAs ?? 'Anon'}. Your email and phone details stay private.
-                </Text>
-              )}
               <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>We also send the screen you were on, the app version, phone model and Android version (and your account, if you&apos;re signed in).</Text>
               {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
               <View style={styles.buttons}>
