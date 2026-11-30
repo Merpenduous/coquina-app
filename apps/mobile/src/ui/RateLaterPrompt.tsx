@@ -5,7 +5,7 @@ import { MakeTime, type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './typography';
-import { FaceRating } from './faces';
+import { StarRating } from './faces';
 import { rateLater } from '../services/notifications';
 import { useStateFlow } from './hooks';
 import { radius, space, useTheme } from './theme';
@@ -65,7 +65,7 @@ export function RateLaterPrompt({ data }: { data: DataContainer }) {
           </Text>
           <Text style={{ color: t.onSurfaceVariant }}>How did you like the meal itself?</Text>
           <View style={styles.stars}>
-            <FaceRating rating={stars} size={32} onRate={setStars} />
+            <StarRating rating={stars} size={36} onRate={setStars} />
           </View>
           {made !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{made}</Text>}
           <View style={styles.actions}>

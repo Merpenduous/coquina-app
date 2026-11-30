@@ -346,8 +346,9 @@ export class RecipeRepository {
 
   toggleFavorite = (id: string): Recipe | null => this.update(id, (it) => copyRecipe(it, { favorite: !it.favorite }));
   setRating = (id: string, rating: number | null): Recipe | null => this.update(id, (it) => copyRecipe(it, { rating }));
-  /** Todd's change (1.0.39): "how easy was this to make" (1, 3 or 5; see EaseLevel). */
-  setEase = (id: string, ease: number): Recipe | null => this.update(id, (it) => copyRecipe(it, { easeRating: ease }));
+  /** Todd's change (1.0.39): "how easy was this to make", 1 (hard) .. 5 (easy); since 2026-11-30 any of the five,
+   * and null takes it away (sync sends the clear as a null field, like a cleared rating). */
+  setEase = (id: string, ease: number | null): Recipe | null => this.update(id, (it) => copyRecipe(it, { easeRating: ease }));
   /** Todd's change (1.0.39): the main protein (one of ProteinGuess.names). */
   setProtein = (id: string, protein: string): Recipe | null => this.update(id, (it) => copyRecipe(it, { protein }));
   /** The original steps are never touched. */

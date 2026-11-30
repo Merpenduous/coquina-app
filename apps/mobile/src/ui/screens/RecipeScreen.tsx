@@ -1,13 +1,13 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // favourite and stars, Add to grocery list, and Delete.
-import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, ProteinGuess, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
+import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, ProteinGuess, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { display, Text } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
-import { Checkbox, EaseRow, FaceRating, PickMenu, ratingWord } from '../faces';
+import { Checkbox, EaseRow, easeWord, PickMenu, ratingWord, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { AddToDay } from './AddToDay';
 import { CookScreen } from './CookScreen';
@@ -226,19 +226,24 @@ export function RecipeScreen({
           {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
 
           <View style={styles.metaRow}>
-            <FaceRating rating={recipe.rating} size={30} onRate={(n) => data.recipes.setRating(recipe.id, recipe.rating === n ? null : n)} />
+            <StarRating rating={recipe.rating} size={30} onRate={(n) => data.recipes.setRating(recipe.id, n)} />
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
-              {recipe.rating !== null ? `You: ${ratingWord(recipe.rating)}` : 'Tap to rate'}
+              {recipe.rating !== null ? `You: ${ratingWord(recipe.rating)}` : 'Liked it? Tap to rate'}
             </Text>
-            {recipe.rating !== null && (
-              <Pressable onPress={() => data.recipes.setRating(recipe.id, null)} accessibilityRole="button" accessibilityLabel="Clear your rating" style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
-                <Text style={{ color: t.primary, fontWeight: '700', fontSize: 16 }}>Clear</Text>
-              </Pressable>
-            )}
+            {recipe.rating !== null && <ClearButton label="Clear your star rating" onPress={() => data.recipes.setRating(recipe.id, null)} />}
           </View>
           <View style={styles.metaRow}>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>How easy</Text>
-            <EaseRow ease={recipe.easeRating} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
+            <EaseRow ease={recipe.easeRating} size={28} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }} numberOfLines={1}>
+              {recipe.easeRating !== null ? `${easeWord(recipe.easeRating)} to make` : 'How easy to make?'}
+            </Text>
+            {recipe.easeRating !== null && <ClearButton label="Clear how easy it is" onPress={() => data.recipes.setEase(recipe.id, null)} />}
+          </View>
+          <View style={[styles.metaRow, { paddingVertical: space.xs }]}>
+            <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1, marginLeft: space.sm }}>
+              {MakeTime.summary(recipe) ?? 'Your average time to make it shows here once you cook it in Cook mode.'}
+            </Text>
           </View>
           <View style={styles.metaRow}>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>Protein</Text>
@@ -415,6 +420,16 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.heroButton, { opacity: pressed ? 0.85 : 1 }]}>
       <Icon name={icon} size={28} color={color} />
+    </Pressable>
+  );
+}
+
+/** The small Clear link beside a rating. */
+function ClearButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={{ paddingHorizontal: space.md, paddingVertical: space.md }}>
+      <Text style={{ color: t.primary, fontWeight: '700', fontSize: 16 }}>Clear</Text>
     </Pressable>
   );
 }

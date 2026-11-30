@@ -1,38 +1,36 @@
-// Flutter's face ratings (lib/design/components.dart FaceRating, lib/features/cooking/made_it.dart EaseRow), a small
-// pick menu standing in for PopupMenuButton, and CoquinaCheckbox.
-import { EASE_LEVELS, EaseLevels } from '@coquina/core';
+// Todd's ratings (2026-11-30): "liked it" as up to five stars, "ease of making it" as five faces from sad to happy,
+// and either one can go back to no rating. Also a small pick menu standing in for PopupMenuButton, and
+// CoquinaCheckbox.
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon, type IconName } from './icons';
 import { Text } from './typography';
 import { radius, space, useTheme } from './theme';
 
-const FACES: readonly IconName[] = ['sentiment_very_dissatisfied_rounded', 'sentiment_dissatisfied_rounded', 'sentiment_neutral_rounded', 'sentiment_satisfied_rounded', 'sentiment_very_satisfied_rounded'];
-/** Red to green, one per face. */
-const FACE_COLORS = ['#D32F2F', '#EF6C00', '#F9A825', '#7CB342', '#2E7D32'] as const;
-const WORDS = ['did not like it', 'not great', 'it was OK', 'liked it', 'loved it'] as const;
+const clamp5 = (i: number): number => Math.min(5, Math.max(1, Math.round(i)));
 
-/** What face i (1..5) means: "liked it". */
-export const ratingWord = (i: number): string => WORDS[Math.min(5, Math.max(1, Math.round(i))) - 1]!;
+const RATING_WORDS = ['did not like it', 'not great', 'it was OK', 'liked it', 'loved it'] as const;
+/** What star i (1..5) means: "liked it". */
+export const ratingWord = (i: number): string => RATING_WORDS[clamp5(i) - 1]!;
 
-/** Five faces: the given one in its colour, the others grey (all in colour until one is given). */
-export function FaceRating({ rating, size = 22, onRate }: { rating: number | null; size?: number; onRate?: (i: number) => void }) {
+const STAR_GOLD = '#F5A623';
+
+/** Up to five stars: 1..rating gold, the rest grey. Tapping the star already given takes the rating away (null). */
+export function StarRating({ rating, size = 22, onRate }: { rating: number | null; size?: number; onRate?: (i: number | null) => void }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-      {FACES.map((name, k) => {
-        const i = k + 1;
-        const given = rating === i;
-        const color = rating === null || given ? FACE_COLORS[k]! : t.outlineVariant;
-        const icon = <Icon name={name} size={size} color={color} />;
+    <View style={{ flexDirection: 'row', alignItems: 'center' }} accessibilityLabel={onRate === undefined ? (rating === null ? 'Not rated' : `${rating} of 5 stars`) : undefined}>
+      {[1, 2, 3, 4, 5].map((i) => {
+        const lit = rating !== null && i <= rating;
+        const icon = <Icon name="star_rounded" size={size} color={lit ? STAR_GOLD : t.outlineVariant} />;
         if (onRate === undefined) return <View key={i}>{icon}</View>;
         return (
           <Pressable
             key={i}
-            onPress={() => onRate(i)}
+            onPress={() => onRate(rating === i ? null : i)}
             accessibilityRole="button"
-            accessibilityLabel={`${i} of 5, ${ratingWord(i)}`}
-            accessibilityState={{ selected: given }}
-            style={{ width: size + 14, height: 48, alignItems: 'center', justifyContent: 'center' }}
+            accessibilityLabel={rating === i ? `${i} of 5 stars, tap to clear` : `${i} of 5 stars, ${ratingWord(i)}`}
+            accessibilityState={{ selected: rating === i }}
+            style={{ width: size + 10, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
             {icon}
           </Pressable>
@@ -42,32 +40,35 @@ export function FaceRating({ rating, size = 22, onRate }: { rating: number | nul
   );
 }
 
-const EASE_COLORS = ['#EF6C00', '#F9A825', '#2E7D32'] as const;
+/** Saddest (1, hard to make) to happiest (5, easy). easeRating has always been 1..5, so older picks (1, 3, 5) land
+ * on their own face and the Library's Ease filter (1-2 Takes effort, 3 Medium, 4-5 Easy) reads both. */
+const EASE_FACES: readonly IconName[] = ['sentiment_very_dissatisfied_rounded', 'sentiment_dissatisfied_rounded', 'sentiment_neutral_rounded', 'sentiment_satisfied_rounded', 'sentiment_very_satisfied_rounded'];
+/** Red to green, one per face. */
+const EASE_COLORS = ['#D32F2F', '#EF6C00', '#F9A825', '#7CB342', '#2E7D32'] as const;
+const EASE_WORDS = ['Very hard', 'Hard', 'OK', 'Easy', 'Very easy'] as const;
+/** What ease face i (1..5) means: "Easy". */
+export const easeWord = (i: number): string => EASE_WORDS[clamp5(i) - 1]!;
 
-/** Takes effort / Medium / Easy as one, two or three smiling faces; a pick writes 1, 3 or 5. */
-export function EaseRow({ ease, onPick }: { ease: number | null; onPick: (stored: number) => void }) {
+/** Five faces from sad (hard to make) to happy (easy): the picked one in its colour and larger, the others grey (all
+ * in colour until one is picked). Tapping the picked face again takes the rating away (null). */
+export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size?: number; onPick: (stored: number | null) => void }) {
   const t = useTheme();
-  const picked = EaseLevels.of(ease);
+  const picked = ease === null ? null : clamp5(ease);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-      {EASE_LEVELS.map((l) => {
-        const n = EaseLevels.faces(l);
-        const on = picked === null || picked === l;
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      {EASE_FACES.map((name, k) => {
+        const i = k + 1;
+        const on = picked === null || picked === i;
         return (
           <Pressable
-            key={l}
-            onPress={() => onPick(EaseLevels.stored(l))}
+            key={i}
+            onPress={() => onPick(picked === i ? null : i)}
             accessibilityRole="button"
-            accessibilityLabel={`How easy: ${EaseLevels.label(l)}`}
-            accessibilityState={{ selected: picked === l }}
-            style={{ alignItems: 'center', paddingHorizontal: space.xs, paddingVertical: space.xs }}
+            accessibilityLabel={picked === i ? `How easy: ${easeWord(i)}, tap to clear` : `How easy: ${easeWord(i)}`}
+            accessibilityState={{ selected: picked === i }}
+            style={{ width: size + 10, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
-            <View style={{ flexDirection: 'row' }}>
-              {Array.from({ length: n }, (_, i) => (
-                <Icon key={i} name="sentiment_very_satisfied_rounded" size={picked === l ? 30 : 26} color={on ? EASE_COLORS[n - 1]! : t.outlineVariant} />
-              ))}
-            </View>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 14 }}>{EaseLevels.label(l)}</Text>
+            <Icon name={name} size={picked === i ? size + 4 : size} color={on ? EASE_COLORS[k]! : t.outlineVariant} />
           </Pressable>
         );
       })}
