@@ -73,10 +73,25 @@ export function useTheme(): Palette {
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
 
+/** The height of Android's navigation bar on this phone, read once at start from react-native-safe-area-context
+ * (build 1010 and up). 48 dp, the 3-button bar's standard height, if it cannot be read. */
+function androidNavBarHeight(): number {
+  try {
+    // Required here, never imported at the top: the library is linked on Android only (package.json excludes it from
+    // iPhone autolinking so the iPhone's runtime fingerprint, and its over-the-air updates, stay as they were).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const lib = require('react-native-safe-area-context') as { initialWindowMetrics: { insets: { bottom: number } } | null };
+    const bottom = lib.initialWindowMetrics?.insets.bottom;
+    if (typeof bottom === 'number' && bottom >= 0) return bottom;
+  } catch {
+    // fall through
+  }
+  return 48;
+}
+
 /** Room kept clear at the bottom of the screen for Android's navigation bar (the back / home / recent buttons, or the
  * gesture handle). Android 15 and up draw every app edge to edge, so without it the tab bar and every bottom button
- * sit under that bar (a tester's Galaxy S25 FE, 2.0.0 (1009)). This build has no native module that reports the
- * bar's real height, so it is the 3-button bar's standard 48 dp, which also clears the thinner gesture handle (a
- * little more space than it needs). A later store build should read the real value from
- * react-native-safe-area-context (useSafeAreaInsets().bottom) here instead. iPhone: 0, so its layout is unchanged. */
-export const navBarInset = Platform.OS === 'android' ? 48 : 0;
+ * sit under that bar (a tester's Galaxy S25 FE, 2.0.0 (1009)). It is this phone's real bar height (0 when the
+ * phone hides it), read when the app starts, so switching between buttons and gestures takes effect on the next
+ * start. iPhone: 0, so its layout is unchanged. */
+export const navBarInset = Platform.OS === 'android' ? androidNavBarHeight() : 0;
