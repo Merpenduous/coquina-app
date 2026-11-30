@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1001;
+const BUILD = 1002;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
