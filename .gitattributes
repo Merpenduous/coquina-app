@@ -3,3 +3,9 @@
 *.db binary
 *.png binary
 *.webp binary
+
+# Over-the-air updates: the runtime fingerprint hashes these native folders BYTE FOR BYTE. Linux (GitHub Actions,
+# which publishes the updates) checks them out with LF; Windows' core.autocrlf=true gave CRLF, so a store build made on
+# this PC got a different runtime from every update CI published and never took one (2.0.0 1008). LF everywhere.
+apps/mobile/modules/** text eol=lf
+apps/mobile/targets/** text eol=lf

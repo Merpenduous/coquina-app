@@ -26,6 +26,10 @@ Push-Location $Dir
 try {
     git fetch -q $repo HEAD
     git reset -q --hard FETCH_HEAD
+    # Re-check out every file under .gitattributes, so the native folders the runtime fingerprint hashes are LF as on
+    # GitHub's Linux runners even when this clone was first checked out with CRLF (else no CI update fits the build).
+    git rm -q -r --cached .
+    git reset -q --hard FETCH_HEAD
     git clean -q -fdx -e node_modules -e apps/mobile/android
     npm ci --no-audit --no-fund | Out-Null
     Copy-Item (Join-Path $repo 'apps\mobile\google-services.json') (Join-Path $Dir 'apps\mobile\google-services.json') -Force
