@@ -52,7 +52,7 @@ export function RecipeScreen({
   onAdapt?: (() => void) | null;
 }) {
   const t = useTheme();
-  const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), data.recipes.get(id), [data, id]);
+  const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
   const units = useStateFlow(data.settings.unitSystem);
   const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
   const [servings, setServings] = useState<number | null>(null);

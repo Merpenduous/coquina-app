@@ -34,7 +34,7 @@ import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, View } from 'rea
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, RecipeTile, TabBar } from '../components';
 import { Icon } from '../icons';
-import { useObserved, useStateFlow } from '../hooks';
+import { useObserved, useScreenVisible, useStateFlow } from '../hooks';
 import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 
@@ -460,13 +460,16 @@ export function CanMakeScreen({ data, onBack, onOpenRecipe }: { data: DataContai
   useEffect(() => {
     if (pantry !== null && recipes !== null) runner.update(recipes, pantry);
   }, [pantry, recipes, runner]);
+  // Only while on show: under a recipe opened from here, back closes the recipe first.
+  const visible = useScreenVisible();
   useEffect(() => {
+    if (!visible) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack]);
+  }, [onBack, visible]);
 
   const addMissing = (m: PantryMatch): void => {
     let text: string;

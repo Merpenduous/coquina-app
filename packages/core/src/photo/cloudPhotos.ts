@@ -59,6 +59,8 @@ const GONE_WAIT = 6 * 60 * 60 * 1000;
 const RETRY_WAIT = 60 * 1000;
 const OFFLINE_WAIT = 15 * 1000;
 const REFUSED_WAIT = 10 * 60 * 1000;
+/** How often a photo on screen is marked as shown again: enough for a trim that keeps the 200 MB most recently seen. */
+const TOUCH_EVERY = 10 * 60 * 1000;
 
 export class CloudPhotos {
   static readonly dirName = 'cloud-photos';
@@ -70,6 +72,8 @@ export class CloudPhotos {
   private readonly notBefore = new Map<string, number>();
   private allNotBefore = 0;
   private size = -1;
+  /** When cached() last marked each file as shown. */
+  private readonly touched = new Map<string, number>();
 
   /** dir = the cache folder (cacheDir/cloud-photos); null keeps nothing. */
   constructor(
@@ -101,11 +105,29 @@ export class CloudPhotos {
     if (f === null) return null;
     try {
       if (!this.files.exists(f) || (this.files.size?.(f) ?? 1) <= 0) return null;
-      this.files.touch?.(f, this.now());
     } catch {
-      // the file is still there
+      return this.existsQuietly(f) ? f : null;
     }
-    return this.files.exists(f) ? f : null;
+    // Every tile asks on every render: mark it as shown (for the oldest-first trim) at most once in TOUCH_EVERY, not
+    // with a file write each time (each one a synchronous call on the JavaScript thread, which also runs the taps).
+    const now = this.now();
+    if (now - (this.touched.get(f) ?? Number.NEGATIVE_INFINITY) >= TOUCH_EVERY) {
+      this.touched.set(f, now);
+      try {
+        this.files.touch?.(f, now);
+      } catch {
+        // the file is still there
+      }
+    }
+    return f;
+  }
+
+  private existsQuietly(f: string): boolean {
+    try {
+      return this.files.exists(f);
+    } catch {
+      return false;
+    }
   }
 
   /** The photo, downloaded if need be; null = show the letter tile. */
@@ -255,6 +277,7 @@ export class CloudPhotos {
     if (this.dir !== null && this.files.exists(this.dir)) this.files.delete(this.dir);
     this.size = -1;
     this.notBefore.clear();
+    this.touched.clear();
   }
 }
 

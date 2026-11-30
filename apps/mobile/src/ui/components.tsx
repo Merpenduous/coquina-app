@@ -85,7 +85,8 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
 export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
   const src = useRecipePhoto(recipe);
-  if (src !== null) return <Image source={src} style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
+  // resize: Android decodes the photo at the tile's size, not the full photo for every card in the grid.
+  if (src !== null) return <Image source={src} resizeMethod="resize" style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
   return (
     <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>

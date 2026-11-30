@@ -3,7 +3,7 @@
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
@@ -14,7 +14,7 @@ import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
 import { krogerFor } from './src/services/kroger';
 import { startNotifications } from './src/services/notifications';
-import { useStateFlow } from './src/ui/hooks';
+import { ScreenVisible, useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
@@ -44,6 +44,15 @@ const FIRST_RUN_DONE = new MutableStateFlow(true);
 const KROGER_FLOW = new MutableStateFlow<KrogerStatus>(KROGER_OFF);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
+
+// The tabs stay mounted once opened, hidden (not unmounted) while another tab or a screen over them is on show, as
+// Flutter keeps its pages alive. Unmounting them threw away the recipe box on every recipe opened: coming back
+// re-read and re-decoded every recipe, rebuilt the search index and the grid, and lost the scroll position, all on
+// the JavaScript thread that also handles the taps. memo: a hidden tab does not re-render when the shell does.
+const LibraryTab = memo(LibraryScreen);
+const PlanTab = memo(PlanScreen);
+const PantryTab = memo(PantryScreen);
+const ListTab = memo(ListScreen);
 // Flutter's nav bar (lib/features/shell): the selected tab's icon sits filled, white, in a tomato pill; the others are
 // outlined in the muted ink.
 const TABS: readonly { tab: Tab; icon: IconName; selectedIcon: IconName }[] = [
@@ -223,6 +232,23 @@ export default function App() {
     return () => sub.remove();
   }, [editor, starter, groupView, tidy, account, recipeId, tab]);
 
+  // Stable props for the kept-alive tabs (setters never change identity).
+  const addRecipe = useCallback(() => setEditor({ id: null }), []);
+  const openAccountScreen = useCallback(() => setAccount(true), []);
+  const openTidyUp = useCallback(() => setTidy('HOME'), []);
+  const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
+  const openStarter = useCallback(() => setStarter(true), []);
+  const scanPantry = useCallback(() => setScan('pantry'), []);
+  const scanGrocery = useCallback(() => setScan('grocery'), []);
+  const krogerEnabled = krogerStatus.enabled;
+  const krogerForList = useMemo(
+    () => (kroger === null ? null : { enabled: krogerEnabled, open: (items: readonly GroceryItem[], onSent: (sent: readonly GroceryItem[]) => void) => setKrogerCart({ items, onSent }) }),
+    [kroger, krogerEnabled],
+  );
+  /** The tabs opened so far (each mounts the first time it is shown, then stays). */
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set<Tab>(['Recipes']));
+  useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set([...v, tab]))), [tab]);
+
   if ('error' in opened) {
     return (
       <View style={[styles.fill, styles.center, { backgroundColor: t.background }]}>
@@ -264,23 +290,8 @@ export default function App() {
     );
   }
 
-  return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
-      <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
-      <RateLaterPrompt data={data} />
-      {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
-      <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
-        {krogerCart !== null && kroger !== null && <KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} />}
-      </Modal>
-      <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
-        {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
-      </Modal>
-      <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
-        {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
-      </Modal>
-      <View style={styles.fill}>
-        {editor !== null ? (
+  /** The screen over the tabs, if any (each still opens fresh, as before). */
+  const overlay: ReactNode = editor !== null ? (
           <EditRecipeScreen
             key={`${editor.id ?? 'new'}|${editor.url ?? ''}|${editor.file?.uri ?? ''}`}
             data={data}
@@ -360,7 +371,7 @@ export default function App() {
               reloadAsync().catch(() => {});
             }}
           />
-        ) : recipeId !== null && cloud !== null && data.recipes.get(recipeId) === null && cloud.family.snapshots.value.has(recipeId) ? (
+        ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
           <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} extra={(r) =>
@@ -371,26 +382,54 @@ export default function App() {
                 </>
               )
             } />
-        ) : tab === 'Recipes' ? (
-          <LibraryScreen data={data} onOpen={setRecipeId} onAdd={() => setEditor({ id: null })} onAccount={() => setAccount(true)} onTidyUp={() => setTidy('HOME')} groups={cloud?.groups ?? null} onOpenGroupRecipe={(gid, rid) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true })} signedInName={user === null ? null : signedInUserName(auth)} />
-        ) : tab === 'Plan' ? (
-          <PlanScreen data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />
-        ) : tab === 'Pantry' ? (
-          <PantryScreen data={data} onOpenStarter={() => setStarter(true)} onScan={() => setScan('pantry')} onOpenRecipe={setRecipeId} />
-        ) : tab === 'List' ? (
-          <ListScreen
-            data={data}
-            family={cloud?.family ?? null}
-            onScan={() => setScan('grocery')}
-            kroger={kroger === null ? null : { enabled: krogerStatus.enabled, open: (items, onSent) => setKrogerCart({ items, onSent }) }}
-          />
+        ) : null;
+  const tabScreen = (name: Tab): ReactNode => {
+    switch (name) {
+      case 'Recipes':
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} signedInName={user === null ? null : signedInUserName(auth)} />;
+      case 'Plan':
+        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
+      case 'Pantry':
+        return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} onOpenRecipe={setRecipeId} />;
+      case 'List':
+        return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
+      case 'Groups':
+        return cloud !== null ? (
+          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
         ) : (
-          cloud !== null ? (
-            <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={() => setAccount(true)} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
-          ) : (
-            <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
-          )
-        )}
+          <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+        );
+    }
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
+      <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} />
+      <RateLaterPrompt data={data} />
+      {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
+      <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
+        {krogerCart !== null && kroger !== null && <KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} />}
+      </Modal>
+      <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
+        {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
+      </Modal>
+      <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
+        {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
+      </Modal>
+      <View style={styles.fill}>
+        {/* The tabs, kept alive under whatever is shown over them. */}
+        <View style={[styles.fill, overlay !== null && styles.hidden]}>
+          {TABS.filter(({ tab: name }) => visited.has(name) || name === tab).map(({ tab: name }) => {
+            const shown = overlay === null && name === tab;
+            return (
+              <View key={name} style={[styles.fill, !shown && styles.hidden]}>
+                <ScreenVisible.Provider value={shown}>{tabScreen(name)}</ScreenVisible.Provider>
+              </View>
+            );
+          })}
+        </View>
+        {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
       {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainer }]} accessibilityRole="tablist">
@@ -417,5 +456,6 @@ const styles = StyleSheet.create({
   errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
   tabs: { flexDirection: 'row', paddingTop: space.md, paddingBottom: space.lg },
   tab: { flex: 1, alignItems: 'center', gap: 4 },
+  hidden: { display: 'none' },
   pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: 36, alignItems: 'center', justifyContent: 'center' },
 });

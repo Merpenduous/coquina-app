@@ -26,7 +26,7 @@ import {
   type RecipeSearchQuery,
   type RecipeSearchResult,
 } from '@coquina/core';
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
@@ -79,6 +79,10 @@ export function LibraryScreen({
   const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
 
   const [width, setWidth] = useState(0);
+  const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
+  const groupId = box.isGroup ? box.id : null;
+  const open = useCallback((id: string) => (groupId !== null ? onOpenGroupRecipe(groupId, id) : onOpen(id)), [groupId, onOpenGroupRecipe, onOpen]);
+  const renderItem = useCallback(({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} />, [cardWidth, open]);
   const nextSort = (): void => {
     const all = ['recent', 'alphabetical', 'stars', 'cookTime'] as const;
     data.settings.setLibrarySort(all[(all.indexOf(sort) + 1) % all.length]!);
@@ -151,10 +155,16 @@ export function LibraryScreen({
           numColumns={2}
           columnWrapperStyle={{ gap: GRID_GAP, paddingHorizontal: space.lg }}
           contentContainerStyle={{ paddingBottom: 96, gap: space.lg }}
-          onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-          renderItem={({ item }) => (
-            <RecipeCard recipe={item} width={(width - space.lg * 2 - GRID_GAP) / 2} onPress={() => (box.isGroup ? onOpenGroupRecipe(box.id, item.id) : onOpen(item.id))} />
-          )}
+          // Hidden under another screen it lays out at width 0: keep the last real width, or every card re-renders.
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            if (w > 0) setWidth(w);
+          }}
+          renderItem={renderItem}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={7}
+          removeClippedSubviews
         />
       )}
       <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
@@ -317,7 +327,8 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, onClose }:
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-function RecipeCard({ recipe, width, onPress }: { recipe: Recipe; width: number; onPress: () => void }) {
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe: Recipe; width: number; onOpen: (id: string) => void }) {
+  const onPress = (): void => onOpen(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
   const meta = [time, recipe.servings !== null && recipe.servings > 0 ? `Serves ${recipe.servings}` : null].filter((x) => x !== null).join(' · ');
@@ -352,7 +363,7 @@ function RecipeCard({ recipe, width, onPress }: { recipe: Recipe; width: number;
       )}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
