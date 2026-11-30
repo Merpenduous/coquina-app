@@ -269,6 +269,55 @@ describe('clear all', () => {
     c.removeAll(targets);
     expect(names(data)).toEqual(['Milk', 'Rice', 'Roma tomatoes']);
   });
+
+  // Todd's report 2026-11-30: a recipe's at-home rows outlived the rest of it.
+  const SRC = 'recipe:burritos';
+  const BURRITOS: GroceryItem[] = [
+    groceryItem('b1', 'tortilla', 'Tortillas', { category: 'BAKERY', fromRecipes: ['Burritos'], sources: [SRC], store: 'Kroger', checked: true }),
+    groceryItem('b2', 'avocado', 'Avocados', { category: 'PRODUCE', fromRecipes: ['Burritos'], sources: [SRC], store: 'Kroger', checked: true }),
+    groceryItem('b3', 'cumin', 'Cumin', { category: 'SPICES', fromRecipes: ['Burritos'], sources: [SRC] }),
+    groceryItem('n1', 'egg', 'Eggs', { category: 'DAIRY_EGGS', fromRecipes: ['Brownies'], sources: ['recipe:brownies'] }),
+    groceryItem('m1', 'milk', 'Milk', { category: 'DAIRY_EGGS', manual: true }),
+  ];
+  const withPantry = (items: readonly GroceryItem[]) => {
+    const r = setup(items, ['Kroger']);
+    r.data.pantry.upsert([withLevel(pantryItem('p1', 'Cumin', { category: 'SPICES' }), 'FULL'), withLevel(pantryItem('p2', 'Eggs', { category: 'FRIDGE' }), 'FULL')]);
+    return r;
+  };
+
+  test('clearing a store takes the at-home rows of a recipe that is done, and Undo brings them back', () => {
+    const { c, data } = withPantry(BURRITOS);
+    expect(allNames(c.state.value.skipped).sort()).toEqual(['Cumin', 'Eggs']);
+    c.show('Kroger');
+    const before = c.snapshot();
+    c.removeAll(c.clearAllTargets());
+    expect(names(data)).toEqual(['Eggs', 'Milk']);
+    c.restore(before);
+    expect(names(data)).toEqual(['Avocados', 'Cumin', 'Eggs', 'Milk', 'Tortillas']);
+  });
+
+  test('Clear checked does the same', () => {
+    const { c, data } = withPantry(BURRITOS);
+    c.show('Kroger');
+    c.clearChecked();
+    expect(names(data)).toEqual(['Eggs', 'Milk']);
+  });
+
+  test('an at-home row stays while its recipe still has something to buy', () => {
+    const { c, data } = withPantry([...BURRITOS, groceryItem('b4', 'rice', 'Rice', { category: 'BAKING', fromRecipes: ['Burritos'], sources: [SRC] })]);
+    c.show('Kroger');
+    c.clearChecked();
+    expect(names(data)).toEqual(['Cumin', 'Eggs', 'Milk', 'Rice']);
+  });
+
+  test('an at-home row shared with a recipe still on the list stays', () => {
+    const shared = groceryItem('b3', 'cumin', 'Cumin', { category: 'SPICES', fromRecipes: ['Burritos', 'Chili'], sources: [SRC, 'recipe:chili'] });
+    const chili = groceryItem('c1', 'bean', 'Beans', { category: 'CANNED_JARRED', fromRecipes: ['Chili'], sources: ['recipe:chili'] });
+    const { c, data } = withPantry([...BURRITOS.filter((it) => it.id !== 'b3'), shared, chili]);
+    c.show('Kroger');
+    c.clearChecked();
+    expect(names(data)).toEqual(['Beans', 'Cumin', 'Eggs', 'Milk']);
+  });
 });
 
 class Lookup implements BarcodeLookup {

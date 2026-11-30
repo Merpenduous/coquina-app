@@ -485,7 +485,7 @@ export function ListScreen({
               <View key={`skipped-${r.item.id}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: t.onSurfaceVariant }}>{r.text}</Text>
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>You have this at home</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{r.item.fromRecipes.length > 0 ? `You have this at home · ${r.item.fromRecipes.join(', ')}` : 'You have this at home'}</Text>
                 </View>
                 <Pressable onPress={() => vm.addAnyway(r.item)} accessibilityRole="button" style={{ padding: space.sm }}>
                   <Text style={{ color: t.primary, fontWeight: '600' }}>Add anyway</Text>

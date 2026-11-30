@@ -256,6 +256,22 @@ export function itemFromText(raw: string, store: string | null = null): GroceryI
   });
 }
 
+/** Todd's report (2026-11-30): a recipe's at-home rows (what the pantry covers, so never pushed to a store or checked
+ * off) stayed on the list after the rest of that recipe was bought and cleared, with no recipe shown, and kept the
+ * recipe's source so adding it again said it was already there. When gone leave the list, these are the at-home rows
+ * that shared a source with something in gone and now have nothing of any of their sources left to buy. */
+export function atHomeLeftovers(items: readonly GroceryItem[], pantry: readonly PantryItem[], gone: readonly GroceryItem[]): GroceryItem[] {
+  const goneIds = new Set(gone.map((it) => it.id));
+  const goneSources = new Set(gone.flatMap((it) => it.sources));
+  if (goneSources.size === 0) return [];
+  const left = items.filter((it) => !goneIds.has(it.id));
+  const [toBuy, covered] = GroceryLists.skipPantry(left, pantry);
+  const atHome = covered.filter((it) => it.store === null && !it.checked);
+  const atHomeIds = new Set(atHome.map((it) => it.id));
+  const stillWanted = new Set([...toBuy, ...covered.filter((it) => !atHomeIds.has(it.id))].flatMap((it) => it.sources));
+  return atHome.filter((it) => it.sources.length > 0 && it.sources.some((s) => goneSources.has(s)) && it.sources.every((s) => !stillWanted.has(s)));
+}
+
 // ------------------------------------------------------------------------------------------------ the controller
 
 export class GroceryController {
@@ -425,10 +441,12 @@ export class GroceryController {
     this.run(() => this.data.grocery.remove(item.id));
   }
 
-  /** Todd's change (1.0.14): takes them off the list outright (not bought, so no aisle learning). */
+  /** Todd's change (1.0.14): takes them off the list outright (not bought, so no aisle learning). The at-home rows of
+   * a recipe whose shopping that finished go with them (atHomeLeftovers). */
   removeAll(items: readonly GroceryItem[]): void {
     this.selected = new Set();
-    for (const it of items) this.data.grocery.remove(it.id);
+    const leftovers = atHomeLeftovers(this.items ?? [], this.pantry ?? [], items);
+    for (const it of [...items, ...leftovers]) this.data.grocery.remove(it.id);
     this.emit();
   }
 
@@ -557,7 +575,9 @@ export class GroceryController {
   }
 
   clearChecked(): void {
+    const leftovers = atHomeLeftovers(this.items ?? [], this.pantry ?? [], (this.items ?? []).filter((it) => it.checked));
     this.run(() => this.data.grocery.clearChecked());
+    for (const it of leftovers) this.run(() => this.data.grocery.remove(it.id));
   }
 
   /** Plain text of what is left to buy, for SMS / share (the shown store's only, in a store). */
