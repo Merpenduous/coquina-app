@@ -7,7 +7,7 @@
 // app User-Agent. Not found or offline: the item goes on as "Item <code>" for the person to rename.
 import type { DataContainer } from '../data/dataContainer';
 import { withLevel } from '../data/repositories';
-import { pantryItem, type PantryItem } from '../model/models';
+import { pantryItem, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { withFraction } from '../pantry/draw';
 import { SpiceStarter } from '../pantry/logic';
 import { PantryPackage } from '../pantry/package';
@@ -47,7 +47,7 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
     const code = barcode.trim();
     if (!isProductBarcode(code)) return null;
     const abort = typeof AbortController === 'undefined' ? null : new AbortController();
-    const timer = abort === null ? null : setTimeout(() => abort.abort(), 8000);
+    const timer = abort === null ? null : setTimeout(() => abort.abort(), 5000);
     try {
       const url =
         `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=` +
@@ -121,7 +121,12 @@ export interface PantryScan {
   readonly name: string;
   readonly known: boolean;
   readonly before: PantryItem | null;
+  /** Counted (a can, a box): the scan added one, and there is no "how much" to ask. */
+  readonly counted: boolean;
 }
+
+/** Herbs, spices and basics are measured by the spoon and keep the five bars; anything else scanned is counted. */
+export const scansCounted = (category: PantryCategory): boolean => category !== 'HERBS' && category !== 'SPICES' && category !== 'BASICS';
 
 /** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
 export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<PantryScan> {
@@ -132,12 +137,21 @@ export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup,
   const category = SpiceStarter.categoryOf(name);
   const same = pantryDuplicateOf(data.pantry.all(), name, category);
   if (same !== null) {
-    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0, note: pack === null ? same.note : pack.noteWith(same.note) }]);
-    return { line: `${same.name} (full again)`, id: same.id, name: same.name, known, before: same };
+    const note = pack === null ? same.note : pack.noteWith(same.note);
+    if (same.count !== null) {
+      // Todd: "scan scan scan": each can of beans is one more.
+      const more = withCount(same, same.count + 1);
+      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note }]);
+      return { line: `${same.name} (${more.count})`, id: same.id, name: same.name, known, before: same, counted: true };
+    }
+    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0, note }]);
+    return { line: `${same.name} (full again)`, id: same.id, name: same.name, known, before: same, counted: false };
   }
   const id = newId();
-  data.pantry.upsert([pantryItem(id, name, { category, level: 'FULL', note: pack?.label ?? null })]);
-  return { line: pack === null ? name : `${name} (${pack.label})`, id, name, known, before: null };
+  const counted = scansCounted(category);
+  const fresh = pantryItem(id, name, { category, level: 'FULL', note: pack?.label ?? null });
+  data.pantry.upsert([counted ? withCount(fresh, 1) : fresh]);
+  return { line: pack === null ? name : `${name} (${pack.label})`, id, name, known, before: null, counted };
 }
 
 /** Undo of a pantry scan: a new item goes; one that was marked full again goes back as it was. */
@@ -201,9 +215,12 @@ export const ScanWords = {
   toMasterOff: 'Off: an item goes to the store you last moved it to.',
   continuous: 'Continuous scan',
   continuousOn: (t: ScanTarget): string =>
-    t === 'pantry' ? 'Scan, mark how much, then scan the next one.' : 'Keeps scanning: each one goes on the list.',
+    t === 'pantry' ? 'Keeps scanning. Cans and boxes count up; tap how much for the last one, or just scan the next.' : 'Keeps scanning: each one goes on the list.',
   continuousOff: 'One scan at a time.',
   markToGoOn: 'Mark how much to scan the next one.',
+  markOrScan: 'Tap how much is left, or just scan the next one (it stays full).',
+  ready: 'Ready: point at a barcode',
+  readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',
   unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
   nameIt: 'Name it',
