@@ -13,8 +13,14 @@ import {
   isProductBarcode,
   OpenFoodFactsLookup,
   productLine,
+  renameGroceryScan,
+  renamePantryScan,
+  ScanDebounce,
+  scanIntoGrocery,
   scanIntoPantry,
   setScannedAmount,
+  undoGroceryScan,
+  undoPantryScan,
   type BarcodeLookup,
 } from '../../src/grocery/barcode';
 import { GroceryController, GroceryUi, itemFromText, KrogerSearch, restockFromGrocery, ShopStores, StoreBookFile, undoRestock } from '../../src/grocery/groceryList';
@@ -219,11 +225,14 @@ describe('stores', () => {
       a.update((b) => b.add('Aldi'));
       a.typed('Milk');
       a.setScansToMaster(true);
+      expect(a.continuousScan.value).toBe(false);
+      a.setContinuousScan(true);
       const b = new StoreBookFile(nodeFiles, path);
       b.load();
       expect(b.book.value.stores).toEqual(['Aldi']);
       expect(b.history.value).toEqual(['Milk']);
       expect(b.scansToMaster.value).toBe(true);
+      expect(b.continuousScan.value).toBe(true);
       nodeFiles.write(path, new TextEncoder().encode('{broken'));
       const c = new StoreBookFile(nodeFiles, path);
       c.load();
@@ -431,6 +440,57 @@ describe('barcode scan', () => {
     expect(data.pantry.all()[0]!.fraction).toBeCloseTo(0.4, 9);
     setScannedAmount(data, r.id, 5);
     expect(data.pantry.all()[0]!.fraction).toBe(1.0);
+  });
+
+  test('continuous scan: one hold is one scan; the same code again after it was put down is a second', () => {
+    const d = new ScanDebounce(2000);
+    expect(d.accept('111', 0)).toBe(true);
+    expect(d.accept('111', 100)).toBe(false); // the camera sees it again and again while held
+    expect(d.accept('111', 1900)).toBe(false);
+    expect(d.accept('111', 3800)).toBe(false); // still held: every sighting restarts the wait
+    expect(d.accept('222', 3900)).toBe(true);
+    expect(d.accept('111', 4000)).toBe(true); // a different code came between
+    expect(d.accept('111', 6100)).toBe(true); // out of view for 2 s: the second can
+    // Waiting for an amount: the held code keeps its wait going, so it is not taken the moment scanning goes on.
+    d.touch('111', 7000);
+    expect(d.accept('111', 8000)).toBe(false);
+    d.touch('333', 8100); // a code it has not taken is not remembered
+    expect(d.accept('333', 8200)).toBe(true);
+  });
+
+  test('a list scan can be undone, and an unknown one named', async () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup({ '5000159484695': 'Barilla Spaghetti' });
+    const known = await scanIntoGrocery(data, lookup, '5000159484695');
+    expect(known).toMatchObject({ line: 'Barilla Spaghetti', known: true });
+    const unknown = await scanIntoGrocery(data, lookup, '96385074');
+    expect(unknown).toMatchObject({ line: 'Item 96385074', known: false });
+    expect(renameGroceryScan(data, unknown, '   ')).toBeNull();
+    const named = renameGroceryScan(data, unknown, 'Heinz Ketchup')!;
+    expect(named.line).toBe('Heinz Ketchup');
+    expect(new Set(data.grocery.all().map((i) => i.name))).toEqual(new Set(['Barilla Spaghetti', 'Heinz Ketchup']));
+    undoGroceryScan(data, named);
+    undoGroceryScan(data, known);
+    expect(data.grocery.all()).toEqual([]);
+  });
+
+  test('a pantry scan can be undone: a new item goes, one marked full again goes back as it was; unknown ones named', async () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup({ '5000159484695': 'Barilla Spaghetti' });
+    const fresh = await scanIntoPantry(data, lookup, '5000159484695');
+    expect(fresh).toMatchObject({ known: true, before: null });
+    data.pantry.upsert([withLevel(data.pantry.all()[0]!, 'LOW')]);
+    const again = await scanIntoPantry(data, lookup, '5000159484695');
+    expect(again.before!.level).toBe('LOW');
+    undoPantryScan(data, again);
+    expect(data.pantry.all()[0]!.level).toBe('LOW');
+    undoPantryScan(data, fresh);
+    expect(data.pantry.all()).toEqual([]);
+    const unknown = await scanIntoPantry(data, lookup, '96385074');
+    expect(unknown).toMatchObject({ name: 'Item 96385074', known: false });
+    const named = renamePantryScan(data, unknown, 'Ground cumin')!;
+    expect(named.name).toBe('Ground cumin');
+    expect(data.pantry.all().map((p) => [p.id, p.name])).toEqual([[unknown.id, 'Ground cumin']]);
   });
 
   test('checking an item off fills or adds its pantry item; the check-back undoes it', () => {
