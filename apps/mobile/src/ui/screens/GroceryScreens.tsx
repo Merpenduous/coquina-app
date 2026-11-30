@@ -742,7 +742,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const debounce = useRef(new ScanDebounce());
+  const debounce = useRef(new ScanDebounce(1500));
   const [added, setAdded] = useState<string[]>([]);
   // The last scan, for Undo (and, on the Pantry, how much is there).
   const [last, setLast] = useState<{ pantry: PantryScan } | { grocery: GroceryScan } | null>(null);
@@ -754,7 +754,19 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const [held, setHeld] = useState(false); // one-at-a-time: a code was taken; waits for "Scan another"
   const toMaster = useStateFlow(stores.scansToMaster);
   const continuous = useStateFlow(stores.continuousScan);
-  const waiting = (continuous && target === 'pantry' && needsAmount) || (!continuous && held);
+  // Todd (2026-11-30, iPhone): "continuous scan isn't continuous". With the switch on nothing waits: the camera takes
+  // the next code straight away, and "how much" for the last pantry item is optional (unmarked stays full).
+  const waiting = !continuous && held;
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (flashTimer.current !== null) clearTimeout(flashTimer.current);
+  }, []);
+  const showFlash = (line: string): void => {
+    setFlash(line);
+    if (flashTimer.current !== null) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1600);
+  };
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
 
@@ -793,6 +805,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       }
       setAdded((a) => [lineOf(scan), ...a]);
       setLast(scan);
+      showFlash(lineOf(scan));
       if (!known) {
         setToName({ code, scan });
         setNameText('');
@@ -864,8 +877,21 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           </View>
         ) : null}
         {busy && (
-          <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+          <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]} pointerEvents="none">
             <ActivityIndicator size="large" color="#FFFFFF" />
+          </View>
+        )}
+        {flash !== null && !busy && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: space.lg, right: space.lg, top: space.lg, borderRadius: 12, padding: space.md, backgroundColor: 'rgba(0,0,0,0.72)', flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Icon name="check_circle_rounded" size={22} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', flex: 1 }} numberOfLines={2}>{flash}</Text>
+          </View>
+        )}
+        {continuous && permission?.granted && !busy && flash === null && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: space.md, alignItems: 'center' }}>
+            <Text style={{ color: '#FFFFFF', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' }}>
+              {added.length === 0 ? ScanWords.ready : ScanWords.readyNext(added.length)}
+            </Text>
           </View>
         )}
       </View>
@@ -910,14 +936,14 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                   onPress={() => markAmount(n)}
                   accessibilityRole="button"
                   accessibilityLabel={n === 5 ? 'Full' : `${n} of 5`}
-                  accessibilityState={{ selected: !needsAmount && n === bars }}
+                  accessibilityState={{ selected: n === bars }}
                   style={{ flex: 1, height: 36, justifyContent: 'center' }}
                 >
-                  <View style={{ height: 14, borderRadius: 999, backgroundColor: n <= bars ? t.primary : t.surfaceContainerHigh, opacity: needsAmount ? 0.55 : 1 }} />
+                  <View style={{ height: 14, borderRadius: 999, backgroundColor: n <= bars ? t.primary : t.surfaceContainerHigh }} />
                 </Pressable>
               ))}
             </View>
-            {continuous && needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markToGoOn}</Text>}
+            {continuous && needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markOrScan}</Text>}
           </>
         )}
         {!continuous && held && <Button label={ScanWords.scanAnother} onPress={() => setHeld(false)} />}

@@ -47,7 +47,7 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
     const code = barcode.trim();
     if (!isProductBarcode(code)) return null;
     const abort = typeof AbortController === 'undefined' ? null : new AbortController();
-    const timer = abort === null ? null : setTimeout(() => abort.abort(), 8000);
+    const timer = abort === null ? null : setTimeout(() => abort.abort(), 5000);
     try {
       const url =
         `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=` +
@@ -215,9 +215,12 @@ export const ScanWords = {
   toMasterOff: 'Off: an item goes to the store you last moved it to.',
   continuous: 'Continuous scan',
   continuousOn: (t: ScanTarget): string =>
-    t === 'pantry' ? 'Scan, mark how much, then scan the next one. Cans and boxes just count up.' : 'Keeps scanning: each one goes on the list.',
+    t === 'pantry' ? 'Keeps scanning. Cans and boxes count up; tap how much for the last one, or just scan the next.' : 'Keeps scanning: each one goes on the list.',
   continuousOff: 'One scan at a time.',
   markToGoOn: 'Mark how much to scan the next one.',
+  markOrScan: 'Tap how much is left, or just scan the next one (it stays full).',
+  ready: 'Ready: point at a barcode',
+  readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',
   unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
   nameIt: 'Name it',
