@@ -34,14 +34,15 @@ const openFor = new MutableStateFlow<string | null>(null);
 export const feedbackLabel = 'Feedback';
 
 /** The labelled pill (no icon). color = the bar's content colour. */
-export function FeedbackButton({ screen, color }: { screen: string; color: string }) {
+/** pill: a background of its own (the recipe photo's white circle button) in place of the bar's tint. */
+export function FeedbackButton({ screen, color, pill }: { screen: string; color: string; pill?: string }) {
   return (
     <Pressable
       onPress={() => (openFor.value = screen)}
       accessibilityRole="button"
       accessibilityLabel="Send feedback"
       hitSlop={8}
-      style={[styles.pill, { backgroundColor: color === '#FFFFFF' ? 'rgba(0,0,0,0.18)' : 'rgba(127,127,127,0.14)' }]}
+      style={[styles.pill, { backgroundColor: pill ?? (color === '#FFFFFF' ? 'rgba(0,0,0,0.18)' : 'rgba(127,127,127,0.14)') }, pill !== undefined && { paddingVertical: 12, paddingHorizontal: space.lg, elevation: 2 }]}
     >
       <Text style={{ color, fontWeight: '700', fontSize: 16 }} numberOfLines={1}>
         {feedbackLabel}
