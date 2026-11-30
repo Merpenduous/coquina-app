@@ -3,7 +3,7 @@
 // and sends it when the phone is online, so the sheet says "Thanks, sent" at once. Works signed out (the rules allow
 // create with uid/email null). "Your feedback" reads uid == mine (no orderBy, so no index; sorted here) and answers
 // null, never an error.
-import { addDoc, collection, getDocs, getFirestore, limit, query, serverTimestamp, where } from '@react-native-firebase/firestore';
+import { collection, doc, getDocs, getFirestore, limit, query, serverTimestamp, setDoc, where } from '@react-native-firebase/firestore';
 import {
   deviceInfo,
   FeedbackLimits,
@@ -11,6 +11,8 @@ import {
   FeedbackSendResults,
   MyFeedbacks,
   type DeviceInfo,
+  type FeedbackPayload,
+  type FeedbackSendResult,
   type FeedbackSender,
   type FeedbackStatusReader,
   type MyFeedback,
@@ -18,15 +20,21 @@ import {
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+/** Writes one feedback doc (queued while offline) and says its id, which names its screenshots' folder (2026-11-30). */
+export function sendFeedbackDoc(payload: FeedbackPayload): { result: FeedbackSendResult; id: string | null } {
+  try {
+    const fields = { ...FeedbackPayloads.toFields(payload), createdAt: serverTimestamp() };
+    const r = doc(collection(getFirestore(), FeedbackLimits.COLLECTION));
+    setDoc(r, fields).catch(() => {});
+    return { result: FeedbackSendResults.sent, id: r.id };
+  } catch {
+    return { result: FeedbackSendResults.failed(), id: null };
+  }
+}
+
 export const feedbackSender: FeedbackSender = {
   async send(payload) {
-    try {
-      const fields = { ...FeedbackPayloads.toFields(payload), createdAt: serverTimestamp() };
-      addDoc(collection(getFirestore(), FeedbackLimits.COLLECTION), fields).catch(() => {});
-      return FeedbackSendResults.sent;
-    } catch {
-      return FeedbackSendResults.failed();
-    }
+    return sendFeedbackDoc(payload).result;
   },
 };
 
