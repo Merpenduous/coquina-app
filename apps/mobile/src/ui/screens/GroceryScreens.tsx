@@ -36,8 +36,8 @@ import {
   type StoreBookFile,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
 import { BackBar, Button, TabBar } from '../components';
@@ -122,37 +122,50 @@ export function MenuSheet({ title, options, onClose }: { title: string; options:
   );
 }
 
-/** Store name: Meijer, Costco, Aldi... (Flutter _NameDialog). */
+/** Store name: Meijer, Costco, Aldi... (Flutter _NameDialog). Used for New store and Rename.
+ *
+ * The field takes its own style, not styles.input: that one carries flex: 1 for the add row, and in this column it
+ * collapsed the field to its padding on iOS (a thin pill with the hint clipped away). iOS also drops autoFocus inside a
+ * fading Modal, so the field is focused once the Modal has shown, and the card rides above the keyboard. */
 function NameDialog({ title, initial, confirm, onDone }: { title: string; initial: string; confirm: string; onDone: (name: string | null) => void }) {
   const t = useTheme();
   const [text, setText] = useState(initial);
+  const field = useRef<ComponentRef<typeof RNTextInput>>(null);
   const ok = StoreBook.clean(text) !== null;
+  const focus = (): void => {
+    setTimeout(() => field.current?.focus(), Platform.OS === 'ios' ? 50 : 0);
+  };
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => onDone(null)}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
-        <View style={{ backgroundColor: t.surface, borderRadius: 24, padding: space.xl, gap: space.md }}>
-          <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{title}</Text>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            autoFocus
-            placeholder="Meijer, Costco, Aldi…"
-            placeholderTextColor={t.onSurfaceVariant}
-            accessibilityLabel="Store name"
-            returnKeyType="done"
-            onSubmitEditing={() => ok && onDone(text)}
-            style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
-          />
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.lg }}>
-            <Pressable onPress={() => onDone(null)} accessibilityRole="button" style={{ padding: space.sm }}>
-              <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
-            </Pressable>
-            <Pressable onPress={() => ok && onDone(text)} disabled={!ok} accessibilityRole="button" style={{ padding: space.sm }}>
-              <Text style={{ color: ok ? t.primary : t.onSurfaceVariant, fontWeight: '600' }}>{confirm}</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+    <Modal visible transparent animationType="fade" onRequestClose={() => onDone(null)} onShow={focus}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <Pressable onPress={() => onDone(null)} accessible={false} style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
+          <Pressable onPress={() => undefined} accessible={false} style={{ backgroundColor: t.surface, borderRadius: 24, padding: space.xl, gap: space.md }}>
+            <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{title}</Text>
+            <TextInput
+              ref={field}
+              value={text}
+              onChangeText={setText}
+              autoFocus
+              selectTextOnFocus={initial !== ''}
+              autoCapitalize="words"
+              placeholder="Store name, like Meijer or Aldi"
+              placeholderTextColor={t.onSurfaceVariant}
+              accessibilityLabel="Store name"
+              returnKeyType="done"
+              onSubmitEditing={() => ok && onDone(text)}
+              style={[styles.dialogInput, { backgroundColor: t.surfaceContainer, color: t.onSurface, borderColor: t.outlineVariant }]}
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.lg }}>
+              <Pressable onPress={() => onDone(null)} accessibilityRole="button" style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={() => ok && onDone(text)} disabled={!ok} accessibilityRole="button" accessibilityState={{ disabled: !ok }} style={{ padding: space.sm }}>
+                <Text style={{ color: ok ? t.primary : t.onSurfaceVariant, fontWeight: '600' }}>{confirm}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -817,6 +830,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+  dialogInput: { minHeight: 48, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16 },
   heading: { fontSize: 13, fontWeight: '700' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 56 },
   box: { width: 24, height: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
