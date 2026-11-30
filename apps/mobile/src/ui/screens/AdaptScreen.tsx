@@ -25,7 +25,7 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { ReportAnswerButton } from '../safetyUi';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 
 export const AdaptWords = {
@@ -304,7 +304,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
       <Modal visible={disclaimer !== null} transparent animationType="slide" onRequestClose={() => disclaimer?.(false)}>
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>
           <Pressable style={{ flex: 1 }} onPress={() => disclaimer?.(false)} accessibilityLabel="Close" />
-          <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.lg, gap: space.md }}>
+          <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.lg, paddingBottom: space.lg + navBarInset, gap: space.md }}>
             <Text accessibilityRole="header" style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{AdaptWords.disclaimerTitle}</Text>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{AdaptLogic.disclaimerText}</Text>
             <Button label={AdaptWords.understand} onPress={() => disclaimer?.(true)} />

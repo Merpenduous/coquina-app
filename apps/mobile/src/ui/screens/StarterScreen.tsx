@@ -8,7 +8,7 @@ import { kotlinLowercase, kotlinTrim, rackAllNames, rackExtras, SpiceStarter, ty
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
-import { BackBar, Button, Chip } from '../components';
+import { AboveNavBar, BackBar, Button, Chip } from '../components';
 import { space, useTheme } from '../theme';
 import { BarcodeScanScreen } from './GroceryScreens';
 
@@ -162,7 +162,7 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
         <Button label={button} onPress={next} />
       </View>
       <Modal visible={scanning} animationType="slide" onRequestClose={closeScanner}>
-        {scanning && <BarcodeScanScreen data={data} target="pantry" onBack={closeScanner} />}
+        {scanning && <AboveNavBar><BarcodeScanScreen data={data} target="pantry" onBack={closeScanner} /></AboveNavBar>}
       </Modal>
     </View>
   );

@@ -36,7 +36,8 @@ import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
-import { BRAND, ON_BRAND, space, useTheme } from './src/ui/theme';
+import { BRAND, navBarInset, ON_BRAND, space, useTheme } from './src/ui/theme';
+import { AboveNavBar } from './src/ui/components';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -268,7 +269,7 @@ export default function App() {
 
   if (inFirstRun ?? !firstRunDone) {
     return (
-      <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: navBarInset }]}>
         <StatusBar style="auto" />
         <WelcomeScreen
           data={data}
@@ -283,7 +284,7 @@ export default function App() {
   }
   if (starter) {
     return (
-      <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: navBarInset }]}>
         <StatusBar style="auto" />
         <StarterScreen data={data} onDone={() => setStarter(false)} onClose={() => setStarter(false)} />
       </View>
@@ -401,20 +402,23 @@ export default function App() {
     }
   };
 
+  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null;
   return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
+    // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
+    // bar), otherwise by the root's.
+    <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: tabsShown ? 0 : navBarInset }]}>
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} safety={cloud?.safety ?? null} />
       <RateLaterPrompt data={data} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
-        {krogerCart !== null && kroger !== null && <KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} />}
+        {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
-        {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
+        {scan !== null && <AboveNavBar><BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
-        {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
+        {packs && cloud !== null && <AboveNavBar><PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} /></AboveNavBar>}
       </Modal>
       <View style={styles.fill}>
         {/* The tabs, kept alive under whatever is shown over them. */}
@@ -430,8 +434,8 @@ export default function App() {
         </View>
         {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && (
-        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer }]} accessibilityRole="tablist">
+      {tabsShown && (
+        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + space.sm : space.lg }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (

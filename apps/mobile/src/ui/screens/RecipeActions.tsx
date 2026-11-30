@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
 import { RecipeTags } from './RecipeTags';
 
@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   menu: { position: 'absolute', right: space.sm, minWidth: 260, borderRadius: radius.md, paddingVertical: space.sm, elevation: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, paddingVertical: space.md },
   sheetWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' },
-  tagSheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.xl },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl },
+  tagSheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.xl + navBarInset },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl + navBarInset },
   flash: { position: 'absolute', right: space.lg, left: space.lg, bottom: space.lg + 2 * FAB_SIZE + space.md + space.sm, alignItems: 'center', borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md, elevation: 8 },
 });

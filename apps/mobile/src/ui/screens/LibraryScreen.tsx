@@ -35,7 +35,7 @@ import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
-import { BRAND, ON_BRAND, space, useTheme } from '../theme';
+import { BRAND, navBarInset, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
-  sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg },
+  sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg, paddingBottom: navBarInset },
   sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
   find: { borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   showButton: { borderRadius: 999, height: 52, alignItems: 'center', justifyContent: 'center' },

@@ -29,7 +29,7 @@ import { currentDeviceInfo, feedbackStatus, sendFeedbackDoc } from '../services/
 import { discardFeedbackImages, FEEDBACK_IMAGES_MAX, pickFeedbackImages, uploadFeedbackImages } from '../services/feedbackImages';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
-import { radius, space, useTheme } from './theme';
+import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
 
 /** Todd's change (2026-11-30): Bug or Idea only; "Other" stays a valid wire value for older apps. */
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   thumbX: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', elevation: 2 },
   pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginLeft: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
-  sheet: { maxHeight: '88%', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl },
+  sheet: { maxHeight: '88%', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl, paddingBottom: space.xl + navBarInset },
   title: { fontSize: 22, fontWeight: '700', letterSpacing: 1 },
   types: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   typePill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.xs },

@@ -5,7 +5,7 @@ import { Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSour
 import { Icon } from './icons';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
-import { BRAND, ON_BRAND, radius, space, useTheme } from './theme';
+import { BRAND, navBarInset, ON_BRAND, radius, space, useTheme } from './theme';
 
 const SAMPLE_ASSETS: Record<string, ImageSourcePropType> = {
   sample_tomato_soup: require('../../assets/samples/sample_tomato_soup.webp'),
@@ -53,6 +53,14 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): Imag
 }
 
 export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 48;
+
+/** A full-screen Modal's screen, kept above Android's navigation bar. A Modal is a window of its own, edge to edge like
+ * the app, so the room App leaves at the bottom does not reach into it. No change on iPhone (navBarInset is 0). */
+export function AboveNavBar({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  if (navBarInset === 0) return <>{children}</>;
+  return <View style={{ flex: 1, paddingBottom: navBarInset, backgroundColor: t.background }}>{children}</View>;
+}
 
 export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
   return (

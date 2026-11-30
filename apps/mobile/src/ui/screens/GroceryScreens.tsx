@@ -47,9 +47,9 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
-import { BackBar, Button, TabBar } from '../components';
+import { AboveNavBar, BackBar, Button, TabBar } from '../components';
 import { useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { FamilyToggle } from './FamilyParts';
 import { StepShopScreen } from './StepShopScreen';
@@ -105,7 +105,7 @@ export function MenuSheet({ title, options, onClose }: { title: string; options:
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
-        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingVertical: space.md, maxHeight: '80%' }}>
+        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: space.md, paddingBottom: space.md + navBarInset, maxHeight: '80%' }}>
           <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700', paddingHorizontal: space.xl, paddingBottom: space.sm }}>{title}</Text>
           <ScrollView>
             {options.map((o) => (
@@ -662,6 +662,7 @@ export function ListScreen({
       )}
       {stepShop !== null && (
         <Modal visible animationType="slide" onRequestClose={() => setStepShop(null)}>
+          <AboveNavBar>
           <StepShopScreen
             chain={stepShop.chain}
             items={stepShop.items}
@@ -672,10 +673,12 @@ export function ListScreen({
               say(bought.length === 1 ? `Bought ${bought[0]!.name}` : `Marked ${bought.length} items bought`, before);
             }}
           />
+          </AboveNavBar>
         </Modal>
       )}
       {shopping && (
         <Modal visible animationType="slide" onRequestClose={() => setShopping(false)}>
+          <AboveNavBar>
           <ShopStoresScreen
             state={state}
             onBack={() => setShopping(false)}
@@ -684,6 +687,7 @@ export function ListScreen({
               vm.show(s);
             }}
           />
+          </AboveNavBar>
         </Modal>
       )}
     </View>
