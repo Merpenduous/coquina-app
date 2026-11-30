@@ -7,7 +7,7 @@ import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleS
 import { Text } from '../typography';
 import type { Cloud } from '../../services/cloud';
 import { packStore } from '../../services/packStore';
-import { BackBar, Button, photoSource } from '../components';
+import { AboveNavBar, BackBar, Button, photoSource } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -114,7 +114,7 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
         </View>
       </ScrollView>
       <Modal visible={demo} animationType="slide" onRequestClose={() => setDemo(false)}>
-        {demo && <DemoScreen onBack={() => setDemo(false)} />}
+        {demo && <AboveNavBar><DemoScreen onBack={() => setDemo(false)} /></AboveNavBar>}
       </Modal>
     </View>
   );

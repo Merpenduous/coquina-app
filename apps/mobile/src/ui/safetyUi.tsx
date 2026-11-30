@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from './typography';
 import { Button } from './components';
-import { radius, space, useTheme } from './theme';
+import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
 
 const TERMS_URL = 'https://recipe-14bb2.web.app/terms';
@@ -45,7 +45,7 @@ export function ReportModal({ safety, base, title, onClose }: { safety: Safety; 
     <Modal visible transparent animationType="slide" onRequestClose={() => onClose(false)}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>
         <Pressable style={{ flex: 1 }} onPress={() => onClose(false)} accessibilityLabel="Close" />
-        <ScrollView style={{ maxHeight: '85%', backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: space.lg, gap: space.sm }} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ maxHeight: '85%', backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: space.lg, paddingBottom: space.lg + navBarInset, gap: space.sm }} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{title ?? SafetyText.reportTitle}</Text>
           <Text style={{ color: t.onSurface }}>{"What's wrong with it?"}</Text>
           {ReportReasons.forTarget(base.target).map((r) => (

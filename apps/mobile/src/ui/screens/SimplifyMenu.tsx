@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Checkbox } from '../faces';
 import { Text } from '../typography';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 
 export type SimplifyStrength = 'simplify' | 'aggressive' | 'ruthless';
 
@@ -85,7 +85,7 @@ function Row({ label, note, onPress }: { label: string; note: string; onPress: (
 
 const styles = StyleSheet.create({
   scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.32)' },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingTop: space.lg, paddingHorizontal: space.sm, paddingBottom: space.xl },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingTop: space.lg, paddingHorizontal: space.sm, paddingBottom: space.xl + navBarInset },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.sm },
   remember: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm, flexShrink: 1 },
   row: { paddingHorizontal: space.md, paddingVertical: space.md, gap: 2, borderRadius: radius.md },

@@ -25,7 +25,7 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 
 const toast = (m: string): void => (Platform.OS === 'android' ? ToastAndroid.show(m, ToastAndroid.LONG) : Alert.alert(m));
@@ -298,7 +298,7 @@ function FiltersDrawer({ open, mine, shipped, onMine, onShipped, onClose }: { op
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' }} onPress={onClose} accessibilityLabel="Close filters" />
-        <Animated.View style={{ width: 280, backgroundColor: t.surface, padding: space.lg, gap: space.sm, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 280] }) }] }}>
+        <Animated.View style={{ width: 280, backgroundColor: t.surface, padding: space.lg, paddingBottom: space.lg + navBarInset, gap: space.sm, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 280] }) }] }}>
           <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>Filters</Text>
           {row('Mine', 'Only ideas I sent', mine, onMine)}
           {row('Shipped', 'Ideas that are already in the app', shipped, onShipped)}

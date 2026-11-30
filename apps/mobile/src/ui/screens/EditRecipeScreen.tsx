@@ -28,7 +28,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
-import { BackBar, Button, Chip, RecipeTile } from '../components';
+import { AboveNavBar, BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
@@ -105,6 +105,7 @@ export function EditRecipeScreen({
           review?.done(null);
           setReview(null);
         }}>
+          <AboveNavBar>
           {review !== null && (
             <Check
               data={data}
@@ -117,6 +118,7 @@ export function EditRecipeScreen({
               }}
             />
           )}
+          </AboveNavBar>
         </Modal>
       </>
     );

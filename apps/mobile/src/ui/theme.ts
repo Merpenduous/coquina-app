@@ -1,6 +1,6 @@
 // Colour, spacing and type tokens, from coquina_flutter lib/design (colors.dart copied Color.kt, which copied the
 // approved mockup). Screens go through useTheme(), so light and dark stay in step.
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 /** Tomato red: top bars on tab screens and big fills. Same in both themes; text on it is white. */
 export const BRAND = '#F0493E';
@@ -72,3 +72,11 @@ export function useTheme(): Palette {
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
+
+/** Room kept clear at the bottom of the screen for Android's navigation bar (the back / home / recent buttons, or the
+ * gesture handle). Android 15 and up draw every app edge to edge, so without it the tab bar and every bottom button
+ * sit under that bar (a tester's Galaxy S25 FE, 2.0.0 (1009)). This build has no native module that reports the
+ * bar's real height, so it is the 3-button bar's standard 48 dp, which also clears the thinner gesture handle (a
+ * little more space than it needs). A later store build should read the real value from
+ * react-native-safe-area-context (useSafeAreaInsets().bottom) here instead. iPhone: 0, so its layout is unchanged. */
+export const navBarInset = Platform.OS === 'android' ? 48 : 0;
