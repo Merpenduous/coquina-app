@@ -93,8 +93,14 @@ jobs:
           GPLIST_B64: ${{ secrets.GOOGLE_SERVICES_PLIST_BASE64 }}
         run: |
           set -euo pipefail
-          if [ -z "$GPLIST_B64" ]; then echo "::error::GOOGLE_SERVICES_PLIST_BASE64 is not set: iPhone updates would fit no iPhone build."; exit 1; fi
-          echo "$GPLIST_B64" | base64 -d > GoogleService-Info.plist
+          # Without it, publish Android only: an iPhone update would fit no iPhone build, and Android must not wait.
+          if [ -z "$GPLIST_B64" ]; then
+            echo "::warning::GOOGLE_SERVICES_PLIST_BASE64 is not set: Android updates only, no iPhone update."
+            echo "OTA_PLATFORM=android" >> "$GITHUB_ENV"
+          else
+            echo "$GPLIST_B64" | base64 -d > GoogleService-Info.plist
+            echo "OTA_PLATFORM=all" >> "$GITHUB_ENV"
+          fi
       # Google sign-in reads extra.webClientId from the update's config: an update without it would break sign-in.
       - name: The config carries the Google web client id
         run: |
@@ -107,13 +113,13 @@ jobs:
         run: |
           set -euo pipefail
           msg=$(git log -1 --format=%s)
-          eas update --channel preview --environment preview --message "$msg" --non-interactive
+          eas update --channel preview --environment preview --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
       - name: Update the production channel (store builds)
         if: vars.OTA_PRODUCTION != 'off'
         run: |
           set -euo pipefail
           msg=$(git log -1 --format=%s)
-          eas update --channel production --environment production --message "$msg" --non-interactive
+          eas update --channel production --environment production --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
       - name: Remove google-services.json
         if: always()
         run: rm -f google-services.json GoogleService-Info.plist
