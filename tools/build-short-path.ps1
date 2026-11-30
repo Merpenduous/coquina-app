@@ -73,4 +73,16 @@ try {
 } finally {
     foreach ($n in $signing) { Remove-Item -Path "env:$n" -ErrorAction SilentlyContinue }
 }
+# The runtime fingerprint this bundle carries. An over-the-air update reaches it only when release.yml's update was
+# published for the same fingerprint (the publish log prints its runtime version), so record it with the build.
+$aab = Join-Path $Dir 'apps\mobile\android\app\build\outputs\bundle\release\app-release.aab'
+if ($code -eq 0 -and $Task -like 'bundle*' -and (Test-Path $aab)) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($aab)
+    try {
+        $e = $zip.GetEntry('base/assets/fingerprint')
+        if ($e) { $r = New-Object IO.StreamReader($e.Open()); try { Write-Host "Runtime fingerprint: $($r.ReadToEnd().Trim())" } finally { $r.Dispose() } }
+        else { Write-Host 'No runtime fingerprint in the bundle: over-the-air updates are off in this build.' }
+    } finally { $zip.Dispose() }
+}
 exit $code

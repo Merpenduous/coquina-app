@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1007;
+const BUILD = 1008;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -39,17 +39,12 @@ function webClientId(): string {
 
 const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
 
-/** The iPhone's Google sign-in URL scheme (REVERSED_CLIENT_ID in GoogleService-Info.plist, as codemagic.yaml added it
- * for Flutter). Not a secret. Empty when the plist is not here (Android-only builds on this PC). */
-function iosUrlScheme(): string {
-  try {
-    if (!existsSync(googleServicesPlist)) return '';
-    const m = /<key>REVERSED_CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(googleServicesPlist, 'utf8'));
-    return m?.[1]?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
+/** The iPhone's Google sign-in URL scheme: REVERSED_CLIENT_ID of the iOS app in Firebase recipe-14bb2, as it is in
+ * GoogleService-Info.plist (and as codemagic.yaml added it for Flutter). Not a secret: every iPhone build carries it as
+ * a URL scheme. A CONSTANT on purpose, never read from the plist: the plugin entry it goes into is part of the runtime
+ * fingerprint on BOTH platforms, and the plist is present for EAS (file variable GOOGLE_SERVICES_PLIST) but not for
+ * this PC's Android builds, so reading it made every published update miss every locally built store app. */
+const IOS_URL_SCHEME = 'com.googleusercontent.apps.235618445593-4t1daq5t9ro796dtoqfr74bh8v0f5fo6';
 
 export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   ...config,
@@ -71,9 +66,20 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
     webClientId: webClientId(),
     revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
-    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? '',
+    // The iPhone key is a constant, not an env variable: an env value that CI has and the PC does not would give the
+    // same app two runtime fingerprints (the whole config is hashed). RevenueCat app "Coquina (iPhone)".
+    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? 'appl_nlapnarDNmTPXbbSeIngBdwQsHC',
   },
-  updates: { url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
+  // Over-the-air updates (EAS Update). The channel is baked in HERE because store builds are made locally with Gradle
+  // (tools\build-short-path.ps1), not by EAS Build, which is what normally writes it: without it a build asks for
+  // updates with no channel and never gets one (2.0.0 (1005) shipped that way). The store app follows "production",
+  // the .dev app "preview"; release.yml publishes both on every merge. An EAS Build overrides this with eas.json's
+  // channel, which is the same name. runtimeVersion's fingerprint keeps an update off any build whose native side
+  // differs, so a native change needs a new store build and the update waits for it.
+  updates: {
+    url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4',
+    requestHeaders: { 'expo-channel-name': isDev ? 'preview' : 'production' },
+  },
   ios: {
     bundleIdentifier: id,
     buildNumber: String(BUILD),
@@ -159,15 +165,15 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
-    iosUrlScheme() === '' ? '@react-native-google-signin/google-signin' : ['@react-native-google-signin/google-signin', { iosUrlScheme: iosUrlScheme() }],
+    ['@react-native-google-signin/google-signin', { iosUrlScheme: IOS_URL_SCHEME }],
     // Sign in with Apple's sheet (iPhone only; nothing on Android).
     'expo-apple-authentication',
     // The iPhone Share Extension (targets/share), linked into the Xcode project at prebuild. iOS only.
     '@bacons/apple-targets',
-    // React Native Firebase on iOS needs static frameworks; Android matches Flutter's minSdk 26 / targetSdk 36.
+    // React Native Firebase on iOS needs DYNAMIC frameworks (Firebase 13+ is SPM-only and RNFB refuses SPM with static pods); Android matches Flutter's minSdk 26 / targetSdk 36.
     // Kotlin 2.4: firebase-auth 25 (Firebase BOM 35.2.0, React Native Firebase 27) ships Kotlin 2.4 metadata and does
     // not compile against React Native 0.88's default Kotlin 2.2.
-    ['expo-build-properties', { ios: { useFrameworks: 'static' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
+    ['expo-build-properties', { ios: { useFrameworks: 'dynamic' }, android: { minSdkVersion: 26, targetSdkVersion: 36, kotlinVersion: '2.4.0' } }],
     'expo-sqlite',
     // A recipe's photo from the photo library (Android's photo picker needs no permission; iOS asks once).
     ['expo-image-picker', { photosPermission: 'Coquina uses your photos only when you pick one for a recipe.', cameraPermission: 'Coquina uses the camera only when you snap a recipe.', microphonePermission: HANDS_FREE_MIC }],
