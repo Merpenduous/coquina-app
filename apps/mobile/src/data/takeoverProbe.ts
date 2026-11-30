@@ -7,7 +7,8 @@ import {
   type PreferenceValue,
   type RoomOpenResult,
 } from '@coquina/core';
-import { Directory, File } from 'expo-file-system';
+import { File } from 'expo-file-system';
+import { expoFiles } from './expoFiles';
 import { expoSql, openRecipeDb, openScratch } from './expoSql';
 import { phonePaths } from './phonePaths';
 
@@ -43,8 +44,7 @@ export async function runTakeoverProbe(): Promise<ProbeReport> {
   };
 
   try {
-    const dir = new Directory(`file://${paths.databasesDir}`);
-    if (!dir.exists) dir.create({ intermediates: true });
+    expoFiles.mkdirs(paths.databasesDir); // outside files/: expo-file-system alone cannot create it
     const raw = openRecipeDb(paths.databasesDir);
     try {
       const db = expoSql(raw);
