@@ -11,6 +11,7 @@ import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
 import { RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
+import { passFor, SimplifyMenu, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -64,7 +65,7 @@ export function RecipeScreen({
   const [simplifying, setSimplifying] = useState(false);
   const [furtherPasses, setFurtherPasses] = useState(0);
   const [furtherDone, setFurtherDone] = useState(false);
-  const [redidStale, setRedidStale] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
@@ -86,26 +87,44 @@ export function RecipeScreen({
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
   const canGoFurther = simplified && !simplifying && !furtherDone && furtherPasses < MAX_FURTHER_PASSES && (recipe.simplifiedSteps?.length ?? 0) > 0;
 
+  // Todd (2026-11-30): switching Simplify on opens the strength menu; only a pick changes the steps (one AI use).
   const setSimplify = (on: boolean): void => {
-    setSimplified(on);
-    if (!on || simplifying) return;
-    const saved = recipe.simplifiedSteps;
-    if (saved !== null) {
-      if (redidStale || !isStaleSimplification(saved.length, recipe.steps.length)) return;
-      setRedidStale(true);
+    if (simplifying) return;
+    if (!on) {
+      setSimplified(false);
+      return;
     }
+    setMenu(true);
+  };
+  const saved = recipe.simplifiedSteps;
+  const showSaved = saved !== null && saved.length > 0 && !isStaleSimplification(saved.length, recipe.steps.length)
+    ? () => {
+        setMenu(false);
+        setSimplified(true);
+      }
+    : null;
+
+  const runSimplify = (strength: SimplifyStrength): void => {
+    setMenu(false);
+    if (simplifying) return;
+    const pass = passFor(strength);
+    const hadSaved = recipe.simplifiedSteps !== null;
+    setSimplified(true);
     setSimplifying(true);
-    void ai
-      .simplify(recipe)
+    const failed = (): void => {
+      if (!hadSaved) setSimplified(false);
+      setNote("Couldn't simplify this recipe right now");
+    };
+    const job = pass === null ? ai.simplify(recipe) : ai.simplifyFurther(recipe, recipe.steps, pass);
+    void job
       .then((st) => {
+        if (st === null) return failed();
         data.recipes.setSimplified(id, st);
+        // Go further carries on from the strength picked: one bolder pass after Aggressive, none after Ruthless.
+        setFurtherPasses(pass === null ? 0 : pass - 1);
+        setFurtherDone(pass === 3);
       })
-      .catch(() => {
-        if (saved === null) {
-          setSimplified(false);
-          setNote("Couldn't simplify this recipe");
-        }
-      })
+      .catch(failed)
       .finally(() => setSimplifying(false));
   };
 
@@ -306,6 +325,7 @@ export function RecipeScreen({
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </View>
           )}
+          <SimplifyMenu visible={menu} onPick={runSimplify} onShowSaved={showSaved} onClose={() => setMenu(false)} />
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
