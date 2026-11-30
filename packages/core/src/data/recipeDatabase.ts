@@ -405,6 +405,7 @@ export class RecipeDatabase {
   clearAllTables(tables: readonly string[]): void {
     this.transaction(() => {
       for (const t of tables) this.write([t], `DELETE FROM ${q(t)}`);
+      if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
     this.sql.exec('VACUUM');
@@ -537,8 +538,41 @@ export class RecipeDao {
   }
 }
 
+/**
+ * Counted pantry items (2026-11-30) keep their count in a table of their own, `pantry_counts`, beside Room's tables.
+ * The `pantry` table is left exactly as Room's version 6 has it: a new column would fail Room's and Flutter's schema
+ * check and lock an older build out of the file, while a table they don't know is ignored by both.
+ */
+export const PANTRY_COUNTS_TABLE =
+  'CREATE TABLE IF NOT EXISTS `pantry_counts` (`id` TEXT NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`id`))';
+
 export class PantryDao {
-  constructor(private readonly db: RecipeDatabase) {}
+  constructor(private readonly db: RecipeDatabase) {
+    db.sql.exec(PANTRY_COUNTS_TABLE);
+  }
+
+  /** id -> count, for the counted items (a row with no count here is on the five bars). */
+  counts(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const r of this.db.sql.all('SELECT id, `count` FROM pantry_counts')) out.set(String(r['id']), Number(r['count']));
+    return out;
+  }
+
+  countOf(id: string): number | null {
+    const r = this.db.sql.all('SELECT `count` FROM pantry_counts WHERE id = ?', [id])[0];
+    return r === undefined ? null : Number(r['count']);
+  }
+
+  /** Sets (or, with null, clears) each item's count. Pantry watchers re-run. */
+  setCounts(entries: readonly (readonly [string, number | null])[]): void {
+    if (entries.length === 0) return;
+    this.db.transaction(() => {
+      for (const [id, count] of entries) {
+        if (count === null) this.db.write(['pantry'], 'DELETE FROM pantry_counts WHERE id = ?', [id]);
+        else this.db.write(['pantry'], 'INSERT OR REPLACE INTO pantry_counts (id, `count`) VALUES (?, ?)', [id, count]);
+      }
+    });
+  }
 
   observe(onValue: (rows: PantryEntity[]) => void): Closeable {
     return this.db.watch(['pantry'], () => this.db.select(PantryTable, 'SELECT * FROM pantry WHERE isDeleted = 0 ORDER BY category, name COLLATE NOCASE'), onValue);

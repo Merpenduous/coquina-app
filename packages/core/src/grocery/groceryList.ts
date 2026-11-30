@@ -12,7 +12,7 @@ import { FileText, type FilePort } from '../data/filePort';
 import { withLevel } from '../data/repositories';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { javaUrlEncode, kotlinTrim } from '../kotlin/strings';
-import { AISLES, groceryItem, pantryItem, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
+import { AISLES, groceryItem, pantryItem, withCount, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
 import type { UnitSystem } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
 import { PantryMatcher } from '../pantry/draw';
@@ -231,7 +231,10 @@ export function restockFromGrocery(data: DataContainer, item: GroceryItem): Pant
   const category = SpiceStarter.categoryOf(name);
   const same = pantryDuplicateOf(pantry, name, category) ?? PantryMatcher.bestFor(name, pantry);
   if (same !== null) {
-    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0 }]);
+    // A counted item gets as many as were bought ("3 cans black beans" = 3; anything else = 1).
+    const bought = item.unit === null && item.amount !== null && Number.isInteger(item.amount.min) && item.amount.min >= 1 && item.amount.min <= 50 ? item.amount.min : 1;
+    const full = same.count !== null ? withCount(same, same.count + bought) : withLevel(same, 'FULL');
+    data.pantry.upsert([{ ...full, usesSinceRestock: 0 }]);
     return { id: same.id, before: same };
   }
   const id = newId();

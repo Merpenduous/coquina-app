@@ -5,7 +5,7 @@
 import { GroceryMerger } from '../grocery/merger';
 import { kotlinDoubleCompare } from '../kotlin/numbers';
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
-import { pantryItemToString, type PantryCategory, type PantryItem } from '../model/models';
+import { pantryItemToString, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { reconciled, withFraction } from '../pantry/draw';
 import { STARTER_ID_PREFIX } from '../pantry/logic';
 import { compareStrings, sortedNatural } from './duplicates';
@@ -39,15 +39,18 @@ function merge(group: readonly PantryItem[]): PantryItem {
     const n = it.note === null ? null : kotlinTrim(it.note);
     return n === null || n === '' ? [] : [n];
   }))];
-  return withFraction(
-    {
-      ...keep,
-      category: withKeep.map((it) => it.category).find((c) => c !== 'OTHER') ?? keep.category,
-      note: notes.length === 0 ? null : notes.join(' · '),
-      usesSinceRestock: fullest.usesSinceRestock,
-    },
-    fullest.fraction,
-  );
+  const base = {
+    ...keep,
+    category: withKeep.map((it) => it.category).find((c) => c !== 'OTHER') ?? keep.category,
+    note: notes.length === 0 ? null : notes.join(' · '),
+    usesSinceRestock: fullest.usesSinceRestock,
+  };
+  // Counted (2026-11-30): two rows of beans, 2 cans and 1, are 3 cans; a bars row with some left counts as one.
+  if (group.some((it) => it.count !== null)) {
+    const total = group.map(reconciled).reduce((n, it) => n + (it.count ?? (it.level === 'OUT' ? 0 : 1)), 0);
+    return withCount(base, total);
+  }
+  return withFraction(base, fullest.fraction);
 }
 
 /** "Tidy pantry": only plurals, capitals, accents, punctuation and word order are ignored ("Paprika (smoked)" =

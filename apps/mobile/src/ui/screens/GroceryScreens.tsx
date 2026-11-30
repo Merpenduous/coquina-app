@@ -784,7 +784,8 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         scan = { pantry: r };
         known = r.known;
         setBars(5);
-        setNeedsAmount(true);
+        // A counted item (a can, a box) was one more: nothing to ask.
+        setNeedsAmount(!r.counted);
       } else {
         const r = await scanIntoGrocery(data, lookup, code, stores);
         scan = { grocery: r };
@@ -899,7 +900,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
             </View>
           </View>
         )}
-        {lastPantry !== null && (
+        {lastPantry !== null && !lastPantry.counted && (
           <>
             <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMuch(lastPantry.name)}</Text>
             <View style={{ flexDirection: 'row', gap: space.xs }}>

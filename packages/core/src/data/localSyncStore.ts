@@ -74,6 +74,7 @@ export class LocalSyncStore {
             updatedAt: p.updatedAt > o.updatedAt ? p.updatedAt : o.updatedAt, isDeleted: o.deleted, pendingSync: o.pendingSync, fraction: p.fraction,
           },
         ]);
+        this.db.pantry.setCounts([[p.id, p.count]]);
         return true;
       }
       case 'PLAN': {
@@ -148,6 +149,7 @@ export class LocalSyncStore {
               usesSinceRestock: toInt32(long('usesSinceRestock')),
               updatedAt: long('updatedAt'),
               fraction: Number(d['fraction']),
+              count: this.db.pantry.countOf(id),
             }),
           ),
         );
