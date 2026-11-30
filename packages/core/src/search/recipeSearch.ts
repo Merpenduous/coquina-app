@@ -242,8 +242,9 @@ export const RecipeSearchQueries = {
     ktList([...q.fields].sort((a, b) => SEARCH_FIELDS.indexOf(a) - SEARCH_FIELDS.indexOf(b))) +
     ktList(q.filters.map(RecipeFilters.toString).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))),
 
-  /** What the Filters button counts; the main row's own chips (Favorites, Ease, Time, Protein) are not counted. */
-  filterCount: (q: RecipeSearchQuery): number => q.filters.filter((f) => !RecipeFilters.sessionOnly(f) && f.kind !== 'Favorites').length,
+  /** What the Filters button counts: everything picked in the Filters sheet, Ease, Time and Protein included (they
+   * moved into the sheet, Todd's ask 2026-11-30). Favorites is the heart beside it and is not counted. */
+  filterCount: (q: RecipeSearchQuery): number => q.filters.filter((f) => f.kind !== 'Favorites').length,
 
   /** The main row's dropdowns hold one choice each: filter replaces any of kind; null clears that kind. */
   setOne: (q: RecipeSearchQuery, kind: RecipeFilter['kind'], filter: RecipeFilter | null): RecipeSearchQuery => ({
