@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icons';
 import { Text } from './typography';
 import { radius, space, useTheme } from './theme';
 
-const FACES: readonly IconName[] = ['emoticon-dead-outline', 'emoticon-sad-outline', 'emoticon-neutral-outline', 'emoticon-happy-outline', 'emoticon-excited-outline'];
+const FACES: readonly IconName[] = ['sentiment_very_dissatisfied_rounded', 'sentiment_dissatisfied_rounded', 'sentiment_neutral_rounded', 'sentiment_satisfied_rounded', 'sentiment_very_satisfied_rounded'];
 /** Red to green, one per face. */
 const FACE_COLORS = ['#D32F2F', '#EF6C00', '#F9A825', '#7CB342', '#2E7D32'] as const;
 const WORDS = ['did not like it', 'not great', 'it was OK', 'liked it', 'loved it'] as const;
@@ -64,7 +64,7 @@ export function EaseRow({ ease, onPick }: { ease: number | null; onPick: (stored
           >
             <View style={{ flexDirection: 'row' }}>
               {Array.from({ length: n }, (_, i) => (
-                <Icon key={i} name="emoticon-excited-outline" size={picked === l ? 30 : 26} color={on ? EASE_COLORS[n - 1]! : t.outlineVariant} />
+                <Icon key={i} name="sentiment_very_satisfied_rounded" size={picked === l ? 30 : 26} color={on ? EASE_COLORS[n - 1]! : t.outlineVariant} />
               ))}
             </View>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 14 }}>{EaseLevels.label(l)}</Text>
@@ -80,7 +80,7 @@ export function Checkbox({ checked }: { checked: boolean }) {
   const t = useTheme();
   return (
     <View style={[styles.box, { borderColor: checked ? t.primary : t.onSurfaceVariant, backgroundColor: checked ? t.primary : 'transparent' }]}>
-      {checked && <Icon name="check-bold" size={18} color={t.onPrimary} />}
+      {checked && <Icon name="check_rounded" size={18} color={t.onPrimary} />}
     </View>
   );
 }

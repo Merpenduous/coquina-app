@@ -95,13 +95,13 @@ export function LibraryScreen({
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginRight: space.sm }}>
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
-              <Icon name="cog-outline" size={28} color={ON_BRAND} />
+              <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={8} style={[styles.avatar, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
               {signedInName?.trim() ? (
                 <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 17 }}>{signedInName.trim()[0]!.toUpperCase()}</Text>
               ) : (
-                <Icon name="account" size={26} color={ON_BRAND} />
+                <Icon name="person_rounded" size={26} color={ON_BRAND} />
               )}
             </Pressable>
           </View>
@@ -116,7 +116,7 @@ export function LibraryScreen({
       )}
       <View style={styles.searchRow}>
         <View style={[styles.searchIcon]} pointerEvents="none">
-          <Icon name="magnify" size={26} color={t.onSurfaceVariant} />
+          <Icon name="search_rounded" size={26} color={t.onSurfaceVariant} />
         </View>
         <TextInput
           value={query.text}
@@ -137,7 +137,7 @@ export function LibraryScreen({
         </Pressable>
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Icon name="auto-fix" size={18} color={t.primary} />
+            <Icon name="auto_fix_high_rounded" size={18} color={t.primary} />
             <Text style={{ color: t.primary, fontWeight: '700' }}>Tidy up</Text>
           </View>
         </Pressable>
@@ -168,7 +168,7 @@ export function LibraryScreen({
         />
       )}
       <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
-        <Icon name="plus" size={34} color={t.onPrimary} />
+        <Icon name="add_rounded" size={34} color={t.onPrimary} />
       </Pressable>
     </View>
   );
@@ -202,9 +202,9 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
   };
   const drop = (kind: 'Ease' | 'Time' | 'Protein', label: string | null) =>
     label !== null ? (
-      <OutlineChip key={kind} label={label} icon="close" selected onPress={() => setQuery(RecipeSearchQueries.setOne(query, kind, null))} a11y={`${kind}: ${label}. Tap to take it off.`} />
+      <OutlineChip key={kind} label={label} icon="close_rounded" selected onPress={() => setQuery(RecipeSearchQueries.setOne(query, kind, null))} a11y={`${kind}: ${label}. Tap to take it off.`} />
     ) : (
-      <OutlineChip key={kind} label={kind} icon="menu-down" onPress={() => setMenu(kind)} a11y={`${kind} filter`} />
+      <OutlineChip key={kind} label={kind} icon="arrow_drop_down_rounded" onPress={() => setMenu(kind)} a11y={`${kind} filter`} />
     );
 
   return (
@@ -221,8 +221,8 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
         })}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
-        <OutlineChip label={count === 0 ? 'Filters' : `Filters · ${count}`} icon="tune-variant" selected={count > 0} onPress={() => setSheet(true)} a11y={count === 0 ? 'Filters' : `Filters, ${count} on`} />
-        <OutlineChip label="Favorites" icon="heart" selected={favorites} onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))} />
+        <OutlineChip label={count === 0 ? 'Filters' : `Filters · ${count}`} icon="tune_rounded" selected={count > 0} onPress={() => setSheet(true)} a11y={count === 0 ? 'Filters' : `Filters, ${count} on`} />
+        <OutlineChip label="Favorites" icon="favorite_rounded" selected={favorites} onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))} />
         {drop('Ease', ease === null ? null : EaseLevels.label(ease.level))}
         {drop('Time', time === null ? null : TimeBuckets.label(time.bucket))}
         {(proteins.length > 0 || protein !== null) && drop('Protein', protein === null ? null : protein.name)}
@@ -339,13 +339,13 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
         <RecipeTile recipe={recipe} size={width} />
         {recipe.favorite && (
           <View style={[styles.heart, { backgroundColor: 'rgba(255,255,255,0.92)' }]}>
-            <Icon name="heart" size={18} color={BRAND} />
+            <Icon name="favorite_rounded" size={18} color={BRAND} />
           </View>
         )}
         {recipe.rating !== null && recipe.rating > 0 && (
           <View style={[styles.stars, { backgroundColor: 'rgba(255,255,255,0.92)' }]} accessibilityLabel={`${recipe.rating} stars`}>
             {Array.from({ length: recipe.rating }, (_, i) => (
-              <Icon key={i} name="star" size={17} color={BRAND} />
+              <Icon key={i} name="star_rounded" size={17} color={BRAND} />
             ))}
           </View>
         )}
@@ -355,7 +355,7 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
       </Text>
       {meta !== '' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {time !== null && <Icon name="clock-outline" size={16} color={t.onSurfaceVariant} />}
+          {time !== null && <Icon name="schedule_rounded" size={16} color={t.onSurfaceVariant} />}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }} numberOfLines={1}>
             {meta}
           </Text>

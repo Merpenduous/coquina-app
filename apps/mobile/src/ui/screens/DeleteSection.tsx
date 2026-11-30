@@ -7,7 +7,8 @@ import { Text } from '../typography';
 import { deletionRunner, startDelete } from '../../services/accountDeletion';
 import type { Cloud } from '../../services/cloud';
 import { useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 export function DeleteSection({ data, auth, cloud, signedIn, onDeleted }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; signedIn: boolean; onDeleted: () => void }) {
   const t = useTheme();
@@ -50,7 +51,7 @@ export function DeleteSection({ data, auth, cloud, signedIn, onDeleted }: { data
         ACCOUNT AND DATA
       </Text>
       <Pressable onPress={confirm} disabled={working} accessibilityRole="button" accessibilityState={{ disabled: working }} style={[styles.button, { borderColor: t.error, opacity: working ? 0.5 : 1 }]}>
-        <Text style={{ color: t.error, fontWeight: '700' }}>🗑 {working ? 'Deleting…' : signedIn ? 'Delete account' : 'Delete data on this phone'}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="delete_forever_rounded" size={20} color={t.error} /><Text style={{ color: t.error, fontWeight: '700' }}>{working ? 'Deleting…' : signedIn ? 'Delete account' : 'Delete data on this phone'}</Text></View>
       </Pressable>
       <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
         {working && still ? DeleteWords.stillWorking : signedIn ? 'Removes your account, your cloud data and everything on this phone.' : "You're signed out, so this removes only what is on this phone."}

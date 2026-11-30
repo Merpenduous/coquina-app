@@ -36,7 +36,8 @@ import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { undoText } from './TidyScreens';
+import { undoText } from './TidyScreens';
+import { Checkbox } from '../faces';
 
 const TIDY_SIGN_IN = 'Sign in to use advanced features.';
 const TIDY_OFFLINE = "Can't reach advanced features right now. Connect to the internet and try again.";
@@ -84,7 +85,7 @@ function Tick({ on, label, onPress }: { on: boolean; label: string; onPress: () 
   const t = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
-      <Text style={{ color: on ? t.primary : t.onSurfaceVariant, fontSize: 20 }}>{on ? '☑' : '☐'}</Text>
+      <Checkbox checked={on} />
       <Text style={{ color: t.onSurface, flex: 1 }} numberOfLines={2}>
         {label}
       </Text>

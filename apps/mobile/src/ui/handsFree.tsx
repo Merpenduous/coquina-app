@@ -23,7 +23,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ToastAndroid } from 'react-native';
 import { Text } from './typography';
 import { phoneVoice } from '../../modules/coquina-voice';
-import { voicePack } from '../services/voice';
+import { voicePack } from '../services/voice';
+import { Icon } from './icons';
 
 const toast = (m: string): void => (Platform.OS === 'android' ? ToastAndroid.show(m, ToastAndroid.LONG) : Alert.alert(m));
 
@@ -172,7 +173,7 @@ export function useHandsFree(data: DataContainer, recipeId: string, natural: Nat
 export function HandsFreeButton({ on, onPress, color }: { on: boolean; onPress: () => void; color: string }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={on ? 'Stop hands-free' : 'Hands-free: control by voice'} accessibilityState={{ selected: on }} style={{ padding: 8 }}>
-      <Text style={{ color, fontSize: 20 }}>{on ? '🎙️' : '🎤'}</Text>
+      <Icon name={on ? 'mic_rounded' : 'mic_none_rounded'} size={24} color={color} />
     </Pressable>
   );
 }

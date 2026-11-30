@@ -27,7 +27,9 @@ import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';
 import { mealTrainReminders, notificationPermission } from '../../services/notifications';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
+import { Checkbox } from '../faces';
 
 // ------------------------------------------------------------------------------------------------ common
 
@@ -587,7 +589,7 @@ function MealTrainDetailScreen({ data, groups, delivery, trainId, onBack, onOpen
         ))}
         {canSeePrivate ? (
           <View style={[styles.card, { backgroundColor: t.surfaceContainerLow, borderColor: t.outlineVariant, gap: 4 }]}>
-            <Text style={{ color: t.onSurface, fontWeight: '700' }}>🏠 Drop-off (private)</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="home_rounded" size={20} color={t.onSurface} /><Text style={{ color: t.onSurface, fontWeight: '700' }}>Drop-off (private)</Text></View>
             <Text style={{ color: t.onSurface }}>Address: {train.address ?? 'not given yet'}</Text>
             <Text style={{ color: t.onSurface }}>Window: {train.dropoffWindow ?? 'any time'}</Text>
             {train.dropoffNotes !== null && <Text style={{ color: t.onSurface }}>Notes: {train.dropoffNotes}</Text>}
@@ -737,7 +739,7 @@ function DeliveryPart({ remote, train, dayRows, byDay, myIds, isOrganizer, canSe
       {(isOrganizer || isRecipient || canSeePrivate) && (
         <View style={[styles.card, { backgroundColor: t.surfaceContainerLow, borderColor: t.outlineVariant, gap: 4 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ color: t.onSurface, fontWeight: '700', flex: 1 }}>🚚 When and where</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}><Icon name="local_shipping_rounded" size={20} color={t.onSurface} /><Text style={{ color: t.onSurface, fontWeight: '700' }}>When and where</Text></View>
             {(isOrganizer || isRecipient) && <TextLink label="Edit" onPress={() => setForm('DETAILS')} />}
           </View>
           <Text style={{ color: t.onSurface }}>When: {info.window ?? 'not given yet'}</Text>
@@ -764,7 +766,7 @@ function DeliveryPart({ remote, train, dayRows, byDay, myIds, isOrganizer, canSe
         if (note === null && !isRecipient && !isOrganizer) return null;
         return (
           <View key={`note-${slot.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Text style={{ fontSize: 18 }}>🗒</Text>
+            <Icon name="sticky_note_2_outlined" size={22} color={t.onSurfaceVariant} />
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface }}>{MealTrainLogic.longDay(d)}</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{note ?? 'No delivery note'}</Text>
@@ -866,7 +868,7 @@ function ClaimSheet({ data, train, slots, day, message, onClaim }: {
                 {suggestions.map((r) => (
                   <Chip
                     key={r.id}
-                    label={`📖 ${r.title}`}
+                    label={r.title}
                     selected={r.id === recipeId}
                     onPress={() => {
                       if (recipeId === r.id) setRecipeId(null);
@@ -885,7 +887,7 @@ function ClaimSheet({ data, train, slots, day, message, onClaim }: {
           ))}
           {recipeId !== null && (
             <Pressable onPress={() => setAddToList(!addToList)} accessibilityRole="checkbox" accessibilityState={{ checked: addToList }} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm }}>
-              <Text style={{ fontSize: 20, color: t.primary }}>{addToList ? '☑' : '☐'}</Text>
+              <Checkbox checked={addToList} />
               <Text style={{ color: t.onSurface, flex: 1 }}>Add ingredients to my grocery list</Text>
             </Pressable>
           )}

@@ -25,7 +25,8 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Icon } from '../icons';
 
 const toast = (m: string): void => (Platform.OS === 'android' ? ToastAndroid.show(m, ToastAndroid.LONG) : Alert.alert(m));
 
@@ -252,7 +253,7 @@ function IdeaRow({ idea: i, vote, busy, admin, onVote, onManage, onMore }: { ide
       </View>
       {onMore !== null && (
         <Pressable onPress={onMore} accessibilityRole="button" accessibilityLabel="Report or block" hitSlop={8} style={{ padding: 6 }}>
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 18 }}>⋮</Text>
+          <Icon name="more_vert_rounded" size={22} color={t.onSurfaceVariant} />
         </Pressable>
       )}
     </Pressable>

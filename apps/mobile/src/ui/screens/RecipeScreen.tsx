@@ -164,7 +164,7 @@ export function RecipeScreen({
     data.recipes.toggleFavorite(recipe.id);
   };
   const favoriteLabel = recipe.favorite ? 'Remove from favorites' : 'Add to favorites';
-  const heart: IconName = recipe.favorite ? 'heart' : 'heart-outline';
+  const heart: IconName = recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded';
   const stats: Array<[string, number]> = [];
   for (const [label, m] of [['Prep', recipe.prepMinutes], ['Cook', recipe.cookMinutes], ['Total', effectiveTotalMinutes(recipe)]] as Array<[string, number | null]>) {
     if (m !== null && m > 0) stats.push([label, m]);
@@ -179,7 +179,7 @@ export function RecipeScreen({
           right={
             <View style={{ flexDirection: 'row' }}>
               <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share recipe" hitSlop={8} style={{ paddingHorizontal: space.sm }}>
-                <Icon name="export-variant" size={26} color={t.onSurface} />
+                <Icon name="ios_share_rounded" size={26} color={t.onSurface} />
               </Pressable>
               <Pressable onPress={toggleFavorite} accessibilityRole="button" accessibilityLabel={favoriteLabel} hitSlop={8} style={{ paddingHorizontal: space.sm }}>
                 <Icon name={heart} size={26} color={t.primary} />
@@ -194,9 +194,9 @@ export function RecipeScreen({
           <View>
             <Image source={src} style={styles.hero} accessibilityIgnoresInvertColors />
             <View style={styles.heroButtons}>
-              <HeroButton icon="arrow-left" label="Back" onPress={onBack} color={t.onSurface} />
+              <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
-              <HeroButton icon="export-variant" label="Share recipe" onPress={share} color={t.onSurface} />
+              <HeroButton icon="ios_share_rounded" label="Share recipe" onPress={share} color={t.onSurface} />
               <HeroButton icon={heart} label={favoriteLabel} onPress={toggleFavorite} color={recipe.favorite ? t.primary : t.onSurface} />
               <FeedbackButton screen="Recipe" color={t.onSurface} pill="#FFFFFF" />
             </View>
@@ -235,7 +235,7 @@ export function RecipeScreen({
             <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginRight: space.sm }}>Protein</Text>
             <Pressable onPress={() => setProteinMenu(true)} accessibilityRole="button" accessibilityLabel="Change the main protein" style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm }}>
               <Text style={{ color: t.primary, fontWeight: '700', fontSize: 17 }}>{recipe.protein === null ? `${ProteinGuess.of(recipe)} (guessed)` : ProteinGuess.of(recipe)}</Text>
-              <Icon name="menu-down" size={26} color={t.primary} />
+              <Icon name="arrow_drop_down_rounded" size={26} color={t.primary} />
             </Pressable>
           </View>
           <PickMenu
@@ -263,11 +263,11 @@ export function RecipeScreen({
             {base !== null && shownServings !== null && (
               <View style={styles.stepper}>
                 <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityRole="button" accessibilityLabel="Fewer servings" style={[styles.round, { borderColor: t.onSurface }]}>
-                  <Icon name="minus" size={24} color={t.onSurface} />
+                  <Icon name="remove_rounded" size={24} color={t.onSurface} />
                 </Pressable>
                 <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700' }}>Serves {shownServings}</Text>
                 <Pressable onPress={() => setServings(shownServings + 1)} accessibilityRole="button" accessibilityLabel="More servings" style={[styles.round, { borderColor: t.onSurface }]}>
-                  <Icon name="plus" size={24} color={t.onSurface} />
+                  <Icon name="add_rounded" size={24} color={t.onSurface} />
                 </Pressable>
               </View>
             )}
@@ -376,7 +376,7 @@ export function RecipeScreen({
       {steps.length > 0 && (
         // Flutter's FloatingActionButton.extended: "Start cooking" with the ladle, bottom right over the page.
         <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-          <Icon name="silverware-spoon" size={28} color={t.onPrimary} />
+          <Icon name="soup_kitchen_rounded" size={28} color={t.onPrimary} />
           <Text style={{ color: t.onPrimary, fontSize: 20, fontWeight: '800' }}>Start cooking</Text>
         </Pressable>
       )}

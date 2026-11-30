@@ -10,7 +10,8 @@ import { Text } from '../typography';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
 import { Button } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Checkbox } from '../faces';
 
 export const EXPORT_LABEL = 'Export my recipes';
 export const EXPORT_BODY = 'One file with every recipe, photo, rating, note and cook. Keep it safe, or open it in Coquina on another phone.';
@@ -71,7 +72,7 @@ export function ExportDialog({ data, onClose }: { data: DataContainer; onClose: 
     case 'Options': {
       const tick = (label: string, on: boolean, set: (v: boolean) => void) => (
         <Pressable onPress={() => set(!on)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 6 }}>
-          <Text style={{ fontSize: 22, color: t.primary }}>{on ? '☑' : '☐'}</Text>
+          <Checkbox checked={on} />
           <Text style={{ color: t.onSurface, fontSize: 16 }}>{label}</Text>
         </Pressable>
       );

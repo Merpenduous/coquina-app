@@ -43,7 +43,8 @@ import { applyCoquinaExtras, fileImportsFor, importCopiesDir } from '../../servi
 import { learnedFormats } from '../../services/learnedFormats';
 import { useStateFlow } from '../hooks';
 import { BackBar, Button } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+import { Checkbox } from '../faces';
 
 const GONE = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
 const READABLE: readonly string[] = [
@@ -642,7 +643,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
           <Note bold="Can't import this." text={state.message} warn />
           {state.canLearn === true && canAsk && (
             <>
-              <Button label="✨ Learn this layout" onPress={() => void learn()} />
+              <Button label="Learn this layout" onPress={() => void learn()} />
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                 Advanced features work out how this file is laid out (1 use, once). Coquina remembers it, so files like this one are read on your phone after that, for everyone.
               </Text>
@@ -793,7 +794,7 @@ function RowView({ row, checked, open, onToggle, onToggleOpen, thumb }: { row: R
     <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.outlineVariant }}>
       <View style={[styles.row, { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md }]}>
         <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={r.title} style={[styles.row, { flex: 1, gap: space.md }]}>
-          <Text style={{ fontSize: 22, color: t.primary }}>{checked ? '☑' : '☐'}</Text>
+          <Checkbox checked={checked} />
           <Thumb recipe={r} thumb={thumb} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }} numberOfLines={2}>

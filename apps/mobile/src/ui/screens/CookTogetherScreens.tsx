@@ -22,7 +22,8 @@ import { Text } from '../typography';
 import { BackBar, Button } from '../components';
 import { useObserved } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { CookScreen } from './CookScreen';
+import { CookScreen } from './CookScreen';
+import { Icon } from '../icons';
 
 export const CookTogetherText = {
   start: 'Cook Together',
@@ -245,7 +246,7 @@ function ProgressRow({ p, stuck, isMe }: { p: CookProgress; stuck: boolean; isMe
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{label}</Text>
         {stuck && <Text style={{ color: t.tertiary, fontSize: 13, fontWeight: '600' }}>{CookTogetherText.stuck}</Text>}
       </View>
-      {p.done && <Text style={{ color: t.primary, fontSize: 24, marginLeft: space.md }} accessibilityLabel="Done">✓</Text>}
+      {p.done && <View style={{ marginLeft: space.md }}><Icon name="check_circle_rounded" size={26} color={t.primary} label="Done" /></View>}
     </View>
   );
 }

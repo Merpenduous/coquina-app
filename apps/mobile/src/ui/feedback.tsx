@@ -26,7 +26,8 @@ import { Text, TextInput } from './typography';
 import { currentDeviceInfo, feedbackSender, feedbackStatus } from '../services/feedbackRemote';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
-import { radius, space, useTheme } from './theme';
+import { radius, space, useTheme } from './theme';
+import { Icon } from './icons';
 
 /** The screen whose Feedback pill was tapped; null = the sheet is closed. */
 const openFor = new MutableStateFlow<string | null>(null);
@@ -101,7 +102,7 @@ function Check({ checked, label, onToggle }: { checked: boolean; label: string; 
   return (
     <Pressable onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked }} style={styles.checkRow}>
       <View style={[styles.box, { borderColor: t.primary, backgroundColor: checked ? t.primary : 'transparent' }]}>
-        {checked && <Text style={{ color: t.onPrimary, fontSize: 13, fontWeight: '700' }}>✓</Text>}
+        {checked && <Icon name="check_rounded" size={16} color={t.onPrimary} />}
       </View>
       <Text style={{ color: t.onSurface, flex: 1 }}>{label}</Text>
     </Pressable>
@@ -159,7 +160,7 @@ function FeedbackSheet({
         <Text style={[styles.title, { color: t.onSurface }]}>SEND FEEDBACK</Text>
         {onOpenIdeas !== undefined && (
           <Pressable onPress={onOpenIdeas} accessibilityRole="link">
-            <Text style={{ color: t.primary, fontWeight: '600' }}>💡 Ideas from everyone</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="lightbulb_outline_rounded" size={18} color={t.primary} /><Text style={{ color: t.primary, fontWeight: '600' }}>Ideas from everyone</Text></View>
           </Pressable>
         )}
         {sent ? (
