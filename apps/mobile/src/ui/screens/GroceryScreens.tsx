@@ -572,11 +572,11 @@ export function ListScreen({
           <View style={{ flexDirection: 'row' }}>
             {state.loaded && !GroceryUi.isEmpty(state) && (
               <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 18 }}>🧹</Text>
+                <Icon name="broom" size={26} color="#FFFFFF" />
               </Pressable>
             )}
             <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 18 }}>⤴</Text>
+              <Icon name="share-variant-outline" size={26} color="#FFFFFF" />
             </Pressable>
           </View>
         }

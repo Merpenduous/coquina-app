@@ -398,7 +398,7 @@ export default function App() {
             const selected = name === tab;
             return (
               <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} style={styles.tab}>
-                <View style={[styles.pill, { backgroundColor: selected ? BRAND : 'transparent' }]}>
+                <View key={selected ? 'on' : 'off'} style={[styles.pill, { backgroundColor: selected ? BRAND : 'transparent' }]}>
                   <Icon name={selected ? selectedIcon : icon} size={26} color={selected ? ON_BRAND : t.onSurfaceVariant} />
                 </View>
                 <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 14, fontWeight: selected ? '700' : '400' }}>{name}</Text>
@@ -417,5 +417,5 @@ const styles = StyleSheet.create({
   errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
   tabs: { flexDirection: 'row', paddingTop: space.md, paddingBottom: space.lg },
   tab: { flex: 1, alignItems: 'center', gap: 4 },
-  pill: { borderRadius: 999, width: 64, height: 36, alignItems: 'center', justifyContent: 'center' },
+  pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: 36, alignItems: 'center', justifyContent: 'center' },
 });
