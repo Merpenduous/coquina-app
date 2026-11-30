@@ -22,10 +22,11 @@ import {
   type Safety,
 } from '@coquina/core';
 import { IdeasScreen } from './screens/IdeasScreen';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './typography';
-import { currentDeviceInfo, feedbackSender, feedbackStatus } from '../services/feedbackRemote';
+import { currentDeviceInfo, feedbackStatus, sendFeedbackDoc } from '../services/feedbackRemote';
+import { discardFeedbackImages, FEEDBACK_IMAGES_MAX, pickFeedbackImages, uploadFeedbackImages } from '../services/feedbackImages';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
 import { radius, space, useTheme } from './theme';
@@ -88,7 +89,17 @@ export function FeedbackHost({ auth, ideas, agreements, safety }: { auth: AuthSe
         <FeedbackSheet
           screen={screen}
           onDone={close}
-          onSend={(type, message) => feedbackSender.send(FeedbackPayloads.build(type, message, screen, true, currentDeviceInfo(), auth.signedInUser.value))}
+          onSend={async (type, message, images) => {
+            const sender = auth.signedInUser.value;
+            const { result, id } = sendFeedbackDoc(FeedbackPayloads.build(type, message, screen, true, currentDeviceInfo(), sender));
+            // Screenshots only with an account (the storage rules need the sender's uid); private to Todd.
+            if (result.kind !== 'Sent' || id === null || sender === null || images.length === 0) {
+              discardFeedbackImages(images);
+              return { result, images: null };
+            }
+            return { result, images: uploadFeedbackImages(sender.uid, id, images) };
+          }}
+          canAttach={user !== null}
           ideasBoard={board === null ? undefined : <IdeasScreen auth={auth} ideas={board.ideas} safety={board.safety} agreements={board.agreements} onBack={null} />}
           onPostIdea={user === null || board === null ? undefined : (m) => postAsIdea(auth, board.ideas, board.agreements, m)}
         />
@@ -103,9 +114,13 @@ function FeedbackSheet({
   onDone,
   ideasBoard,
   onPostIdea,
+  canAttach,
 }: {
   screen: string;
-  onSend: (type: FeedbackType, message: string) => Promise<FeedbackSendResult>;
+  /** images: file:// uris of shrunk screenshots; answers how many of them were uploaded (null = none to send). */
+  onSend: (type: FeedbackType, message: string, images: readonly string[]) => Promise<{ result: FeedbackSendResult; images: Promise<number> | null }>;
+  /** Signed in: screenshots may be attached (Todd, 2026-11-30). */
+  canAttach: boolean;
   onDone: () => void;
   /** The Ideas tab's content (see and vote); undefined = no tabs. */
   ideasBoard?: ReactNode;
@@ -120,19 +135,49 @@ function FeedbackSheet({
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [postNote, setPostNote] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  // Shrunk copies left behind when the sheet closes unsent.
+  const pending = useRef<string[]>([]);
+  pending.current = sent ? [] : images;
+  useEffect(() => () => discardFeedbackImages(pending.current), []);
+
+  const addImages = async (): Promise<void> => {
+    setPicking(true);
+    try {
+      const more = await pickFeedbackImages(FEEDBACK_IMAGES_MAX - images.length);
+      setImages((l) => [...l, ...more].slice(0, FEEDBACK_IMAGES_MAX));
+    } catch {
+      setProblem("Couldn't add that picture.");
+    } finally {
+      setPicking(false);
+    }
+  };
   const tooLong = message.length > FeedbackLimits.MESSAGE_MAX;
 
   const send = async (): Promise<void> => {
     setSending(true);
     let r: FeedbackSendResult;
+    let uploads: Promise<number> | null = null;
     try {
-      r = await onSend(type, message);
+      const out = await onSend(type, message, images);
+      r = out.result;
+      uploads = out.images;
     } catch {
       r = { kind: 'Failed', message: FeedbackMessages.FAILED };
     }
     setSending(false);
     if (r.kind === 'Sent') setSent(true);
     else setProblem(r.message);
+    if (uploads !== null) {
+      const total = images.length;
+      setImageNote(`Sending ${total === 1 ? 'the screenshot' : `${total} screenshots`}…`);
+      void uploads.then(
+        (n) => setImageNote(n === total ? (total === 1 ? 'Screenshot sent.' : 'Screenshots sent.') : n === 0 ? "Couldn't send the screenshots. Check your connection." : `Sent ${n} of ${total} screenshots.`),
+        () => setImageNote("Couldn't send the screenshots. Check your connection."),
+      );
+    }
     if (r.kind !== 'Sent' || onPostIdea === undefined) return;
     let note: string;
     try {
@@ -173,6 +218,7 @@ function FeedbackSheet({
             <>
               <Text style={{ color: t.primary, fontSize: 18, fontWeight: '600' }}>{FeedbackMessages.THANKS}</Text>
               <Text style={{ color: t.onSurfaceVariant }}>We read every one. It goes out as soon as you&apos;re online.</Text>
+              {imageNote !== null && <Text style={{ color: t.onSurface }}>{imageNote}</Text>}
               {postNote !== null && <Text style={{ color: t.onSurface }}>{postNote}</Text>}
             {ideasBoard !== undefined && onPostIdea === undefined && <Text style={{ color: t.onSurface }}>Not posted to the Ideas board: sign in first.</Text>}
               {ideasBoard !== undefined && <SheetButton label="See ideas and vote" onPress={() => setTab('ideas')} />}
@@ -211,6 +257,40 @@ function FeedbackSheet({
                   {message.length} / {FeedbackLimits.MESSAGE_MAX}
                 </Text>
               </View>
+              {canAttach ? (
+                <View style={{ gap: space.sm }}>
+                  {images.length > 0 && (
+                    <View style={{ flexDirection: 'row', gap: space.sm }}>
+                      {images.map((u) => (
+                        <View key={u}>
+                          <Image source={{ uri: u }} style={styles.thumb} accessibilityLabel="Attached screenshot" />
+                          <Pressable
+                            onPress={() => {
+                              discardFeedbackImages([u]);
+                              setImages((l) => l.filter((x) => x !== u));
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel="Remove this screenshot"
+                            hitSlop={8}
+                            style={[styles.thumbX, { backgroundColor: t.surface }]}
+                          >
+                            <Icon name="close_rounded" size={16} color={t.onSurface} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  {images.length < FEEDBACK_IMAGES_MAX && (
+                    <Pressable onPress={() => void addImages()} disabled={picking} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }}>
+                      {picking ? <ActivityIndicator size="small" color={t.primary} /> : <Icon name="add_rounded" size={20} color={t.primary} />}
+                      <Text style={{ color: t.primary, fontWeight: '600' }}>{images.length === 0 ? 'Add screenshots (up to 3)' : 'Add another'}</Text>
+                    </Pressable>
+                  )}
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Screenshots go to us only. They are never shown on the Ideas board, and are deleted after 90 days.</Text>
+                </View>
+              ) : (
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Sign in under Settings to attach screenshots.</Text>
+              )}
               {ideasBoard !== undefined && onPostIdea === undefined && (
                 // 2026-11-30: signed-out feedback reached Todd but never the board, with nothing saying so.
                 <Text style={{ color: t.onSurface, fontSize: 13 }}>You&apos;re not signed in, so this goes to us only and won&apos;t show on the Ideas board for voting. Sign in under Settings to post and vote.</Text>
@@ -294,6 +374,8 @@ export function YourFeedbackSection({ uid }: { uid: string }) {
 }
 
 const styles = StyleSheet.create({
+  thumb: { width: 72, height: 72, borderRadius: radius.md, backgroundColor: 'rgba(127,127,127,0.2)' },
+  thumbX: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', elevation: 2 },
   pill: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, marginLeft: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
   sheet: { maxHeight: '88%', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl },
