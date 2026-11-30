@@ -85,6 +85,7 @@ export * from './misc/boundedCache';
 export * from './misc/accountDeletion';
 export * from './kotlin/stateFlow';
 export * from './cloud/advancedFeature';
+export * from './cloud/advancedAccount';
 export * from './photo/photoPath';
 export * from './snap/snap';
 export * from './cloud/cloudFakes';
