@@ -362,7 +362,7 @@ export function RecipeScreen({
           )}
 
           <View style={styles.actions}>
-            {/* Add to a day, Add to grocery list and Sounds good moved into the + button by Start cooking (Todd 2026-11-30). */}
+            {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             {extra?.(recipe)}
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
@@ -382,7 +382,7 @@ export function RecipeScreen({
         </View>
       )}
       <RecipeFlash message={flash} setMessage={setFlash} />
-      {/* Todd (2026-11-30): bottom right, the + (Add to a day, grocery list, Sounds good, favorite, Share, Adapt)
+      {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">
         <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} />

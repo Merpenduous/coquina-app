@@ -1,7 +1,8 @@
 // Todd's changes (2026-11-30): one + button at the bottom right of the recipe page, just above Start cooking, that
-// pops up everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Add to
-// grocery list (grocery.addRecipeOnce), Sounds good (the family's wishes, the thumb Flutter's SoundsGoodButton used),
-// the favourite heart, Share, and Adapt to my preferences (from under Simplify). It went through a chef's hat (beside
+// pops up everything you do with a recipe besides cooking it: Add to a day (the plan's own AddToDay sheet), Sounds
+// good (the family's wishes, the thumb Flutter's SoundsGoodButton used), the favourite heart, Share, and Adapt to my
+// preferences (from under Simplify). No Add to grocery list: Todd (2026-11-30), "in a recipe, you shouldn't add to
+// grocery list - that happens from meal plan". It went through a chef's hat (beside
 // Feedback, then white with red lines) before Todd settled on "a plus sign (red background, white plus)" "above the
 // ladle". What happened shows for a few seconds just above the buttons.
 import { type DataContainer, type Recipe } from '@coquina/core';
@@ -19,7 +20,7 @@ export const FAB_SIZE = 72;
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
 
-/** The + at the bottom right, above Start cooking. onMessage gets what happened ("Added to your grocery list.", ...). */
+/** The + at the bottom right, above Start cooking. onMessage gets what happened ("Added to favorites.", ...). */
 export function RecipeActions({
   data,
   recipe,
@@ -55,10 +56,6 @@ export function RecipeActions({
     close();
     run();
   };
-  const addToList = (): void => {
-    const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
-    onMessage(added ? 'Added to your grocery list.' : 'Already on your grocery list.');
-  };
   const wish = (): void => {
     if (soundsGood === null) {
       onMessage('Sounds good shares a recipe with your family. Sign in and join a family to use it.');
@@ -77,7 +74,7 @@ export function RecipeActions({
         ref={anchor}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel="Recipe actions: add to a day, grocery list, Sounds good, favorite, share"
+        accessibilityLabel="Recipe actions: add to a day, Sounds good, favorite, share"
         style={({ pressed }) => [styles.button, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
         <Icon name="add_rounded" size={48} color={t.onPrimary} />
@@ -87,7 +84,6 @@ export function RecipeActions({
         <Pressable style={styles.scrim} onPress={close} accessibilityLabel="Close" onLayout={(e) => setModalH(e.nativeEvent.layout.height)} />
         <View style={[styles.menu, { bottom: modalH !== null && anchorY !== null ? modalH - anchorY + space.sm : space.lg + FAB_SIZE + space.sm, backgroundColor: t.surface }]}>
           <MenuRow icon="calendar_month_rounded" label="Add to a day" onPress={pick(() => setDay(true))} />
-          <MenuRow icon="shopping_cart_rounded" label="Add to grocery list" onPress={pick(addToList)} />
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
