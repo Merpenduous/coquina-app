@@ -163,7 +163,8 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                         />
                       </View>
                     )}
-                    {m.uid !== me && (iOwn || m.uid !== owner) && (
+                    {/* Todd (2026-12-01): only the owner removes people (leaveFamily refuses anyone else). */}
+                    {iOwn && m.uid !== me && (
                       <Pressable
                         onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
                         accessibilityRole="button"
@@ -199,9 +200,11 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                     <Text style={{ color: t.onSurface, fontWeight: '600' }}>Advanced features for the whole family</Text>
                     <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                       {f.advancedOff ? "Off for everyone in the family, you included. Nothing is sent from anyone's phone." : "On. Turning this off hides clean up, simplify, organize and the rest for everyone in the family, you included."}
+                      {iOwn ? '' : " Only the family's owner can change this."}
                     </Text>
                   </View>
-                  <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} />
+                  {/* Todd (2026-12-01): only the owner changes people's permissions; others see the state. */}
+                  {iOwn ? <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} /> : <Text style={{ color: t.onSurfaceVariant }}>{f.advancedOff ? 'Off' : 'On'}</Text>}
                 </View>
 
                 {renaming === null ? (
