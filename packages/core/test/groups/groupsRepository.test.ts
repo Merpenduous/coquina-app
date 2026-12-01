@@ -356,3 +356,12 @@ test('a shared recipe round-trips; deleted is hidden; votes parse 1..5', () => {
   expect(GroupDocs.parseVote({ stars: 4, at: 1 })).toBe(4);
   expect(GroupDocs.parseVote({ stars: 7 })).toBeNull();
 });
+
+test('recipesFresh reads a group nobody has open (Copy to duplicate check)', async () => {
+  auth.setUser(ann);
+  const g = ok(await groups.create('Supper club'));
+  remote.putRecipe(groupRecipe(g.id, recipe('x', 'Pie'), 'bob', { ownerName: 'Bob', sharedAt: 1, votes: {} }));
+  expect(groups.recipesNow(g.id)).toEqual([]);
+  const fresh = await groups.recipesFresh(g.id);
+  expect(fresh.map((it) => it.recipe.title)).toEqual(['Pie']);
+});

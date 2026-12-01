@@ -20,6 +20,8 @@ export interface FriendGroup {
 
 /** The family box or a friend group's box that Recipes is showing (family photos and Rate follow it). */
 export const showingBox = new MutableStateFlow<FamilyBox | null>(null);
+/** The friend groups the signed-in person is in, live (Copy to lists them). */
+export const friendGroupsNow = new MutableStateFlow<readonly FriendGroup[]>([]);
 
 const FUNCTIONS_REGION = 'us-central1';
 const DIDNT_WORK = "That didn't work. Try again.";
@@ -125,6 +127,7 @@ export class FriendGroupsService {
       if (f !== null) out.push({ id, family: f, ownerUid: FamilyOwners.ownerOf(w.raw), box: w.box });
     }
     this.groupsFlow.value = out.sort((a, b) => a.family.name.localeCompare(b.family.name));
+    friendGroupsNow.value = this.groupsFlow.value;
   }
 
   /** Starts one (needs a pack, like a family); returns its id. */

@@ -7,6 +7,7 @@ import { AiCallErrors, AiCallException, AiResponses, FunctionsAiGateway, type Ai
 import { LocalDate } from '../../src/kotlin/time';
 
 type Answer = (name: string, data: Record<string, unknown> | null) => unknown;
+const RID = '0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
 
 function gateway(answer: Answer, o: { signedIn?: boolean; retryDelays?: number[] } = {}) {
   const calls: [string, Record<string, unknown> | null][] = [];
@@ -16,7 +17,7 @@ function gateway(answer: Answer, o: { signedIn?: boolean; retryDelays?: number[]
       return answer(name, data);
     },
     () => o.signedIn ?? true,
-    { retryDelays: o.retryDelays ?? [] },
+    { retryDelays: o.retryDelays ?? [], newRequestId: () => RID },
   );
   return { calls, gw };
 }
@@ -27,7 +28,7 @@ const fail = (e: AiCallError): Answer => () => {
 test('ok answer maps text and remaining', async () => {
   const { calls, gw } = gateway(() => ({ ok: true, text: '{"steps":[]}', remaining: 18, resetsOn: '2026-12-01' }));
   expect(await gw.ask('SIMPLIFY', '{"title":"Soup"}')).toEqual(AiResults.ok('{"steps":[]}', 18));
-  expect(calls).toEqual([[FunctionsAiGateway.aiRequest, { kind: 'simplify', payload: '{"title":"Soup"}' }]]);
+  expect(calls).toEqual([[FunctionsAiGateway.aiRequest, { kind: 'simplify', payload: '{"title":"Soup"}', requestId: RID }]]);
 });
 
 test('limit answer keeps the server message and reset date', async () => {
@@ -88,24 +89,24 @@ test('unavailable details tell refused from model down from offline; codes map l
   expect(AiCallErrors.mapCode('weird')).toBe('OTHER');
 });
 
-test('a passing blip is tried again; a refused answer or a timeout never', async () => {
-  for (const blip of ['UNAVAILABLE', 'MODEL_DOWN'] as const) {
-    let n = 0;
-    const { calls, gw } = gateway(() => {
-      if (++n < 3) throw new AiCallException(blip);
-      return { ok: true, text: 'x', remaining: 3 };
-    }, { retryDelays: [0, 0] });
-    expect(await gw.ask('TIDY', '{}')).toEqual(AiResults.ok('x', 3));
-    expect(calls.length).toBe(3);
-  }
-  for (const once of ['REFUSED', 'TIMEOUT', 'RESOURCE_EXHAUSTED'] as const) {
+test('a passing blip is tried again with the same requestId; a refused answer, model down or a timeout never', async () => {
+  let n = 0;
+  const { calls, gw } = gateway(() => {
+    if (++n < 3) throw new AiCallException('UNAVAILABLE');
+    return { ok: true, text: 'x', remaining: 3 };
+  }, { retryDelays: [0, 0] });
+  expect(await gw.ask('TIDY', '{}')).toEqual(AiResults.ok('x', 3));
+  expect(calls.length).toBe(3);
+  // Todd 2026-12-01: every retry carries the first call's requestId, so the server charges it once.
+  expect(new Set(calls.map((c) => c[1]?.['requestId']))).toEqual(new Set([RID]));
+  for (const once of ['REFUSED', 'TIMEOUT', 'RESOURCE_EXHAUSTED', 'MODEL_DOWN'] as const) {
     const { calls, gw } = gateway(fail(once), { retryDelays: [0, 0] });
     await gw.ask('TIDY', '{}');
     expect(calls.length).toBe(1);
   }
   const down = gateway(fail('MODEL_DOWN'), { retryDelays: [0, 0] });
   expect(await down.gw.ask('TIDY', '{}')).toEqual(AiResults.error(FunctionsAiGateway.modelDownMessage));
-  expect(down.calls.length).toBe(3);
+  expect(down.calls.length).toBe(1);
   expect(FunctionsAiGateway.appRetryDelays.length).toBeGreaterThan(0);
 });
 
@@ -160,7 +161,7 @@ test('quota unknown on failure', async () => {
 test('adapt is sent as adapt, and an older server says not switched on yet', async () => {
   const { calls, gw } = gateway(() => ({ ok: true, text: '{}', remaining: 4 }));
   expect(await gw.ask('ADAPT', '{"title":"Soup"}')).toEqual(AiResults.ok('{}', 4));
-  expect(calls[0]![1]).toEqual({ kind: 'adapt', payload: '{"title":"Soup"}' });
+  expect(calls[0]![1]).toEqual({ kind: 'adapt', payload: '{"title":"Soup"}', requestId: RID });
   for (const e of ['INVALID_ARGUMENT', 'NOT_DEPLOYED'] as const) {
     expect(await gateway(fail(e)).gw.ask('ADAPT', '{}')).toEqual(AiResults.error(FunctionsAiGateway.notOnYetMessage));
   }
@@ -189,17 +190,28 @@ test('a bulk gateway sends bulk: everything with each request and quota read; a 
       return name === FunctionsAiGateway.getQuota ? { used: 3, limit: 5003, plus: true, source: 'family', ledger: true, balance: 0 } : { ok: true, text: '{}', remaining: 4999 };
     },
     () => true,
-    { bulk: 'everything' },
+    { bulk: 'everything', newRequestId: () => RID },
   );
   expect(await gw.ask('TIDY', '{"t":1}')).toEqual(AiResults.ok('{}', 4999));
   const q = await gw.remaining();
   expect(q !== null && AiQuotas.remaining(q)).toBe(5000);
   expect(q?.dailyLimit).toBeNull();
   expect(calls).toEqual([
-    [FunctionsAiGateway.aiRequest, { kind: 'tidy', payload: '{"t":1}', bulk: 'everything' }],
+    [FunctionsAiGateway.aiRequest, { kind: 'tidy', payload: '{"t":1}', requestId: RID, bulk: 'everything' }],
     [FunctionsAiGateway.getQuota, { bulk: 'everything' }],
   ]);
   const plain = gateway(() => ({ used: 1, limit: 2, plus: true }));
   await plain.gw.remaining();
   expect(plain.calls).toEqual([[FunctionsAiGateway.getQuota, null]]);
+});
+
+test('each ask gets its own requestId by default (a version-4 UUID), and the wait outlasts the server', async () => {
+  const calls: (Record<string, unknown> | null)[] = [];
+  const gw = new FunctionsAiGateway(async (_n, data) => { calls.push(data); return { ok: true, text: '{}' }; }, () => true);
+  await gw.ask('TIDY', '{}');
+  await gw.ask('TIDY', '{}');
+  const ids = calls.map((c) => c?.['requestId']);
+  expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(ids[0]).not.toBe(ids[1]);
+  expect(FunctionsAiGateway.askTimeoutSeconds).toBeGreaterThan(180);
 });

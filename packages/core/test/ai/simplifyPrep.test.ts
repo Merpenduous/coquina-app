@@ -25,3 +25,13 @@ test('a recipe whose steps are all junk sends its own steps', () => {
   const r = recipe('r', 'x', { steps: [step('Print'), step('Save')] });
   expect(SimplifyPrep.forAi(r).steps.map((s) => s.text)).toEqual(['Print', 'Save']);
 });
+
+test('audit item 7: a simplified step with no detail gets its ingredient names from the links; a given detail stays', () => {
+  const r = recipe('r', 'Apple pie', {
+    ingredients: [IngredientParser.parse('Advertisement'), IngredientParser.parse('2 apples'), IngredientParser.parse('1 cup sugar')],
+  });
+  const [a, b, c] = SimplifyPrep.relink(r, [step('Peel the apples and bake with the sugar.'), step('Cool.'), step('Serve the apples.', { detail: 'kept as given' })]);
+  expect(a!.detail).toBe(`${r.ingredients[1]!.name.toLowerCase()}, ${r.ingredients[2]!.name.toLowerCase()}`);
+  expect(b!.detail).toBeNull();
+  expect(c!.detail).toBe('kept as given');
+});

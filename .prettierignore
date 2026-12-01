@@ -1,0 +1,2 @@
+# Prettier is opt-in per file for now (audit item 13): nothing existing is reformatted.
+**/*

@@ -226,10 +226,10 @@ export class TidyAi {
     const steps = AiBackedRecipeAi.parseSteps(text);
     if (pass <= 1) {
       if (steps === null || !AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length)) return AiAnswers.refused('steps');
-      return AiAnswers.ok([[recipe, StepLinker.link(recipe.ingredients, steps)] as const]);
+      return AiAnswers.ok([[recipe, StepLinker.linkWithDetail(recipe.ingredients, steps)] as const]);
     }
     if (steps === null || !AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length) || norm(steps) === norm(recipe.steps)) return AiAnswers.ok([]);
-    return AiAnswers.ok([[recipe, StepLinker.link(recipe.ingredients, steps)] as const]);
+    return AiAnswers.ok([[recipe, StepLinker.linkWithDetail(recipe.ingredients, steps)] as const]);
   }
 
   /** Uses one answer cost: 1, or for a batch Clean up one per recipe less what the server gave back (at least 1). */
