@@ -129,6 +129,7 @@ export * from './importer/file/importMarkers';
 export * from './importer/recipekeeper/recipeKeeperPhotoMatcher';
 export * from './ai/adaptConsent';
 export * from './tidy/tidyEverything';
+export * from './tidy/boxTidy';
 export * from './importer/file/importModel';
 export { importCopy, type ImportCopyResult } from './importer/file/importSafety';
 export * from './importer/file/coquinaBox';

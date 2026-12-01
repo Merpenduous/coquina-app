@@ -81,7 +81,8 @@ export function LibraryScreen({
   /** toFamily: the + on the Family box (the recipe goes into the family box). */
   onAdd: (toFamily?: boolean) => void;
   onAccount: () => void;
-  onTidyUp: () => void;
+  /** Tidy up on the box showing: My box (no target), the family box or a group's (Todd, 2026-12-01). */
+  onTidyUp: (target?: { kind: 'family' } | { kind: 'group'; id: string; name: string }) => void;
   /** Not shown any more (the name circle went, 2026-12-01). */
   signedInName?: string | null;
   /** Null without Firebase: only My box. */
@@ -290,9 +291,14 @@ export function LibraryScreen({
             </View>
           </Pressable>
         )}
-        {/* Tidy up works on your own box, so it isn't offered on the family box. */}
-        {!isFamily && (
-        <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
+        {/* Tidy up works on the box showing (Todd, 2026-12-01: "tidy up doesn't seem to work in family/group"). */}
+        {(
+        <Pressable
+          onPress={() => onTidyUp(isFamily ? { kind: 'family' } : box.isGroup ? { kind: 'group', id: box.id, name: box.name } : undefined)}
+          accessibilityRole="button"
+          accessibilityLabel={isFamily ? 'Tidy up the family box' : box.isGroup ? `Tidy up your recipes in ${box.name}` : 'Tidy up'}
+          hitSlop={8}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name="auto_fix_high_rounded" size={18} color={t.primary} />
             <Text style={{ color: t.primary, fontWeight: '700' }}>Tidy up</Text>

@@ -570,6 +570,28 @@ export class FamilyBox {
     return out;
   }
 
+  /** The family recipes this person may change, whole (Tidy up on the family box): every one for the owner, the ones
+   * they added for anyone else. Read a page of 200 at a time, the same as copy all. */
+  async editable(): Promise<{ item: FamilyBoxItem; recipe: Recipe }[]> {
+    const fid = this.fid();
+    const me = this.d.uid.value;
+    const owner = this.ownerFlow.value;
+    const byId = new Map(this.itemsFlow.value.filter((x) => owner || (me !== null && x.entry.by === me)).map((x) => [x.key, x]));
+    const out: { item: FamilyBoxItem; recipe: Recipe }[] = [];
+    if (byId.size === 0) return out;
+    let after: string | null = null;
+    do {
+      const page = await this.d.remote.exportPage(fid, after);
+      for (const x of page.recipes) {
+        const item = byId.get(x.id);
+        const r = item === undefined ? null : FamilyBoxLists.decode(x.id, x.fields);
+        if (item !== undefined && r !== null) out.push({ item, recipe: r });
+      }
+      after = page.next;
+    } while (after !== null);
+    return out;
+  }
+
   /** One family recipe, to look at before pulling it. */
   async open(item: FamilyBoxItem): Promise<Recipe> {
     const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, false);
