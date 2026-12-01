@@ -198,11 +198,15 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost). */
-export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks }: {
+export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks, groupName = null, homeBox = null }: {
+  /** On a friend group's recipe: the family's own box (Copy to's Family box). */
+  homeBox?: FamilyBox | null;
   data: DataContainer;
   /** Copy to… lists your groups too. */
   groups: GroupsRepository | null;
   familyBox: FamilyBox;
+  /** A friend group's box (2026-12-01): its name, for the words on the page. Null = the family box. */
+  groupName?: string | null;
   /** Your own stars, face, heart and notes on it. */
   sharedMarks: SharedMarks;
   family?: FamilyService;
@@ -218,13 +222,15 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   page: (host: SharedRecipeHost) => ReactNode;
 }) {
   const t = useTheme();
+  const boxName = groupName === null ? 'the family box' : groupName;
+  const removeFrom = groupName === null ? 'family recipes' : groupName;
   const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
   const [r, setR] = useState<Recipe | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
   const allMarks = useStateFlow(sharedMarks.marks);
-  const copyOptions = useCopyOptions('family', familyBox, groups);
+  const copyOptions = useCopyOptions(groupName === null ? 'family' : { friends: familyBox.familyId ?? '' }, groupName === null ? familyBox : homeBox, groups);
   // Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of the recipe.
   const fidNow = familyBox.familyId ?? '';
   const [others, setOthers] = useState<readonly OthersMarks[] | null>(null);
@@ -263,7 +269,7 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     );
   }
   const remove = (): void =>
-    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already made in their own boxes stay.", [
+    Alert.alert(`Remove from ${removeFrom}?`, `It leaves ${boxName} for everyone. Copies people already made in their own boxes stay.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -276,12 +282,12 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   const shown = copyRecipe(r, { photoRef: tile.photoRef, photo: r.photo !== null && /^https?:\/\//.test(r.photo) ? r.photo : null });
   // Todd (2026-12-01): "add remove and owner approval to the plus sign".
   const menu: MenuItem[] = [];
-  if (canChange) menu.push({ icon: 'delete_outline_rounded', label: 'Remove from family recipes', run: remove });
+  if (canChange) menu.push({ icon: 'delete_outline_rounded', label: `Remove from ${removeFrom}`, run: remove });
   if (isOwner) menu.push({ icon: 'check_circle_rounded', label: pending.length === 0 ? 'Waiting for approval (none)' : `Waiting for approval (${pending.length})`, run: () => setApprovals(true) });
   const markKey = SharedMarkKeys.family(familyBox.familyId ?? '', item.key);
   const host: SharedRecipeHost = {
     recipe: shown,
-    byline: `In the family box, added by ${item.addedByName}.`,
+    byline: `In ${boxName}, added by ${item.addedByName}.`,
     ratingNote: null,
     marks: allMarks.get(markKey) ?? NO_MARKS,
     setMarks: (patch) => {
@@ -292,11 +298,11 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     others,
     canChange,
     canRemove: canChange,
-    removeLabel: 'Remove from family recipes',
+    removeLabel: `Remove from ${removeFrom}`,
     saveSimplified: (st) =>
       familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).then(
-        (o) => (o === 'updated' ? 'Simplified steps saved to the family box.' : "Simplified steps sent to the family's owner for approval."),
-        () => "Simplified here, but they couldn't be saved to the family box.",
+        (o) => (o === 'updated' ? `Simplified steps saved to ${boxName}.` : "Simplified steps sent to the family's owner for approval."),
+        () => `Simplified here, but they couldn't be saved to ${boxName}.`,
       ),
     plan: (recipe, day, slot) => {
       if (family !== undefined) void family.planRecipe(recipe, day, slot);
@@ -305,7 +311,7 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     remove,
     menu,
     // Todd (2026-12-01): "Pull into my box" became Copy to… (My box, your groups); a My box copy brings the photo.
-    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox, groups, recipe: r, own: false, toMine: () => familyBox.pull(item), onOpenOwn }) },
+    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, toMine: () => familyBox.pull(item), onOpenOwn }) },
     overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
   return <>{page(host)}</>;

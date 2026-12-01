@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -34,7 +34,8 @@ import type { CourtCard } from '@coquina/core';
 import { familyDocs } from './src/services/advancedAccount';
 import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
-import { GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
+import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
+import { showingBox } from './src/services/friendGroups';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -106,6 +107,14 @@ export default function App() {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
   const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
+  // The box that recipe came from: the family's (null) or a friend group's (2026-12-01).
+  const [familyBoxOf, setFamilyBoxOf] = useState<FamilyBox | null>(null);
+  const openFamilyBoxItem = useCallback((item: FamilyBoxItem, box?: FamilyBox) => {
+    setFamilyBoxOf(box ?? showingBox.value);
+    setFamilyBoxItem(item);
+  }, []);
+  // A Friend Group's page (its invite, members and leave); its recipes are a box in Recipes.
+  const [friendGroupView, setFriendGroupView] = useState<string | null>(null);
   /** Rate (first built as Food "Court", 2026-12-01), from Rate beside the sort on the Recipes tab. */
   const [foodCourt, setFoodCourt] = useState<{ cards: readonly CourtCard[]; boxName: string } | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
@@ -237,6 +246,10 @@ export default function App() {
         setGroupView(groupView.recipeId !== null && groupView.fromLibrary !== true ? { id: groupView.id, recipeId: null } : null);
         return true;
       }
+      if (friendGroupView !== null) {
+        setFriendGroupView(null);
+        return true;
+      }
       if (tidy !== null) {
         setTidy(tidy === 'HOME' ? null : 'HOME');
         return true;
@@ -264,7 +277,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, foodCourt, tab]);
+  }, [editor, starter, groupView, friendGroupView, tidy, account, familyBoxItem, recipeId, foodCourt, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
   // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner).
@@ -365,8 +378,9 @@ export default function App() {
                     recipe: editor.familyEdit.recipe,
                     save: (r) => {
                       const item = editor.familyEdit!.item;
-                      return cloud.familyBox.update(item, r).then((o) =>
-                        o === 'updated' ? 'Saved to the family box.' : "Sent to the family's owner for approval. Everyone sees the old version until then.",
+                      const from = familyBoxOf ?? cloud.familyBox;
+                      return from.update(item, r).then((o) =>
+                        o === 'updated' ? (from === cloud.familyBox ? 'Saved to the family box.' : 'Saved to the group box.') : "Sent to the family's owner for approval. Everyone sees the old version until then.",
                       );
                     },
                   }
@@ -452,6 +466,14 @@ export default function App() {
               />
             )}
           />
+        ) : friendGroupView !== null && cloud !== null ? (
+          <FriendGroupScreen
+            friendGroups={cloud.friendGroups}
+            auth={auth}
+            groupId={friendGroupView}
+            onBack={() => setFriendGroupView(null)}
+            onOpenBox={(id) => (setFriendGroupView(null), cloud.groups.showBox(id), setTab('Recipes'))}
+          />
         ) : groupView !== null && cloud !== null ? (
           <GroupDetailScreen
             groups={cloud.groups}
@@ -491,14 +513,19 @@ export default function App() {
           <FamilyBoxRecipeScreen
             data={data}
             groups={cloud.groups}
-            familyBox={cloud.familyBox}
+            familyBox={familyBoxOf ?? cloud.familyBox}
+            groupName={cloud.friendGroups.groups.value.find((g) => g.box === familyBoxOf)?.family.name ?? null}
+            homeBox={cloud.familyBox}
             sharedMarks={cloud.sharedMarks}
             family={cloud.family}
             item={familyBoxItem}
             myUid={user?.uid ?? null}
             isOwner={(() => {
-              const fid = cloud.familyBox.familyId;
-              return fid !== null && user !== null && FamilyOwners.ownerOf(familyDocs.value.get(fid) ?? null) === user.uid;
+              const fid = (familyBoxOf ?? cloud.familyBox).familyId;
+              if (fid === null || user === null) return false;
+              const friend = cloud.friendGroups.groups.value.find((g) => g.id === fid);
+              if (friend !== undefined) return friend.ownerUid === user.uid;
+              return FamilyOwners.ownerOf(familyDocs.value.get(fid) ?? null) === user.uid;
             })()}
             onEdit={(r) => setEditor({ id: null, familyEdit: { item: familyBoxItem, recipe: r } })}
             onBack={() => setFamilyBoxItem(null)}
@@ -537,14 +564,14 @@ export default function App() {
             myUid={user?.uid ?? null}
             onBack={() => setFoodCourt(null)}
             onOpenOwn={setRecipeId}
-            onOpenFamily={setFamilyBoxItem}
+            onOpenFamily={openFamilyBoxItem}
             onOpenGroup={openGroupRecipe}
           />
         ) : null;
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null ? undefined : openFoodCourt} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null ? undefined : openFoodCourt} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':
@@ -553,14 +580,14 @@ export default function App() {
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':
         return cloud !== null ? (
-          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onOpenBox={(id) => (cloud.groups.showBox(id), setTab('Recipes'))} onSetStartupBox={(box) => data.settings.setDefaultBox(box)} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
+          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} friendGroups={cloud.friendGroups} onOpenFriendGroup={setFriendGroupView} onOpen={(id) => setGroupView({ id, recipeId: null })} onOpenBox={(id) => (cloud.groups.showBox(id), setTab('Recipes'))} onSetStartupBox={(box) => data.settings.setDefaultBox(box)} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
         ) : (
           <GroupsScreen footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
         );
     }
   };
 
-  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && foodCourt === null;
+  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && friendGroupView === null && !mealTrains && cooking === null && adaptId === null && foodCourt === null;
   return (
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.

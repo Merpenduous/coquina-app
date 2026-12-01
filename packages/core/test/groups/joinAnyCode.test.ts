@@ -58,3 +58,8 @@ test('the code box puts the hyphen in as you type', () => {
   expect(formatCodeInput('WXYZ-')).toBe('WXYZ');
   expect(formatCodeInput('https://coquina.classical.coffee/join/WXYZ2345')).toBe('https://coquina.classical.coffee/join/WXYZ2345');
 });
+
+test("a friend group's code (2026-12-01) comes back as Friends, with its id", async () => {
+  const r = await joinAnyCode('WXYZ-2345', notFound, async () => ({ friends: true as const, familyId: 'lt1', name: 'Life Together' }));
+  expect(r).toEqual({ kind: 'Friends', familyId: 'lt1', name: 'Life Together', message: JoinAnyText.joinedFriends('Life Together') });
+});

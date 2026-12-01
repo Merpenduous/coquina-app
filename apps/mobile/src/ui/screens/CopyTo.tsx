@@ -6,6 +6,7 @@
 import { FamilyBoxLists, MutableStateFlow, newId, type AddOutcome, type DataContainer, type FamilyBox, type Group, type GroupsRepository, type Recipe } from '@coquina/core';
 import { useStateFlow } from '../hooks';
 import type { PickOption } from '../faces';
+import { friendGroupsNow, type FriendGroup } from '../../services/friendGroups';
 
 /** The + menu's Copy to: where it can go (never empty when shown) and what to do with a pick (what to tell the person). */
 export interface CopyTo {
@@ -13,18 +14,20 @@ export interface CopyTo {
   readonly run: (key: string) => Promise<string>;
 }
 
-/** The box being looked at: left out of the list. */
-export type CopyHere = 'mine' | 'family' | { readonly group: string };
+/** The box being looked at: left out of the list. A friend group's box is { friends: its id } (2026-12-01). */
+export type CopyHere = 'mine' | 'family' | { readonly group: string } | { readonly friends: string };
 
 const MINE = 'mine';
 const FAMILY = 'family';
 const GROUP = 'group:';
+const FRIENDS = 'friends:';
 
-export function copyOptions(here: CopyHere, familyActive: boolean, groups: readonly Group[]): PickOption<string>[] {
+export function copyOptions(here: CopyHere, familyActive: boolean, groups: readonly Group[], friends: readonly FriendGroup[] = friendGroupsNow.value): PickOption<string>[] {
   const out: PickOption<string>[] = [];
   if (here !== 'mine') out.push({ value: MINE, label: 'My box' });
   if (familyActive && here !== 'family') out.push({ value: FAMILY, label: 'Family box' });
-  for (const g of groups) if (typeof here === 'string' || here.group !== g.id) out.push({ value: GROUP + g.id, label: g.name });
+  for (const f of friends) if (typeof here === 'string' || !('friends' in here) || here.friends !== f.id) out.push({ value: FRIENDS + f.id, label: f.family.name });
+  for (const g of groups) if (typeof here === 'string' || !('group' in here) || here.group !== g.id) out.push({ value: GROUP + g.id, label: g.name });
   return out;
 }
 
@@ -35,19 +38,20 @@ const NOT_ACTIVE = new MutableStateFlow(false);
 export function useCopyOptions(here: CopyHere, familyBox: FamilyBox | null, groups: GroupsRepository | null): PickOption<string>[] {
   const list = useStateFlow(groups?.groups ?? NO_GROUPS);
   const active = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
-  return copyOptions(here, active, list);
+  const friends = useStateFlow(friendGroupsNow);
+  return copyOptions(here, active, list, friends);
 }
 
-export function familyOutcomeText(o: AddOutcome): string {
+export function familyOutcomeText(o: AddOutcome, where = 'the family box'): string {
   switch (o) {
     case 'added':
-      return 'Copied to the family box.';
+      return `Copied to ${where}.`;
     case 'updated':
-      return "Updated the family's copy.";
+      return where === 'the family box' ? "Updated the family's copy." : `Updated ${where}'s copy.`;
     case 'pending':
       return "Sent to the family's owner for approval.";
     case 'duplicate':
-      return 'The family box already has this recipe, so it was skipped.';
+      return `${where === 'the family box' ? 'The family box' : where} already has this recipe, so it was skipped.`;
     default:
       return "That didn't work. Try again.";
   }
@@ -81,13 +85,17 @@ export async function copyRecipeTo(
       o.onOpenOwn?.(saved.id);
       return 'Copied to My box.';
     }
-    if (key === FAMILY) {
-      if (o.familyBox === null) return "You're not in a family.";
+    // The family box, or a friend group's box (2026-12-01): the same kind of box, the same Add.
+    const friend = key.startsWith(FRIENDS) ? (friendGroupsNow.value.find((f) => f.id === key.slice(FRIENDS.length)) ?? null) : null;
+    if (key === FAMILY || friend !== null) {
+      const box = friend !== null ? friend.box : o.familyBox;
+      const where = friend !== null ? friend.family.name : 'the family box';
+      if (box === null) return "You're not in a family.";
       if (o.own) {
-        const s = await o.familyBox.add([o.recipe.id]);
-        return familyOutcomeText(s.added > 0 ? 'added' : s.updated > 0 ? 'updated' : s.pending > 0 ? 'pending' : s.duplicates.length > 0 ? 'duplicate' : 'invalid');
+        const s = await box.add([o.recipe.id]);
+        return familyOutcomeText(s.added > 0 ? 'added' : s.updated > 0 ? 'updated' : s.pending > 0 ? 'pending' : s.duplicates.length > 0 ? 'duplicate' : 'invalid', where);
       }
-      return familyOutcomeText(await o.familyBox.addCopy(o.recipe));
+      return familyOutcomeText(await box.addCopy(o.recipe), where);
     }
     if (key.startsWith(GROUP) && o.groups !== null) {
       const gid = key.slice(GROUP.length);
