@@ -3,7 +3,9 @@
 // box and the cook log (core library/collectionStats.ts); nothing is sent. Opened from the chart button on the Recipes
 // tab. A recipe tapped here opens on its own page, and Back comes here again.
 import { AdvancedFeatures, CollectionStatsOf, TimeMachine, type AiGateway, type DataContainer, type Recipe, type TimeMachineView } from '@coquina/core';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { captureRef } from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BackBar, Chip, Empty, RecipeTile } from '../components';
 import { CollectionsPane } from './CollectionsPane';
@@ -88,8 +90,23 @@ function Dashboard({ recipes, cooks, onSortUnsorted }: { recipes: readonly Recip
     s.noSource > 0 ? `${n(s.noSource)} ${s.noSource === 1 ? 'recipe has' : 'recipes have'} no source.` : null,
     s.topIngredient !== null ? `Your most collected ingredient is ${s.topIngredient.name} (${n(s.topIngredient.count)} recipes).` : null,
   ].filter((x): x is string => x !== null);
+  // Share as image (Todd, 2026-12-01, build plan phase 4): a picture of the dashboard for the share sheet, with the app's
+  // name on it. Needs react-native-view-shot (native), so it comes with a store build.
+  const shot = useRef<ComponentRef<typeof View>>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const share = async (): Promise<void> => {
+    try {
+      setSharing('Making the picture…');
+      const uri = await captureRef(shot, { format: 'png', quality: 0.95, result: 'tmpfile' });
+      setSharing(null);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share my collection' });
+    } catch {
+      setSharing("Couldn't make the picture. Try again.");
+    }
+  };
   return (
     <ScrollView contentContainerStyle={styles.body}>
+      <View ref={shot} collapsable={false} style={{ gap: space.sm, backgroundColor: t.surface, paddingBottom: space.sm }}>
       <View style={styles.grid}>
         {cards.map(([value, label]) => (
           <View key={label} style={[styles.card, { backgroundColor: t.surfaceContainerLow }]} accessible accessibilityLabel={`${label}: ${value}`}>
@@ -132,6 +149,12 @@ function Dashboard({ recipes, cooks, onSortUnsorted }: { recipes: readonly Recip
           • {line}
         </Text>
       ))}
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 12, marginTop: space.sm }}>My recipe collection in Coquina</Text>
+      </View>
+      <Pressable onPress={() => void share()} accessibilityRole="button" style={[styles.shareButton, { borderColor: t.primary }]}>
+        <Text style={{ color: t.primary, fontWeight: '700' }}>Share as image</Text>
+      </Pressable>
+      {sharing !== null && <Text style={{ color: t.onSurfaceVariant }}>{sharing}</Text>}
     </ScrollView>
   );
 }
@@ -205,4 +228,5 @@ const styles = StyleSheet.create({
   fill: { height: 8, borderRadius: 4 },
   chips: { gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm },
+  shareButton: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: space.md },
 });
