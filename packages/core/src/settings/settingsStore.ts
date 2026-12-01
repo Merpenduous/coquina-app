@@ -115,6 +115,7 @@ export const SettingsKeys = {
   familyNotifyRegistered: 'family_notify_registered',
   cookVoice: 'cook_voice',
   simplifyStrength: 'simplify_strength',
+  freeNoteShown: 'free_note_shown',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -262,6 +263,9 @@ export class SettingsStore {
   /** The person has been told about photo backup (or used its switch): nothing is uploaded before that. */
   readonly photoBackupTold = this.view((p) => PrefRead.boolean(p, SettingsKeys.photoBackupTold) ?? false);
   setPhotoBackupTold = (told: boolean): void => this.put(SettingsKeys.photoBackupTold, pref.boolean(told));
+  /** Todd's change (2026-12-01): the team's one-time note to people without a pack has been shown on this phone. */
+  readonly freeNoteShown = this.view((p) => PrefRead.boolean(p, SettingsKeys.freeNoteShown) ?? false);
+  setFreeNoteShown = (shown: boolean): void => this.put(SettingsKeys.freeNoteShown, pref.boolean(shown));
 
   /** Todd's change (1.0.2): how the recipe box is sorted. Default recent. */
   readonly librarySort = this.view<LibrarySort>((p) => LibrarySorts.fromWire(PrefRead.string(p, SettingsKeys.librarySort)));

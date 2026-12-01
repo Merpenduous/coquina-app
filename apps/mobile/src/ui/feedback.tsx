@@ -29,7 +29,7 @@ import { currentDeviceInfo, feedbackStatus, sendFeedbackDoc } from '../services/
 import { discardFeedbackImages, FEEDBACK_IMAGES_MAX, pickFeedbackImages, uploadFeedbackImages } from '../services/feedbackImages';
 import { useStateFlow } from './hooks';
 import { ensureTermsAccepted } from './safetyUi';
-import { navBarInset, radius, space, useTheme } from './theme';
+import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
 
 /** Todd's change (2026-11-30): Bug or Idea only; "Other" stays a valid wire value for older apps. */
@@ -39,6 +39,11 @@ const TYPE_CHOICES = FEEDBACK_TYPE_ORDER.filter((k) => k !== 'OTHER');
 const openFor = new MutableStateFlow<string | null>(null);
 
 export const feedbackLabel = 'Feedback';
+
+/** Opens the Feedback sheet from anywhere (screen = where it was opened from). */
+export function openFeedback(screen: string): void {
+  openFor.value = screen;
+}
 
 /** The labelled pill (no icon). color = the bar's content colour. */
 /** pill: a background of its own (the recipe photo's white circle button) in place of the bar's tint. */
