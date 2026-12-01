@@ -329,6 +329,15 @@ describe('dartOnly_inviteContract', () => {
     expect(inbox[inbox.length - 1]).toEqual([]);
     me = groupMember('zed', 'Zed');
     await expect(remote.invite('g1', 'cat')).rejects.toSatisfy((e: unknown) => (e as Error).message === "You're not in that group.");
+
+    // 2026-12-01: by email. A known, unknown or member email all resolve the same; only a known one is delivered.
+    me = groupMember('owner', 'Ann');
+    remote.accounts.set('dan@example.com', 'dan');
+    await remote.inviteByEmail('g1', 'DAN@example.com');
+    await remote.inviteByEmail('g1', 'nobody@example.com');
+    remote.accounts.set('ann@example.com', 'owner');
+    await remote.inviteByEmail('g1', 'ann@example.com');
+    expect(remote.sentInvites).toEqual([['g1', 'cat'], ['g1', 'dan']]);
   });
 
   test('noBreakSpaceIsDroppedAndOtherWhitespaceIsNot', () => {

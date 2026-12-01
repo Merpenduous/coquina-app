@@ -75,6 +75,43 @@ export const familyInviteShareText = (i: FamilyInvite, familyName: string): stri
   `Join our family "${familyName}" on Coquina: one meal plan and one grocery list for all of us. Open ${i.link} on your ` +
   `phone, or enter the code ${InviteCodes.display(i.code)} in Coquina (Settings > Family). Get Coquina: ${InviteCodes.PLAY_URL}`;
 
+/** 2026-12-01: an in-app invite to a family, from its owner. Written only by the server (familyInvitesTo/{toUid}_{fid},
+ * callables familyInviteTo / inviteByEmail); you join with `code` through joinFamily. */
+export interface FamilyInviteTo {
+  readonly id: string;
+  readonly familyId: string;
+  readonly familyName: string;
+  readonly fromName: string;
+  readonly code: string;
+}
+
+export function familyInviteToFromDoc(id: string, d: Readonly<Record<string, unknown>>): FamilyInviteTo | null {
+  const familyId = d['familyId'];
+  const code = d['code'];
+  if (typeof familyId !== 'string' || typeof code !== 'string') return null;
+  const name = d['familyName'];
+  const from = d['fromName'];
+  return {
+    id,
+    familyId,
+    familyName: typeof name === 'string' && name.length > 0 ? name : 'A family',
+    fromName: typeof from === 'string' && from.length > 0 ? from : 'Someone',
+    code,
+  };
+}
+
+/** What the app says after an invite by email, whether or not that person has an account (the server never says). */
+export const EmailInviteText = {
+  sent: (email: string): string =>
+    `If ${email} uses Coquina, they'll see your invite in the app. To be sure it reaches them, send the link too.`,
+  BAD_EMAIL: "That email doesn't look right.",
+  /** "ann@example.com" -> true. Same test as the server (functions/invites.js). */
+  looksLikeEmail: (s: string): boolean => {
+    const e = s.trim();
+    return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+  },
+} as const;
+
 /** Links that open a family invite: https://coquina.classical.coffee/family/CODE, the old web.app one, or
  * coquina://family/CODE. */
 export const FamilyLinks = {
@@ -321,6 +358,14 @@ export interface FamilyRemote {
   listenWishes(familyId: string, onWishes: (w: MealWish[]) => void): Closeable;
   create(name: string): Promise<string>;
   invite(): Promise<FamilyInvite>;
+  /** 2026-12-01: in-app family invites addressed to uid (familyInvitesTo). */
+  listenInvites(uid: string, onInvites: (i: FamilyInviteTo[]) => void): Closeable;
+  /** The callable familyInviteTo (owner only; someone you share a group or family with). */
+  inviteTo(familyId: string, toUid: string): Promise<void>;
+  /** The callable inviteByEmail for a family (owner only). Never says whether that person has an account. */
+  inviteByEmail(familyId: string, email: string): Promise<void>;
+  /** Deletes an invite addressed to you (joined, or "No thanks"). */
+  dismissInvite(inviteId: string): Promise<void>;
   /** Returns the family's name. */
   join(code: string): Promise<string>;
   /** uid omitted = leave yourself. Todd's change (1.0.41): familyId = which family (default the current one). */

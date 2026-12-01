@@ -7,7 +7,7 @@ import { FakeAuthService } from '../../src/cloud/cloudFakes';
 import { DataContainer } from '../../src/data/dataContainer';
 import { FamilyTables } from '../../src/data/familyRoute';
 import { FakeFamilyRemote } from '../../src/family/fakeFamilyRemote';
-import { FAMILY_ENABLED, FamilyLinks, FamilySync, MealWishes, familyRecipe } from '../../src/family/family';
+import { EmailInviteText, FAMILY_ENABLED, FamilyException, FamilyLinks, FamilySync, MealWishes, familyRecipe } from '../../src/family/family';
 import { FamilyService } from '../../src/family/familyService';
 import { groceryItem, recipe } from '../../src/model/models';
 import { planEntry } from '../../src/model/plan';
@@ -187,4 +187,43 @@ test('switcher: leaving the current family moves to the other one; the other mem
   await family.leave();
   await until(() => family.routed.value === 'f2', 'moved on to f2');
   await until(() => family.choices.value.length === 1, 'one family left');
+});
+
+// 2026-12-01: in-app family invites (familyInvitesTo): Join lands in the family and clears the invite; No thanks clears it.
+test('an in-app family invite shows for the invitee; Join joins and clears it; No thanks clears it', async () => {
+  remote.seed('f1', 'Oaks', { bob: 'Bob' }, true);
+  remote.uid = 'bob';
+  remote.name = 'Bob';
+  await remote.inviteTo('f1', 'ann');
+  remote.uid = 'ann';
+  remote.name = 'Ann';
+  await until(() => family.invites.value.length === 1, 'the invite arrives');
+  const inv = family.invites.value[0]!;
+  expect(inv).toMatchObject({ familyId: 'f1', familyName: 'Oaks', fromName: 'Bob' });
+  expect(await family.acceptInvite(inv)).toBe('Oaks');
+  await until(() => family.invites.value.length === 0, 'the invite clears');
+  await until(() => family.family.value?.id === 'f1', 'in the family');
+
+  remote.seed('f2', 'Smiths', { cat: 'Cat' });
+  remote.uid = 'cat';
+  await remote.inviteTo('f2', 'ann');
+  remote.uid = 'ann';
+  await until(() => family.invites.value.length === 1, 'the second invite arrives');
+  await family.dismissInvite(family.invites.value[0]!);
+  await until(() => family.invites.value.length === 0, 'No thanks clears it');
+  expect(remote.families.get('f2')!.members.map((m) => m.uid)).toEqual(['cat']);
+});
+
+test('inviting from the family: by person, and by email without saying whether the email has an account', async () => {
+  await expect(family.inviteTo('cat')).rejects.toBeInstanceOf(FamilyException);
+  remote.seed('f1', 'Oaks', { ann: 'Ann' }, true);
+  await until(() => family.family.value?.id === 'f1', 'in the family');
+  await family.inviteTo('cat');
+  expect([...remote.invitesTo.keys()]).toEqual(['cat_f1']);
+  remote.accounts.set('dan@example.com', 'dan');
+  await family.inviteByEmail(' Dan@Example.com ');
+  await family.inviteByEmail('nobody@example.com'); // same answer: resolves, nothing delivered
+  expect([...remote.invitesTo.keys()].sort()).toEqual(['cat_f1', 'dan_f1']);
+  await expect(family.inviteByEmail('not an email')).rejects.toSatisfy((e: unknown) => e instanceof FamilyException && e.message === EmailInviteText.BAD_EMAIL);
+  expect(EmailInviteText.sent('dan@example.com')).toContain("If dan@example.com uses Coquina, they'll see your invite in the app.");
 });

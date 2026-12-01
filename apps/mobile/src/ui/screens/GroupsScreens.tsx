@@ -17,6 +17,9 @@ import {
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
+  EmailInviteText,
+  FamilyException,
+  type FamilyInviteTo,
   type AccountAgreements,
   type Family,
   type FamilyService,
@@ -73,7 +76,9 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
         placeholder={placeholder}
         placeholderTextColor={t.onSurfaceVariant}
         accessibilityLabel={label}
-        autoCapitalize={label === 'Invite code' ? 'characters' : 'sentences'}
+        autoCapitalize={label === 'Invite code' ? 'characters' : label === 'Their email' ? 'none' : 'sentences'}
+        keyboardType={label === 'Their email' ? 'email-address' : 'default'}
+        autoCorrect={label !== 'Their email'}
         style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
       />
     </View>
@@ -83,6 +88,7 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 // ------------------------------------------------------------------------------------------------ the tab
 
 const NO_FAMILY = new MutableStateFlow<Family | null>(null);
+const NO_FAMILY_INVITES = new MutableStateFlow<readonly FamilyInviteTo[]>([]);
 
 export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
@@ -104,6 +110,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
   const fam = useStateFlow(family?.family ?? NO_FAMILY);
   const pendingJoin = useStateFlow(groups.pendingJoinCode);
   const invites = useObserved<GroupInvite[]>((cb) => groups.observeInvites(cb), [], [groups, user?.uid]);
+  const familyInvites = useStateFlow(family?.invites ?? NO_FAMILY_INVITES);
   const [mode, setMode] = useState<'none' | 'create' | 'join'>(pendingJoin !== null ? 'join' : 'none');
   const [name, setName] = useState('');
   const [code, setCode] = useState(pendingJoin ?? '');
@@ -178,11 +185,41 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                   {i.fromName} invited you to {i.groupName}
                 </Text>
                 <View style={styles.row}>
-                  <Button label="Join" onPress={() => void act(() => groups.acceptInvite(i), (r) => r.kind === 'Ok' && r.group !== null && onOpen(r.group.id))} />
+                  {/* 2026-12-01: an accepted invite gets the same welcome (and "open on startup?") as a typed code. */}
+                  <Button label="Join" onPress={() => void act(() => groups.acceptInvite(i), (r) => r.kind === 'Ok' && r.group !== null && welcome(r.group))} />
                   <Button label="No thanks" kind="outlined" onPress={() => void groups.dismissInvite(i)} />
                 </View>
               </View>
             ))}
+            {family !== null &&
+              familyInvites.map((i) => (
+                <View key={i.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                  <Text style={{ color: t.onSurface, fontWeight: '600' }}>
+                    {i.fromName} invited you to their family, {i.familyName}
+                  </Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>A family shares one meal plan and one grocery list. You keep your own recipes.</Text>
+                  <View style={styles.row}>
+                    <Button
+                      label="Join"
+                      onPress={() => {
+                        let joined: string | null = null;
+                        void act(
+                          async () => {
+                            try {
+                              joined = await family.acceptInvite(i);
+                              return GroupResults.ok({ message: null });
+                            } catch (e) {
+                              return GroupResults.failed(e instanceof FamilyException ? e.message : "That didn't work. Try again.");
+                            }
+                          },
+                          (r) => r.kind === 'Ok' && joined !== null && welcomeFamily(joined),
+                        );
+                      }}
+                    />
+                    <Button label="No thanks" kind="outlined" onPress={() => void family.dismissInvite(i)} />
+                  </View>
+                </View>
+              ))}
             {family !== null && (
               <Pressable onPress={onOpenFamily} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 12, fontWeight: '700' }}>FAMILY</Text>
@@ -286,10 +323,13 @@ export function GroupDetailScreen({
   onBack,
   onOpenRecipe,
   top,
+  family = null,
 }: {
   groups: GroupsRepository;
   data: DataContainer;
   auth: AuthService;
+  /** Its members can be invited in the app too (2026-12-01). */
+  family?: FamilyService | null;
   groupId: string;
   onBack: () => void;
   onOpenRecipe: (recipeId: string) => void;
@@ -304,6 +344,10 @@ export function GroupDetailScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const fam = useStateFlow(family?.family ?? NO_FAMILY);
+  const [email, setEmail] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
 
   if (g === null || user === null) {
     return (
@@ -362,6 +406,39 @@ export function GroupDetailScreen({
           <Text style={{ color: t.onSurfaceVariant }}>No working code. {owner ? 'Make a new one to invite people.' : 'Ask the owner for a new code.'}</Text>
         )}
         {owner && <Button label="New code" kind="outlined" onPress={() => void run(groups.regenerateInvite(g.id))} />}
+
+        {/* 2026-12-01 (tester feedback "Friend invite should come through the app"): invite inside Coquina. People you
+            already share a group or family with are listed; anyone else by email, and the server never says whether
+            that email has an account. They get Join / No thanks on their Groups tab; the code above stays the fallback. */}
+        {valid && g.inviteCode !== null && (
+          <View style={{ gap: space.sm }}>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>Invite someone in Coquina</Text>
+            {groups.invitable(g.id, fam === null ? [] : fam.members.map((m) => [m.uid, m.name] as const)).map(([uid, name]) => (
+              <View key={uid} style={styles.memberRow}>
+                <Text style={{ color: t.onSurface, flex: 1 }}>{name}</Text>
+                <Pressable onPress={() => void groups.inviteFriend(g.id, uid, name).then((r) => setInviteNote(resultText(r)))} accessibilityRole="button" accessibilityLabel={`Invite ${name}`} hitSlop={8}>
+                  <Text style={{ color: t.primary, fontWeight: '600' }}>Invite</Text>
+                </Pressable>
+              </View>
+            ))}
+            <Field label="Their email" value={email} onChange={setEmail} placeholder="name@example.com" />
+            <Button
+              label="Invite by email"
+              kind="outlined"
+              onPress={() => {
+                if (inviting) return;
+                if (!EmailInviteText.looksLikeEmail(email)) return setInviteNote(EmailInviteText.BAD_EMAIL);
+                setInviting(true);
+                void groups
+                  .inviteByEmail(g.id, email)
+                  .then((r) => (setInviteNote(resultText(r)), r.kind === 'Ok' && setEmail('')))
+                  .finally(() => setInviting(false));
+              }}
+            />
+            {inviteNote !== null && <Note text={inviteNote} />}
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>They see the invite on their Groups tab, with Join or No thanks.</Text>
+          </View>
+        )}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members</Text>
         {Groups.sortedMembers(g).map((m) => (

@@ -93,7 +93,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   };
 
   if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
-  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} onBack={() => (familyOnly ? onBack() : setFamilyOpen(false))} />;
+  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} groups={cloud.groups} onBack={() => (familyOnly ? onBack() : setFamilyOpen(false))} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
