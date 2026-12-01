@@ -6,6 +6,8 @@ import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, 
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterAll, expect, test } from 'vitest';
 import { DataContainer } from '../../src/data/dataContainer';
 import type { FilePort } from '../../src/data/filePort';
@@ -118,19 +120,32 @@ test(`a ${N}-recipe box goes out with its photos in pieces and comes back whole`
   };
 
   // ---- export
-  global.gc?.();
-  const heapBefore = process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers;
+  // What the export keeps alive, not garbage that hasn't been collected yet: memory is measured right after a full
+  // collection. Without one the peak swung with the collector's timing (one CI run read 69 MB against a 49 MB limit),
+  // and a failing check on main holds back the over-the-air update. global.gc is only there with --expose-gc, which
+  // vitest isn't started with, so the flag is switched on here and gc taken from a fresh context.
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const live = (): number => {
+    gc();
+    const m = process.memoryUsage();
+    return m.heapUsed + m.arrayBuffers;
+  };
+  const heapBefore = live();
   let heapPeak = 0;
   let lastBytes = 0;
+  let samples = 0;
   const job = CoquinaExport.gather(c, { files, cacheDir, now: new Date(2026, 11, 1, 9, 0), app: 'test', options: { plan: true, pantry: true, grocery: true } });
   const r = await CoquinaExport.write(files, job, {
     cloudPhoto,
     progress: (_done, _total, bytes) => {
       lastBytes = bytes;
-      const m = process.memoryUsage();
-      heapPeak = Math.max(heapPeak, m.heapUsed + m.arrayBuffers);
+      // Every 20th step: a full collection each time would make this test slow, and a whole zip held in memory would
+      // still show on every sample.
+      if (++samples % 20 === 0) heapPeak = Math.max(heapPeak, live());
     },
   });
+  heapPeak = Math.max(heapPeak, live());
   const onDisk = statSync(job.outPath).size;
   const photosWanted = expected.size;
   expect(r.recipes).toBe(N);
