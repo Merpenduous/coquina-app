@@ -64,7 +64,6 @@ export function LibraryScreen({
   onAdd,
   onAccount,
   onTidyUp,
-  signedInName,
   groups,
   onOpenGroupRecipe,
   familyBox = null,
@@ -75,7 +74,8 @@ export function LibraryScreen({
   onAdd: () => void;
   onAccount: () => void;
   onTidyUp: () => void;
-  signedInName: string | null;
+  /** Not shown any more (the name circle went, 2026-12-01). */
+  signedInName?: string | null;
   /** Null without Firebase: only My box. */
   groups: GroupsRepository | null;
   onOpenGroupRecipe: (groupId: string, recipeId: string) => void;
@@ -92,6 +92,13 @@ export function LibraryScreen({
   const [boxId, setBoxId] = useState<string>(MY_BOX);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
   const isFamily = box.id === FAMILY_BOX_ID;
+  const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
+  const onShared = box.id !== MY_BOX;
+  // The Me | Group button goes back to the shared box last looked at.
+  const [lastShared, setLastShared] = useState<string | null>(null);
+  useEffect(() => {
+    if (onShared) setLastShared(box.id);
+  }, [onShared, box.id]);
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
   const familyItems = useStateFlow(isFamily && familyBox !== null ? familyBox.items : NO_FAMILY_ITEMS);
   const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
@@ -146,19 +153,27 @@ export function LibraryScreen({
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
-            <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={8} style={[styles.avatar, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-              {signedInName?.trim() ? (
-                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 17 }}>{signedInName.trim()[0]!.toUpperCase()}</Text>
-              ) : (
-                <Icon name="person_rounded" size={26} color={ON_BRAND} />
-              )}
-            </Pressable>
+            {/* Todd (2026-12-01): the name circle went (it only opened Settings, like the gear); in its place one
+                button switches between your own recipes (Me) and the shared ones (Group: the family box and each
+                group's box, picked with the chips below). */}
+            {sharedBoxes.length > 0 && (
+              <Pressable
+                onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
+                accessibilityRole="button"
+                accessibilityLabel={onShared ? 'Showing group recipes. Tap to show your own.' : 'Showing your recipes. Tap to show group recipes.'}
+                hitSlop={8}
+                style={[styles.mePill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
+              >
+                <Icon name={onShared ? 'groups_rounded' : 'person_rounded'} size={22} color={ON_BRAND} />
+                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16 }}>{onShared ? 'Group' : 'Me'}</Text>
+              </Pressable>
+            )}
           </View>
         }
       />
-      {boxes.length > 1 && (
+      {onShared && sharedBoxes.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
-          {boxes.map((b) => (
+          {sharedBoxes.map((b) => (
             <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
           ))}
         </ScrollView>
@@ -496,7 +511,7 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline }: {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
-  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
   searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
