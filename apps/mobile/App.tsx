@@ -75,6 +75,11 @@ export default function App() {
   useEffect(() => startNotifications(), []);
   const user = useStateFlow(auth.signedInUser);
   const [account, setAccount] = useState(false);
+  /** The account screen was opened from the Groups tab's family card (straight to Settings > Family). */
+  const [accountFamily, setAccountFamily] = useState(false);
+  useEffect(() => {
+    if (!account) setAccountFamily(false);
+  }, [account]);
   /** Your actions (the packs), opened over anything when an advanced feature finds no actions left. */
   const [packs, setPacks] = useState(false);
   // The barcode scanner (Flutter BarcodeScanScreen), from the List or the Pantry.
@@ -252,6 +257,10 @@ export default function App() {
   // Stable props for the kept-alive tabs (setters never change identity).
   const addRecipe = useCallback(() => setEditor({ id: null }), []);
   const openAccountScreen = useCallback(() => setAccount(true), []);
+  const openFamilyScreen = useCallback(() => {
+    setAccountFamily(true);
+    setAccount(true);
+  }, []);
   const openTidyUp = useCallback(() => setTidy('HOME'), []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
   const openStarter = useCallback(() => setStarter(true), []);
@@ -380,6 +389,7 @@ export default function App() {
             data={data}
             auth={auth}
             cloud={cloudFor(data, auth)}
+            familyOnly={accountFamily}
             onBack={() => setAccount(false)}
             onDeleted={() => {
               // The phone is a fresh install on disk: start the app again so nothing of the old account stays in
@@ -428,7 +438,7 @@ export default function App() {
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':
         return cloud !== null ? (
-          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
         ) : (
           <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
         );
