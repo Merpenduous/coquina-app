@@ -28,6 +28,7 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
+import { FoodCourtScreen } from './src/ui/screens/FoodCourtScreen';
 import { familyDocs } from './src/services/advancedAccount';
 import { addOneToFamily, FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
@@ -102,6 +103,8 @@ export default function App() {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
   const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
+  /** Food "Court" (2026-12-01), from the scale icon on the Recipes tab. */
+  const [foodCourt, setFoodCourt] = useState(false);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
@@ -247,6 +250,10 @@ export default function App() {
         setRecipeId(null);
         return true;
       }
+      if (foodCourt) {
+        setFoodCourt(false);
+        return true;
+      }
       if (tab !== 'Recipes') {
         setTab('Recipes');
         return true;
@@ -254,7 +261,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, tab]);
+  }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, foodCourt, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
   // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner).
@@ -283,6 +290,7 @@ export default function App() {
   }, []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
   const openStarter = useCallback(() => setStarter(true), []);
+  const openFoodCourt = useCallback(() => setFoodCourt(true), []);
   const scanPantry = useCallback(() => setScan('pantry'), []);
   const scanGrocery = useCallback(() => setScan('grocery'), []);
   const krogerEnabled = krogerStatus.enabled;
@@ -518,11 +526,23 @@ export default function App() {
                 </>
               )
             } />
+        ) : foodCourt && cloud !== null ? (
+          // Under the recipe pages it opens (family, group, or your own), so their back comes here.
+          <FoodCourtScreen
+            court={cloud.foodCourt}
+            familyBox={cloud.familyBox}
+            family={cloud.family}
+            groups={cloud.groups}
+            myUid={user?.uid ?? null}
+            onBack={() => setFoodCourt(false)}
+            onOpenFamily={setFamilyBoxItem}
+            onOpenGroup={openGroupRecipe}
+          />
         ) : null;
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null ? undefined : openFoodCourt} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':
@@ -538,7 +558,7 @@ export default function App() {
     }
   };
 
-  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null;
+  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && !foodCourt;
   return (
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.
