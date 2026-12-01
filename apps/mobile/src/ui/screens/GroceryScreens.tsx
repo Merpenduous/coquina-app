@@ -27,8 +27,8 @@ import {
   LabelRead,
   spokenNameSuggestions,
   VoicePack,
-  renameGroceryScan,
-  renamePantryScan,
+  nameScan,
+  scanGuess,
   scanIntoGrocery,
   scanIntoPantry,
   setScannedAmount,
@@ -798,6 +798,14 @@ function sayTroubleLine(t: SayTrouble): string {
  * "Item <code>". The screen's own close button is "Finish". Also Todd (2026-12-01): "when you scan a barcode, can you
  * make a 'checkout' beep?": one beep per accepted code (not per camera frame), with a "Beep on scan" switch, on unless
  * turned off.
+ *
+ * Todd's change (2026-12-01): "it should offer to rename, even if it guesses." On the Pantry the name box shows for
+ * every scan: a looked-up or remembered name (or, for a repeat scan that counted an item up or marked it full again,
+ * its own name) starts in the box, selected on tap so it is easy to replace, with Say it and Read the label beside it;
+ * the one Done keeps whatever is in the box (a good guess is still one tap). Unknown codes are as before (empty box,
+ * Skip leaves "Item <code>"). On the List "scan scan scan" goes on; the last line has Rename next to Undo, which opens
+ * the same name box for it (the camera waits while it is open). A changed name renames the item and is remembered for
+ * the barcode, so it is the guess next time; a kept guess rewrites nothing (core nameScan).
  */
 export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }: { data: DataContainer; target: ScanTarget; onBack: () => void; stores?: StoreBookFile }) {
   const t = useTheme();
@@ -808,8 +816,9 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const [added, setAdded] = useState<string[]>([]);
   // The last scan, for Undo (and, on the Pantry, how much is there).
   const [last, setLast] = useState<{ pantry: PantryScan } | { grocery: GroceryScan } | null>(null);
-  // An unknown code waiting for a name, and its code.
-  const [toName, setToName] = useState<{ code: string; scan: { pantry: PantryScan } | { grocery: GroceryScan } } | null>(null);
+  const lastCode = useRef<string | null>(null);
+  // A scan in the name box: its code, and the guess the box started with (null: unknown, empty box).
+  const [toName, setToName] = useState<{ code: string; scan: { pantry: PantryScan } | { grocery: GroceryScan }; guess: string | null } | null>(null);
   const [nameText, setNameText] = useState('');
   const [listening, setListening] = useState(false);
   const [readingLabel, setReadingLabel] = useState(false);
@@ -904,19 +913,33 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       }
       setAdded((a) => [lineOf(scan), ...a]);
       setLast(scan);
+      lastCode.current = code;
       showFlash(lineOf(scan));
-      if (!known) {
-        setToName({ code, scan });
-        toNameRef.current = { code, scan };
-        setNameText('');
-        setLabelNote(null);
-        setMoreNames([]);
-      }
+      // Pantry: every scan offers to rename (the guess in the box). List: only an unknown one; Rename for the rest.
+      if (!known || target === 'pantry') openNaming(code, scan);
       setHeld(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
+  };
+
+  /** Opens the name box for scan, the guess (if any) in it. */
+  const openNaming = (code: string, scan: { pantry: PantryScan } | { grocery: GroceryScan }): void => {
+    const guess = scanGuess(scan);
+    const next = { code, scan, guess };
+    setToName(next);
+    toNameRef.current = next;
+    setNameText(guess ?? '');
+    nameTextRef.current = guess ?? '';
+    setLabelNote(null);
+    setMoreNames([]);
+  };
+
+  /** List: Rename on the last line opens the name box for it. */
+  const renameLast = (): void => {
+    if (last === null || lastCode.current === null || toName !== null) return;
+    openNaming(lastCode.current, last);
   };
 
   const markAmount = (n: number): void => {
@@ -935,7 +958,8 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       const i = a.indexOf(line);
       return i < 0 ? a : [...a.slice(0, i), ...a.slice(i + 1)];
     });
-    if (toName !== null && lineOf(toName.scan) === line) clearNaming();
+    // The name box is always for the last scan (the camera waits while it is open).
+    if (toName !== null) clearNaming();
     setLast(null);
     setNeedsAmount(false);
     setPending(false);
@@ -958,19 +982,19 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     if (!continuous) setHeld(false);
   };
 
-  /** Renames the item to the typed name and remembers it for its barcode. Blank leaves "Item <code>". */
+  /**
+   * Renames the item to the name in the box and remembers it for its barcode (core nameScan). Blank leaves
+   * "Item <code>" (or the guess); the guess kept rewrites nothing.
+   */
   const applyName = (): void => {
     if (toName === null) return;
-    const typed = nameText.trim();
-    if (typed === '') return;
-    // The pantry item as it is now ("count instead" may have changed its line since the scan).
-    const s = 'pantry' in toName.scan && last !== null && 'pantry' in last && last.pantry.id === toName.scan.pantry.id ? last : toName.scan;
-    const renamed: { pantry: PantryScan } | { grocery: GroceryScan } | null =
-      'pantry' in s
-        ? (() => { const r = renamePantryScan(data, s.pantry, typed); return r === null ? null : { pantry: r }; })()
-        : (() => { const r = renameGroceryScan(data, s.grocery, typed, stores); return r === null ? null : { grocery: r }; })();
+    // The item as it is now ("count instead" may have changed its line since the scan).
+    const s =
+      last !== null && (('pantry' in toName.scan && 'pantry' in last && last.pantry.id === toName.scan.pantry.id) || ('grocery' in toName.scan && 'grocery' in last && last.grocery === toName.scan.grocery))
+        ? last
+        : toName.scan;
+    const renamed = nameScan(data, barcodeNames(), toName.code, s, toName.guess, nameText, stores);
     if (renamed !== null) {
-      barcodeNames().remember(toName.code, typed);
       const before = lineOf(s);
       setAdded((a) => a.map((l) => (l === before ? lineOf(renamed) : l)));
       if (last !== null && lineOf(last) === before) setLast(renamed);
@@ -1160,6 +1184,11 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Icon name="check_circle_rounded" size={20} color={t.primary} />
             <Text style={{ color: t.onSurface, flex: 1, fontWeight: '600' }} numberOfLines={2}>{lineOf(last)}</Text>
+            {target === 'grocery' && toName === null && (
+              <Pressable onPress={renameLast} accessibilityRole="button" accessibilityLabel={`${ScanWords.rename} ${lineOf(last)}`} style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.rename}</Text>
+              </Pressable>
+            )}
             <Pressable onPress={undoLast} accessibilityRole="button" accessibilityLabel={`Undo ${lineOf(last)}`} style={{ padding: space.sm }}>
               <Text style={{ color: t.primary, fontWeight: '700' }}>Undo</Text>
             </Pressable>
@@ -1168,7 +1197,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         <Text style={{ color: t.onSurfaceVariant }} numberOfLines={3}>{added.length === 0 ? ScanWords.idle : ScanWords.added(added)}</Text>
         {toName !== null && (
           <View style={{ gap: space.xs }}>
-            <Text style={{ color: t.onSurface }}>{ScanWords.unknown(toName.code)}</Text>
+            <Text style={{ color: t.onSurface }}>{toName.guess === null ? ScanWords.unknown(toName.code) : ScanWords.guessed}</Text>
             {canSay !== null && canSay !== 'none' && (
               <Pressable
                 onPress={() => void sayName()}
@@ -1213,18 +1242,22 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                 onSubmitEditing={target === 'pantry' ? () => Keyboard.dismiss() : saveName}
                 placeholder={ScanWords.namePlaceholder}
                 accessibilityLabel={ScanWords.nameIt}
+                selectTextOnFocus
                 returnKeyType="done"
                 placeholderTextColor={t.onSurfaceVariant}
                 style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
               />
-              <Pressable
-                onPress={target === 'pantry' ? skipPantryName : () => { Keyboard.dismiss(); clearNaming(); }}
-                accessibilityRole="button"
-                accessibilityLabel={`${ScanWords.skip}: leave it as Item ${toName.code}`}
-                style={{ padding: space.sm }}
-              >
-                <Text style={{ color: t.onSurfaceVariant }}>{ScanWords.skip}</Text>
-              </Pressable>
+              {/* A guess needs no Skip: Done keeps it. */}
+              {toName.guess === null && (
+                <Pressable
+                  onPress={target === 'pantry' ? skipPantryName : () => { Keyboard.dismiss(); clearNaming(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${ScanWords.skip}: leave it as Item ${toName.code}`}
+                  style={{ padding: space.sm }}
+                >
+                  <Text style={{ color: t.onSurfaceVariant }}>{ScanWords.skip}</Text>
+                </Pressable>
+              )}
               {/* The Pantry has one Done for the whole item, under the amount. */}
               {target !== 'pantry' && (
                 <Pressable onPress={saveName} accessibilityRole="button" style={{ padding: space.sm }}>

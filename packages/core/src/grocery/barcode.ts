@@ -208,7 +208,49 @@ export function renamePantryScan(data: DataContainer, scan: PantryScan, name: st
   const item = data.pantry.all().find((p) => p.id === scan.id);
   if (clean === '' || item === undefined) return null;
   data.pantry.upsert([{ ...item, name: clean, category: SpiceStarter.categoryOf(clean) }]);
-  return { ...scan, name: clean, line: clean, known: true };
+  // "Beans (3)", "Beans (full again)": the new name keeps what the scan did.
+  const line = scan.line.startsWith(scan.name) ? clean + scan.line.slice(scan.name.length) : clean;
+  return { ...scan, name: clean, line, known: true };
+}
+
+/** One scan, from the List or the Pantry. */
+export type ScanResult = { readonly pantry: PantryScan } | { readonly grocery: GroceryScan };
+
+/** The name the box starts with: the looked-up or remembered name (an item counted up / full again: its own name). */
+export function scanGuess(scan: ScanResult): string | null {
+  const s = 'pantry' in scan ? scan.pantry : scan.grocery;
+  return s.known ? s.name : null;
+}
+
+const sameName = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+/**
+ * Done in the scanner's name box. Todd (2026-12-01): "it should offer to rename, even if it guesses." The box starts
+ * with the guess (null: unknown, empty box). A blank box or the guess kept changes nothing (no rewrite, nothing
+ * remembered); a new name renames the item (pantry rename / grocery rename) and is remembered for the barcode, so it
+ * is the guess next time. Returns the renamed scan, or null when nothing changed.
+ */
+export function nameScan(
+  data: DataContainer,
+  names: BarcodeNames,
+  code: string,
+  scan: ScanResult,
+  guess: string | null,
+  typed: string,
+  stores: StoreBookFile | null = null,
+): ScanResult | null {
+  const clean = typed.replace(/\s+/g, ' ').trim();
+  if (clean === '' || (guess !== null && sameName(guess, clean))) return null;
+  let renamed: ScanResult | null;
+  if ('pantry' in scan) {
+    const r = renamePantryScan(data, scan.pantry, clean);
+    renamed = r === null ? null : { pantry: r };
+  } else {
+    const r = renameGroceryScan(data, scan.grocery, clean, stores);
+    renamed = r === null ? null : { grocery: r };
+  }
+  if (renamed !== null) names.remember(code, clean);
+  return renamed;
 }
 
 /**
@@ -280,6 +322,8 @@ export const ScanWords = {
   readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',
   unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
+  guessed: 'Is this the right name? Change it, or tap Done.',
+  rename: 'Rename',
   nameIt: 'Name it',
   namePlaceholder: 'What is it?',
   suggestions: 'Or tap one:',
