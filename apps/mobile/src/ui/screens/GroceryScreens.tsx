@@ -43,7 +43,8 @@ import {
   type StoreBookFile,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { RowList } from '../rowList';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
@@ -433,8 +434,9 @@ export function ListScreen({
 
   const checkedSection = (): ReactNode =>
     state.checked.length === 0 ? null : (
-      <View>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      // A fragment, not a View: each checked row is its own row of the list (rowList.tsx).
+      <>
+        <View key="checked-head" style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable onPress={() => vm.toggleChecked()} accessibilityRole="button" style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
               CHECKED · {state.checked.length} <Icon name={state.showChecked ? 'expand_less_rounded' : 'expand_more_rounded'} size={16} color={t.onSurfaceVariant} />
@@ -445,7 +447,7 @@ export function ListScreen({
           </Pressable>
         </View>
         {state.showChecked && state.checked.map((r) => renderRow(r, -1, true))}
-      </View>
+      </>
     );
 
   const master = (): ReactNode => {
@@ -475,19 +477,19 @@ export function ListScreen({
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, paddingTop: space.xs }}>Tip: check items, then Add to store. Hold one for more.</Text>
         )}
         {state.groups.map(([aisle, rows]) => (
-          <View key={aisle}>
-            <Pressable onPress={() => vm.toggleAisle(aisle)} accessibilityRole="button" accessibilityLabel={`${AISLE_LABELS[aisle]}, ${rows.length}. ${state.collapsed.has(aisle) ? 'Show' : 'Hide'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Fragment key={aisle}>
+            <Pressable key="head" onPress={() => vm.toggleAisle(aisle)} accessibilityRole="button" accessibilityLabel={`${AISLE_LABELS[aisle]}, ${rows.length}. ${state.collapsed.has(aisle) ? 'Show' : 'Hide'}`} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={[styles.heading, { color: t.onSurfaceVariant }]}>
                 {AISLE_LABELS[aisle].toUpperCase()} · {rows.length} <Icon name={state.collapsed.has(aisle) ? 'expand_more_rounded' : 'expand_less_rounded'} size={16} color={t.onSurfaceVariant} />
               </Text>
             </Pressable>
             {!state.collapsed.has(aisle) && rows.map((r) => renderRow(r, -1))}
-          </View>
+          </Fragment>
         ))}
         {checkedSection()}
         {state.showSkipped && state.skipped.length > 0 && (
-          <View>
-            <Text style={[styles.heading, { color: t.onSurfaceVariant, paddingVertical: space.sm }]}>AT HOME</Text>
+          <>
+            <Text key="home-head" style={[styles.heading, { color: t.onSurfaceVariant, paddingVertical: space.sm }]}>AT HOME</Text>
             {state.skipped.map((r) => (
               <View key={`skipped-${r.item.id}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
                 <View style={{ flex: 1 }}>
@@ -499,7 +501,7 @@ export function ListScreen({
                 </Pressable>
               </View>
             ))}
-          </View>
+          </>
         )}
       </>
     );
@@ -634,9 +636,8 @@ export function ListScreen({
         })}
         <Tab label="+ Store" selected={false} outlined onPress={() => newStore()} />
       </ScrollView>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
-        {onAll ? master() : storeView()}
-      </ScrollView>
+      {/* Only the rows near the screen are built (rowList.tsx): a long list no longer lays out every item at once. */}
+      <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}>{onAll ? master() : storeView()}</RowList>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primary, bottom: actions === null ? space.lg : 80 }]}>
           <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
