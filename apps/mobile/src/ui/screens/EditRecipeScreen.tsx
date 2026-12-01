@@ -66,7 +66,12 @@ export function EditRecipeScreen({
   initialFile,
   ai,
   familyBox = null,
+  familyEdit = null,
 }: {
+  /** Todd (2026-12-01, "the family recipe box should function just like the personal one"): edit a family recipe in
+   * place. Saved through [save] (the server), not into My box; it says what happened (straight in, or waiting for the
+   * owner). Photo and notes aren't offered: the family copy keeps its photo, and notes are each person's own. */
+  familyEdit?: { recipe: Recipe; save: (r: Recipe) => Promise<string> } | null;
   data: DataContainer;
   editingId: string | null;
   onDone: (savedId: string | null) => void;
@@ -88,6 +93,7 @@ export function EditRecipeScreen({
   const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (id: string | null) => void } | null>(null);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const advancedOff = useStateFlow(data.settings.advancedOff);
+  if (familyEdit !== null) return <Check data={data} base={familyEdit.recipe} note={null} editingId={familyEdit.recipe.id} onDone={onDone} family={familyEdit.save} />;
   if (start === 'browse' && base === null)
     return (
       <>
@@ -383,13 +389,17 @@ function Check({
   note,
   editingId,
   onDone,
+  family,
 }: {
   data: DataContainer;
   base: Recipe;
   note: string | null;
   editingId: string | null;
   onDone: (savedId: string | null) => void;
+  /** A family recipe: saved through this (returns what to tell the person), not into My box. */
+  family?: (r: Recipe) => Promise<string>;
 }) {
+  const [saving, setSaving] = useState(false);
   const t = useTheme();
   const [f, setF] = useState<CheckFields>(() => checkFieldsOf(base));
   const [tag, setTag] = useState('');
@@ -416,6 +426,22 @@ function Check({
   const save = (): void => {
     if (f.title.trim() === '') return setError('Give it a title.');
     if (lineItems(f.ingredients).length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
+    if (family !== undefined) {
+      if (saving) return;
+      setSaving(true);
+      family(checkedRecipe(base, f, editingId)).then(
+        (said) => {
+          setSaving(false);
+          Alert.alert('Family recipe', said);
+          onDone(base.id);
+        },
+        (e: unknown) => {
+          setSaving(false);
+          setError(e instanceof Error ? e.message : "Couldn't save that. Try again.");
+        },
+      );
+      return;
+    }
     try {
       const saved = data.recipes.save(checkedRecipe(base, f, editingId));
       dropPickedExcept(f.photo);
@@ -428,7 +454,7 @@ function Check({
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar
-        title={editingId === null ? 'Check the recipe' : 'Edit recipe'}
+        title={family !== undefined ? 'Edit family recipe' : editingId === null ? 'Check the recipe' : 'Edit recipe'}
         onBack={() => {
           dropPickedExcept(null);
           onDone(null);
@@ -447,6 +473,7 @@ function Check({
             </Text>
           </View>
         )}
+        {family === undefined && (
         <View style={styles.row}>
           <RecipeTile recipe={{ ...base, title: f.title, photo: f.photo, photoRef: f.photoRef }} size={72} />
           <View style={{ flex: 1, gap: space.xs }}>
@@ -456,6 +483,7 @@ function Check({
             )}
           </View>
         </View>
+        )}
         <Field label="Title" value={f.title} onChange={(title) => set({ title })} />
         <Field label="Source" value={f.source} onChange={(source) => set({ source })} />
         <Field label="About this recipe" value={f.description} onChange={(description) => set({ description })} multiline short />
@@ -468,7 +496,7 @@ function Check({
         <CourseChips selected={f.courses} onToggle={(c) => set({ courses: toggled(f.courses, c) })} />
         <Field label={`Ingredients (${lineItems(f.ingredients).length})`} value={f.ingredients} onChange={(ingredients) => set({ ingredients })} multiline />
         <Field label={`Steps (${lineItems(f.steps).length})`} value={f.steps} onChange={(steps) => set({ steps })} multiline />
-        <Field label="Notes" value={f.notes} onChange={(notes) => set({ notes })} multiline short />
+        {family === undefined && <Field label="Notes" value={f.notes} onChange={(notes) => set({ notes })} multiline short />}
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Tags</Text>
         <View style={styles.chips}>
           {f.tags.map((x) => (
@@ -490,7 +518,7 @@ function Check({
           />
         </View>
         {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
-        <Button label={editingId === null ? 'Save to my box' : 'Save changes'} onPress={save} />
+        <Button label={family !== undefined ? (saving ? 'Saving…' : 'Save to the family box') : editingId === null ? 'Save to my box' : 'Save changes'} onPress={save} />
       </ScrollView>
     </View>
   );

@@ -187,7 +187,7 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
  * The person who added it, or the family's owner, can remove it from the family box. */
-export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void }) {
+export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void; /** Edit it in place (the adder or the owner): opens the editor on this recipe. */ onEdit?: (r: Recipe) => void; }) {
   const t = useTheme();
   // Todd (2026-12-01): a family recipe works like your own: Sounds good (a vote) and Add to a day.
   const [flash, setFlash] = useState<string | null>(null);
@@ -274,6 +274,9 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
           {flash !== null && <Text style={{ color: t.primary, fontWeight: '600' }}>{flash}</Text>}
           {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
           <Text style={{ color: t.onSurfaceVariant }}>Added by {item.addedByName}.{item.entry.ph ? ' Its photo comes along.' : ''}</Text>
+          {canRemove && onEdit !== undefined && (
+            <Button label={isOwner ? 'Edit' : 'Edit (the owner approves the change)'} kind="outlined" onPress={() => onEdit(r)} />
+          )}
           {canRemove && <Button label="Remove from family recipes" kind="outlined" onPress={remove} />}
           <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
           {r.ingredients.map((ing, i) => (
