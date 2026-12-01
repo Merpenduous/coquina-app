@@ -48,6 +48,10 @@ import { Checkbox } from '../faces';
 import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
+import type { FriendGroup, FriendGroupsService } from '../../services/friendGroups';
+
+/** A friend group's chip in Recipes (LibraryScreen) and what Groups asks Recipes to show after a join. */
+export const friendBoxId = (fid: string): string => `friends:${fid}`;
 
 /** A shared box, live (the remote listener is attached while a screen shows it). */
 export function useGroupRecipes(groups: GroupsRepository, groupId: string | null): GroupRecipe[] {
@@ -95,9 +99,143 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 const NO_FAMILY = new MutableStateFlow<Family | null>(null);
 const NO_FAMILY_INVITES = new MutableStateFlow<readonly FamilyInviteTo[]>([]);
+const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
 
-export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
+// ------------------------------------------------------------------------------------------------ one friend group
+
+/** A Friend Group (2026-12-01): its recipes are a box in Recipes; here are its invite, members, rename and leave.
+ * No advanced-feature switches and no approval queue: nobody limits anyone in a friend group. */
+export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenBox }: {
+  friendGroups: FriendGroupsService;
+  auth: AuthService;
+  groupId: string;
+  onBack: () => void;
+  /** Recipes, showing this group's box. */
+  onOpenBox: (boxId: string) => void;
+}) {
+  const t = useTheme();
+  const user = useStateFlow(auth.signedInUser);
+  const list = useStateFlow(friendGroups.groups);
+  const g = list.find((x) => x.id === groupId) ?? null;
+  const [message, setMessage] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (g === null || user === null) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <BackBar title="Friend group" onBack={onBack} />
+        <Empty title="You're not in this group any more." body="" />
+      </View>
+    );
+  }
+  const name = g.family.name;
+  const iStarted = g.ownerUid === user.uid;
+  const run = async (p: () => Promise<void>, done?: string, after?: () => void): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await p();
+      if (done !== undefined) setMessage(done);
+      after?.();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirm = (title: string, body: string, button: string, go: () => void): void =>
+    Alert.alert(title, body, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: button, style: 'destructive', onPress: go },
+    ]);
+  const shareText = (c: string): string =>
+    `Join "${name}" on Coquina, a recipe box we share: ${InviteCodes.LINK_BASE}${c}\nOr type ${InviteCodes.display(c)} under Groups > Join with a code. It works for 14 days.`;
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={name} onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {message !== null && <Note text={message} />}
+        <Text style={{ color: t.onSurfaceVariant }}>
+          A friend group shares one recipe box. Meal plans and grocery lists stay your own, and everyone keeps their own advanced features.
+        </Text>
+        <Button label={`See ${name}'s recipes`} onPress={() => onOpenBox(friendBoxId(g.id))} />
+
+        <Text style={[styles.h2, { color: t.onSurface }]}>Invite people</Text>
+        {code !== null && (
+          <>
+            <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700', letterSpacing: 2 }}>{InviteCodes.display(code)}</Text>
+            <Button label="Share invite" kind="outlined" onPress={() => void Share.share({ message: shareText(code) })} />
+          </>
+        )}
+        <Button
+          label={code === null ? 'Make an invite' : 'Make a new invite'}
+          kind={code === null ? 'filled' : 'outlined'}
+          onPress={() => void run(async () => setCode((await friendGroups.invite(g.id)).code))}
+        />
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Anyone in the group can invite. Joining never takes anyone out of their family.</Text>
+
+        <Text style={[styles.h2, { color: t.onSurface }]}>Members ({g.family.members.length})</Text>
+        {g.family.members.map((m) => (
+          <View key={m.uid} style={styles.memberRow}>
+            <Text style={{ color: t.onSurface, flex: 1 }}>
+              {m.name}
+              {m.uid === user.uid ? ' (you)' : ''}
+              {m.uid === g.ownerUid ? ' · started it' : ''}
+            </Text>
+            {iStarted && m.uid !== user.uid && (
+              <Pressable
+                onPress={() => confirm(`Remove ${m.name}?`, 'They keep their own account and recipes, and can be invited back later.', 'Remove', () => void run(() => friendGroups.leave(g.id, m.uid), `${m.name} was removed.`))}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <Text style={{ color: t.primary, fontWeight: '700' }}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+        {renaming !== null ? (
+          <View style={{ gap: space.sm }}>
+            <Field label="Group name" value={renaming} onChange={setRenaming} />
+            <Button
+              label="Save"
+              onPress={() => {
+                const n = renaming.trim();
+                if (n === '' || n.length > 60) return setMessage('Give it a name of up to 60 letters.');
+                if (ContentFilter.flags(n)) return setMessage(ContentFilter.message);
+                void run(() => friendGroups.rename(g.id, n), undefined, () => setRenaming(null));
+              }}
+            />
+          </View>
+        ) : (
+          <Button label="Rename group" kind="outlined" onPress={() => setRenaming(name)} />
+        )}
+        <Button
+          label={`Leave ${name}`}
+          kind="outlined"
+          onPress={() =>
+            confirm(
+              `Leave ${name}?`,
+              g.family.members.length <= 1
+                ? "You're the last one in it, so the group and its shared recipe box are deleted. Copies you pulled into My box stay."
+                : "You'll stop seeing its shared box. Your own recipes stay in My box, and you can be invited back.",
+              'Leave',
+              () => void run(() => friendGroups.leave(g.id), undefined, onBack),
+            )
+          }
+        />
+      </ScrollView>
+    </View>
+  );
+}
+
+export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, onAccount, footer, badge, agreements, family = null, onOpenFamily, friendGroups = null, onOpenFriendGroup }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
+  /** Friend Groups (2026-12-01): groups that share only a recipe box. */
+  friendGroups?: FriendGroupsService | null;
+  onOpenFriendGroup?: (id: string) => void;
   /** The family card on top, as on the website's Groups page (Todd 2026-12-01: the two showed different things). */
   family?: FamilyService | null;
   onOpenFamily?: () => void;
@@ -117,7 +255,9 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
   const pendingJoin = useStateFlow(groups.pendingJoinCode);
   const invites = useObserved<GroupInvite[]>((cb) => groups.observeInvites(cb), [], [groups, user?.uid]);
   const familyInvites = useStateFlow(family?.invites ?? NO_FAMILY_INVITES);
+  const friends = useStateFlow(friendGroups?.groups ?? NO_FRIENDS);
   const [mode, setMode] = useState<'none' | 'create' | 'join'>(pendingJoin !== null ? 'join' : 'none');
+  const [createKind, setCreateKind] = useState<'class' | 'friends'>('class');
   const [name, setName] = useState('');
   const [code, setCode] = useState(pendingJoin ?? '');
   const [message, setMessage] = useState<string | null>(null);
@@ -152,6 +292,16 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
       `Welcome to ${name}!`,
       `You now share its meal plan and grocery list, and its recipes are in Recipes under Family.\n\nOpen Coquina on the Family box every time it starts? You can change this in Settings > Recipe box on startup.`,
       [{ text: 'Not now', style: 'cancel', onPress: go }, { text: 'Yes, on startup', onPress: () => (onSetStartupBox('family'), go()) }],
+      { cancelable: true, onDismiss: go },
+    );
+  };
+
+  const welcomeFriends = (id: string, name: string): void => {
+    const go = (): void => onOpenBox?.(friendBoxId(id));
+    Alert.alert(
+      `Welcome to ${name}!`,
+      `You now share its recipe box: it's in Recipes under ${name}. Your meal plan and grocery list stay your own. To add yours, open My box, tap Select, and pick Add to ${name}.`,
+      [{ text: 'See its recipes', onPress: go }],
       { cancelable: true, onDismiss: go },
     );
   };
@@ -245,7 +395,16 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                 )}
               </Pressable>
             )}
-            {list.length > 0 && <Text style={[styles.h2, { color: t.onSurface }]}>Your groups</Text>}
+            {(list.length > 0 || friends.length > 0) && <Text style={[styles.h2, { color: t.onSurface }]}>Your groups</Text>}
+            {friends.map((g) => (
+              <Pressable key={g.id} onPress={() => onOpenFriendGroup?.(g.id)} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 12, fontWeight: '700' }}>FRIEND GROUP</Text>
+                <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{g.family.name}</Text>
+                <Text style={{ color: t.onSurfaceVariant }}>
+                  {g.family.members.length} {g.family.members.length === 1 ? 'member' : 'members'} · sharing one recipe box
+                </Text>
+              </Pressable>
+            ))}
             {list.map((g) => (
               <Pressable key={g.id} onPress={() => onOpen(g.id)} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
                 <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{g.name}</Text>
@@ -263,11 +422,42 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
             </View>
             {mode === 'create' && (
               <View style={{ gap: space.sm }}>
-                <Field label="Group name" value={name} onChange={setName} placeholder='Like "Supper Club"' />
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Like "Supper Club". Share recipes, vote, and cook together.</Text>
+                {friendGroups !== null && (
+                  <View style={styles.row}>
+                    <Chip label="Cooking Class" selected={createKind === 'class'} onPress={() => setCreateKind('class')} />
+                    <Chip label="Friend Group" selected={createKind === 'friends'} onPress={() => setCreateKind('friends')} />
+                  </View>
+                )}
+                <Field label="Group name" value={name} onChange={setName} placeholder={createKind === 'friends' ? 'Like "Life Together"' : 'Like "Supper Club"'} />
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                  {createKind === 'friends'
+                    ? 'One shared recipe box with friends. Everyone keeps their own meal plan, grocery list and advanced features.'
+                    : 'Like "Supper Club". Share recipes, vote, and cook together.'}
+                </Text>
                 <Button
-                  label="Create a group"
-                  onPress={() =>
+                  label={createKind === 'friends' ? 'Create a friend group' : 'Create a group'}
+                  onPress={() => {
+                    if (createKind === 'friends' && friendGroups !== null) {
+                      let made: string | null = null;
+                      return void act(
+                        async () => {
+                          if (ContentFilter.flags(name)) return GroupResults.failed(ContentFilter.message);
+                          try {
+                            made = await friendGroups.create(name.trim());
+                            return GroupResults.ok({ message: null });
+                          } catch (e) {
+                            return GroupResults.failed(e instanceof FamilyException ? e.message : "That didn't work. Try again.");
+                          }
+                        },
+                        (r) => {
+                          if (r.kind === 'Ok' && made !== null) {
+                            setName('');
+                            setMode('none');
+                            onOpenFriendGroup?.(made);
+                          }
+                        },
+                      );
+                    }
                     void act(
                       () => (ContentFilter.flags(name) ? Promise.resolve(GroupResults.failed(ContentFilter.message)) : groups.create(name)),
                       (r) => {
@@ -277,8 +467,8 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                           onOpen(r.group.id);
                         }
                       },
-                    )
-                  }
+                    );
+                  }}
                 />
               </View>
             )}
@@ -291,17 +481,21 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                   onPress={() => {
                     // One box for both kinds of code (Todd 2026-12-01): a code no group has is tried as a family code.
                     let joinedFamily: string | null = null;
+                    let joinedFriends: { id: string; name: string } | null = null;
                     void act(
                       async () => {
                         const j = await joinAnyCode(code, (c) => groups.join(c), family === null ? null : (c) => family.join(c));
                         if (j.kind === 'Family') joinedFamily = j.name;
-                        return j.kind === 'Group' ? GroupResults.ok({ group: j.group, message: j.message }) : j.kind === 'Family' ? GroupResults.ok({ message: j.message }) : j;
+                        if (j.kind === 'Friends') joinedFriends = { id: j.familyId, name: j.name };
+                        return j.kind === 'Group' ? GroupResults.ok({ group: j.group, message: j.message }) : j.kind === 'Family' || j.kind === 'Friends' ? GroupResults.ok({ message: j.message }) : j;
                       },
                       (r) => {
                         if (r.kind === 'Ok') {
                           setCode('');
                           setMode('none');
-                          if (joinedFamily !== null) welcomeFamily(joinedFamily);
+                          const fr = joinedFriends as { id: string; name: string } | null;
+                          if (fr !== null) welcomeFriends(fr.id, fr.name);
+                          else if (joinedFamily !== null) welcomeFamily(joinedFamily);
                           else if (r.group !== null) welcome(r.group);
                         }
                       },

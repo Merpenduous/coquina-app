@@ -9,6 +9,8 @@ import {
   type BoxTidySource,
   type FamilyBoxItem,
   FamilyBox,
+  type Family,
+  type StateFlow,
   FamilyPhotos,
   PendingMoves,
   MutableStateFlow,
@@ -65,6 +67,7 @@ import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
 import { firestoreFamilyBoxRemote } from './familyBoxRemote';
+import { FriendGroupsService, showingBox } from './friendGroups';
 import { saveRecipePhotoBytes } from '../data/recipePhotoFiles';
 import { startAdvancedAccountSync } from './advancedAccount';
 import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
@@ -115,6 +118,8 @@ export interface Cloud {
   readonly family: FamilyService;
   /** Todd's change (2026-12-01): every member's recipes in one family box, each pulled into your own box on demand. */
   readonly familyBox: FamilyBox;
+  /** Friend Groups (2026-12-01): groups that share only a recipe box, each with a FamilyBox of its own. */
+  readonly friendGroups: FriendGroupsService;
   /** Your own stars, face, heart and notes on family and group recipes (users/{uid}/sharedMarks). */
   readonly sharedMarks: SharedMarks;
   /** Food "Court" (2026-12-01): your votes on shared recipes, 15 a day (users/{uid}/foodCourt). */
@@ -257,24 +262,30 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
   const familyPhotoEncoder = jpegPhotoEncoder(expoFiles);
   const familyBoxRemote = firestoreFamilyBoxRemote();
-  const familyBox = new FamilyBox({
-    remote: familyBoxRemote,
-    family: family.family,
-    uid: signedInUid,
-    recipes: data.recipes,
-    transaction: (block) => data.db.transaction(block),
-    pendingMoves: new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir)),
-    // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
-    encodePhoto: (photo) => familyPhotoEncoder(photo),
-    savePhoto: saveRecipePhotoBytes,
-  });
+  const pendingMoves = new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir));
+  const boxOver = (over: StateFlow<Family | null>): FamilyBox =>
+    new FamilyBox({
+      remote: familyBoxRemote,
+      family: over,
+      uid: signedInUid,
+      recipes: data.recipes,
+      transaction: (block) => data.db.transaction(block),
+      pendingMoves,
+      // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
+      encodePhoto: (photo) => familyPhotoEncoder(photo),
+      savePhoto: saveRecipePhotoBytes,
+    });
+  const familyBox = boxOver(family.family);
   familyBox.start();
+  // Friend Groups: the same box over each group the person is in (they start and close with the group).
+  const friendGroups = new FriendGroupsService(signedInUid, boxOver);
+  friendGroups.start();
   const sharedMarks = new SharedMarks(firestoreSharedMarksRemote(), signedInUid);
   sharedMarks.start();
   const foodCourt = new FoodCourt(firestoreFoodCourtRemote(), signedInUid);
   // Family box photos (Todd, 2026-12-01): fetched once through the server while shown, kept in the cache folder; a
   // change of account (or signing out) empties that folder.
-  const familyPhotos = new FamilyPhotos(expoFiles, `${paths.cacheDir}/${FamilyPhotos.dirName}`, () => familyBoxRemote, () => familyBox.familyId);
+  const familyPhotos = new FamilyPhotos(expoFiles, `${paths.cacheDir}/${FamilyPhotos.dirName}`, () => familyBoxRemote, () => (showingBox.value ?? familyBox).familyId);
   setFamilyPhotos(familyPhotos);
   let photosUid: string | null | undefined;
   signedInUid.subscribe((u) => {
@@ -398,6 +409,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     });
     return made;
   };
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }

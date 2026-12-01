@@ -8,6 +8,7 @@ import {
   EmailInviteText,
   FamilyException,
   FamilyOwners,
+  FriendGroups,
   familyInviteShareText,
   familySyncs,
   InviteCodes,
@@ -288,7 +289,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
                 void act(async () => {
                   const joined = await family.join(c);
                   setCode('');
-                  setMessage(`You joined ${joined}.`);
+                  setMessage(`You joined ${FriendGroups.nameOf(joined)}.`);
                 });
               }}
             />

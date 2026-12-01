@@ -2,13 +2,14 @@
 // Group codes live in invites/{code}, family codes in familyInvites/{code}, and both are 8 characters from the same
 // alphabet, so a person can't tell them apart. Twice on 2026-11-30/12-01 a family code typed into the Groups box
 // failed with "isn't valid". The group is tried first; only a code no group has is then tried as a family code.
-import { FamilyException } from '../family/family';
+import { FamilyException, type JoinedFriendGroup } from '../family/family';
 import { FakeGroupsRemote } from './fakeGroupsRemote';
 import { GroupResults, InviteCodes, type Group, type GroupResult } from './groups';
 
 export type JoinAnyResult =
   | { readonly kind: 'Group'; readonly group: Group | null; readonly message: string | null }
   | { readonly kind: 'Family'; readonly name: string; readonly message: string }
+  | { readonly kind: 'Friends'; readonly familyId: string; readonly name: string; readonly message: string }
   | { readonly kind: 'NeedsSignIn' }
   | { readonly kind: 'Failed'; readonly message: string };
 
@@ -16,6 +17,7 @@ export const JoinAnyText = {
   /** Neither a group nor a family has this code. */
   NOT_FOUND: "That invite code isn't valid. Check it, or ask for a new one.",
   joinedFamily: (name: string): string => `You joined the family "${name}". You now share its meal plan and grocery list.`,
+  joinedFriends: (name: string): string => `You joined the friend group "${name}". You now share its recipe box.`,
 } as const;
 
 const TRANSIENT = new Set(['unavailable', 'deadline-exceeded', 'cancelled', 'internal']);
@@ -27,7 +29,7 @@ const TRANSIENT = new Set(['unavailable', 'deadline-exceeded', 'cancelled', 'int
 export async function joinAnyCode(
   input: string,
   joinGroup: (code: string) => Promise<GroupResult>,
-  joinFamily: ((code: string) => Promise<string>) | null,
+  joinFamily: ((code: string) => Promise<string | JoinedFriendGroup>) | null,
 ): Promise<JoinAnyResult> {
   const r = await joinGroup(input);
   if (r.kind === 'Ok') return { kind: 'Group', group: r.group, message: r.message };
@@ -36,8 +38,9 @@ export async function joinAnyCode(
   const code = InviteCodes.normalize(input);
   if (joinFamily === null || code === null) return { kind: 'Failed', message: JoinAnyText.NOT_FOUND };
   try {
-    const name = await joinFamily(code);
-    return { kind: 'Family', name, message: JoinAnyText.joinedFamily(name) };
+    const j = await joinFamily(code);
+    if (typeof j !== 'string') return { kind: 'Friends', familyId: j.familyId, name: j.name, message: JoinAnyText.joinedFriends(j.name) };
+    return { kind: 'Family', name: j, message: JoinAnyText.joinedFamily(j) };
   } catch (e) {
     if (!(e instanceof FamilyException)) return { kind: 'Failed', message: JoinAnyText.NOT_FOUND };
     if (e.code === 'not-found' || e.code === 'invalid-argument') return { kind: 'Failed', message: JoinAnyText.NOT_FOUND };

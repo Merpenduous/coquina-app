@@ -23,6 +23,7 @@ import {
   FamilyException,
   FamilyLinks,
   FamilyRecipes,
+  FriendGroups,
   familyEquals,
   familySyncs,
   mealWish,
@@ -32,6 +33,7 @@ import {
   type FamilyInviteTo,
   type FamilyRecipe,
   type FamilyRemote,
+  type JoinedFriendGroup,
   type MealWish,
 } from './family';
 
@@ -248,9 +250,12 @@ export class FamilyService {
     return this.remote.create(name);
   }
 
-  join(code: string): Promise<string> {
+  async join(code: string): Promise<string | JoinedFriendGroup> {
     this.expectJoin = true;
-    return this.remote.join(code);
+    const j = await this.remote.join(code);
+    // A friend group is never the current family: no plan or list to merge.
+    if (typeof j !== 'string') this.expectJoin = false;
+    return j;
   }
 
   invite(): Promise<FamilyInvite> {
@@ -274,7 +279,7 @@ export class FamilyService {
 
   /** Joins with the invite's code (the family then shows), then clears the invite. Returns the family's name. */
   async acceptInvite(invite: FamilyInviteTo): Promise<string> {
-    const name = await this.join(invite.code);
+    const name = FriendGroups.nameOf(await this.join(invite.code));
     await this.remote.dismissInvite(invite.id).catch(() => {});
     return name;
   }

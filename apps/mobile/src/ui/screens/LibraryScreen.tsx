@@ -51,7 +51,8 @@ import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../theme';
-import { useGroupRecipes } from './GroupsScreens';
+import { friendBoxId, useGroupRecipes } from './GroupsScreens';
+import { showingBox, type FriendGroup, type FriendGroupsService } from '../../services/friendGroups';
 import { currentBox } from '../boxChoice';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
@@ -61,6 +62,7 @@ const NO_BOX_REQUEST = new MutableStateFlow<string | null>(null);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
 const NOT_ACTIVE = new MutableStateFlow(false);
+const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
 /** The Family chip's box id: not a group id and not a recipe box id. */
 const FAMILY_BOX_ID = '__family_box__';
 const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
@@ -84,6 +86,7 @@ export function LibraryScreen({
   onOpenGroupRecipe,
   familyBox = null,
   onOpenFamilyBoxRecipe,
+  friendGroups = null,
   sharedMarks = null,
   myUid = null,
   onGroupAdd,
@@ -111,15 +114,22 @@ export function LibraryScreen({
   onOpenGroupRecipe: (groupId: string, recipeId: string) => void;
   /** Null without Firebase. */
   familyBox?: FamilyBox | null;
-  onOpenFamilyBoxRecipe?: (item: FamilyBoxItem) => void;
+  /** [box]: the family's box, or the friend group's it was opened from. */
+  onOpenFamilyBoxRecipe?: (item: FamilyBoxItem, box: FamilyBox) => void;
+  /** Friend Groups (2026-12-01): each one's shared box is a chip after Family. */
+  friendGroups?: FriendGroupsService | null;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
-  const familyMembers = useStateFlow(familyBox?.members ?? NO_FAMILY_MEMBERS);
   const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
-  // The Family chip (the family's own box) sits right after My box whenever the person is in a family.
-  const boxes = useMemo((): readonly Box[] => (!familyActive ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyActive]);
+  const friends = useStateFlow(friendGroups?.groups ?? NO_FRIENDS);
+  // The Family chip (the family's own box) sits right after My box whenever the person is in a family, then one chip
+  // per friend group (2026-12-01), then the Cooking Class groups.
+  const boxes = useMemo((): readonly Box[] => {
+    const friendBoxes = friends.map((g) => makeBox(friendBoxId(g.id), g.family.name, false));
+    return [groupBoxes[0]!, ...(familyActive ? [FAMILY_BOX] : []), ...friendBoxes, ...groupBoxes.slice(1)];
+  }, [groupBoxes, familyActive, friends]);
   const [boxId, setPickedBox] = useState<string>(MY_BOX);
   // Todd (2026-12-01): Settings > Default recipe box. The tab opens on it as soon as that box is known (the family and
   // the groups load a moment after start); a box the person picks first wins, and a box they've left stays My box.
@@ -142,10 +152,16 @@ export function LibraryScreen({
     groups?.showBox(null);
   }, [wantedBox, boxes, groups, setBoxId]);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
-  const isFamily = box.id === FAMILY_BOX_ID;
+  // A family box or a friend group's box: the same kind of box (FamilyBox), shown the same way.
+  const friend = friends.find((g) => friendBoxId(g.id) === box.id) ?? null;
+  const activeBox: FamilyBox | null = box.id === FAMILY_BOX_ID ? familyBox : (friend?.box ?? null);
+  const isFamily = activeBox !== null;
+  const boxLabel = friend !== null ? friend.family.name : 'the family box';
+  const familyMembers = useStateFlow(activeBox?.members ?? NO_FAMILY_MEMBERS);
   useEffect(() => {
-    currentBox.value = isFamily ? 'family' : 'me';
-  }, [isFamily]);
+    currentBox.value = box.id === FAMILY_BOX_ID ? 'family' : 'me';
+    showingBox.value = activeBox;
+  }, [box.id, activeBox]);
   const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
   const onShared = box.id !== MY_BOX;
   // The Me | Group button goes back to the shared box last looked at.
@@ -154,12 +170,12 @@ export function LibraryScreen({
     if (onShared) setLastShared(box.id);
   }, [onShared, box.id]);
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
-  const familyItems = useStateFlow(isFamily && familyBox !== null ? familyBox.items : NO_FAMILY_ITEMS);
+  const familyItems = useStateFlow(activeBox !== null ? activeBox.items : NO_FAMILY_ITEMS);
   const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
   // Todd (2026-12-01): family and group recipes look identical to your own, so their tiles carry your own marks
   // (stars, heart): the favorites filter and the stars sort work on them too. A group recipe's stars are your vote.
   const marks = useStateFlow(sharedMarks?.marks ?? NO_SHARED_MARKS);
-  const fid = familyBox?.familyId ?? '';
+  const fid = activeBox?.familyId ?? '';
   const familyRecipes = useMemo(
     () => familyItems.map((it) => SharedMarkKeys.apply(FamilyBoxLists.tileRecipe(it), marks.get(SharedMarkKeys.family(fid, it.key)) ?? NO_MARKS)),
     [familyItems, marks, fid],
@@ -197,17 +213,26 @@ export function LibraryScreen({
     (id: string) => {
       if (isFamily) {
         const item = familyByKey.get(id);
-        if (item !== undefined) onOpenFamilyBoxRecipe?.(item);
+        if (item !== undefined && activeBox !== null) onOpenFamilyBoxRecipe?.(item, activeBox);
       } else if (groupId !== null) onOpenGroupRecipe(groupId, id);
       else onOpen(id);
     },
-    [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen],
+    [isFamily, familyByKey, onOpenFamilyBoxRecipe, activeBox, groupId, onOpenGroupRecipe, onOpen],
   );
   // Todd (2026-12-01): Select on My box, then Select all / Add to family recipes / Move to family recipes.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState<string | null>(null);
-  const canSelect = familyActive && familyBox !== null && box.id === MY_BOX;
+  // Where picked recipes can go: the family box, then each friend group's box.
+  const targets = useMemo(
+    () => [
+      ...(familyActive && familyBox !== null ? [{ box: familyBox, short: 'family', label: 'family recipes', title: 'the family box' }] : []),
+      ...friends.map((g) => ({ box: g.box, short: g.family.name, label: g.family.name, title: g.family.name })),
+    ],
+    [familyActive, familyBox, friends],
+  );
+  const canSelect = targets.length > 0 && box.id === MY_BOX;
+  const [sendPick, setSendPick] = useState<{ move: boolean } | null>(null);
   useEffect(() => {
     if (!canSelect) {
       setSelecting(false);
@@ -220,17 +245,20 @@ export function LibraryScreen({
     else n.add(id);
     return n;
   }), []);
-  const send = (move: boolean): void => {
-    if (familyBox === null || picked.size === 0 || sending !== null) return;
+  const send = (move: boolean, chosen: (typeof targets)[number] | null = null): void => {
+    if (picked.size === 0 || sending !== null || targets.length === 0) return;
+    // More than one place to send (the family and friend groups): a list to pick from (an Android alert holds 3).
+    if (chosen === null && targets.length > 1) return setSendPick({ move });
+    const target = chosen ?? targets[0]!;
     const ids = [...picked];
     const go = (): void => {
       setSending(`Sending 0 of ${ids.length}…`);
-      familyBox.add(ids, { move, onProgress: (done, total) => setSending(`Sending ${done} of ${total}…`) }).then(
+      target.box.add(ids, { move, onProgress: (done, total) => setSending(`Sending ${done} of ${total}…`) }).then(
         (sum) => {
           setSending(null);
           setSelecting(false);
           setPicked(new Set());
-          Alert.alert(move ? 'Moved to family recipes' : 'Added to family recipes', familySummary(sum, move));
+          Alert.alert(move ? `Moved to ${target.label}` : `Added to ${target.label}`, familySummary(sum, move, target.title));
         },
         (e: unknown) => {
           setSending(null);
@@ -240,8 +268,8 @@ export function LibraryScreen({
     };
     if (!move) return go();
     Alert.alert(
-      `Move ${ids.length} ${ids.length === 1 ? 'recipe' : 'recipes'} to family recipes?`,
-      "They go into the family box and leave your own box once the family's copy is saved. Any the family already has stay in your box. You can pull them back any time.",
+      `Move ${ids.length} ${ids.length === 1 ? 'recipe' : 'recipes'} to ${target.label}?`,
+      `They go into ${target.title} and leave your own box once its copy is saved. Any it already has stay in your box. You can pull them back any time.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Move', onPress: go },
@@ -263,7 +291,7 @@ export function LibraryScreen({
   const [sortMenu, setSortMenu] = useState(false);
   // Todd (2026-12-01): "for Rate, just put the next 15 things in that don't have a star rating": the box showing, in
   // the order shown (so a search or filter narrows it too). The tiles already carry the person's own stars.
-  const rateBoxName = isFamily ? 'the family box' : box.isGroup ? box.name : 'My box';
+  const rateBoxName = isFamily ? boxLabel : box.isGroup ? box.name : 'My box';
   const openRate = (): void => {
     if (onFoodCourt === undefined) return;
     const byId = new Map(shared.map((g) => [g.recipe.id, g]));
@@ -281,11 +309,18 @@ export function LibraryScreen({
   };
   // Todd (2026-12-01): "add remove and owner approval to the plus sign". On the family box the owner's + also offers
   // what waits for approval; everyone else's (and the owner's with nothing waiting) goes straight to adding.
-  const familyOwner = useStateFlow(familyBox?.isOwner ?? NOT_ACTIVE);
-  const familyPending = useStateFlow(familyBox?.pending ?? NO_PENDING);
+  const familyOwner = useStateFlow(activeBox?.isOwner ?? NOT_ACTIVE);
+  const familyPending = useStateFlow(activeBox?.pending ?? NO_PENDING);
   const [approvals, setApprovals] = useState(false);
   const plus = (): void => {
     if (box.isGroup && onGroupAdd !== undefined) return onGroupAdd(box.id, box.name);
+    // A friend group's box takes recipes from My box (Select, then Add to it).
+    if (friend !== null) {
+      return Alert.alert(`Add to ${friend.family.name}`, 'Pick recipes from My box, then tap Add.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Pick from My box', onPress: () => (setBoxId(MY_BOX), setSelecting(true)) },
+      ]);
+    }
     if (!isFamily || !familyOwner || familyPending.length === 0) return onAdd(isFamily);
     Alert.alert('Family box', undefined, [
       { text: 'Add a recipe', onPress: () => onAdd(true) },
@@ -363,8 +398,9 @@ export function LibraryScreen({
             </View>
           </Pressable>
         )}
-        {/* Tidy up works on the box showing (Todd, 2026-12-01: "tidy up doesn't seem to work in family/group"). */}
-        {(
+        {/* Tidy up works on the box showing (Todd, 2026-12-01: "tidy up doesn't seem to work in family/group"). Not on a
+            friend group's box yet. */}
+        {friend === null && (
         <Pressable
           onPress={() => onTidyUp(isFamily ? { kind: 'family' } : box.isGroup ? { kind: 'group', id: box.id, name: box.name } : undefined)}
           accessibilityRole="button"
@@ -379,9 +415,11 @@ export function LibraryScreen({
         )}
       </View>
       {isFamily && <FamilyBoxNote members={familyMembers} />}
-      {isFamily && familyBox !== null && <FamilyPendingRow familyBox={familyBox} />}
+      {activeBox !== null && <FamilyPendingRow familyBox={activeBox} />}
       {recipes !== null && recipes.length === 0 ? (
-        isFamily ? (
+        friend !== null ? (
+          <Empty title={`Nothing in ${friend.family.name} yet`} body={`Open My box, tap Select, pick recipes (or Select all) and tap Add to ${friend.family.name}.`} />
+        ) : isFamily ? (
           <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
         ) : box.isGroup ? (
           <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
@@ -419,19 +457,32 @@ export function LibraryScreen({
               <Text style={{ color: t.onSurface, fontWeight: '700' }}>{picked.size} picked</Text>
               <View style={styles.selectRow}>
                 <SelectButton label={picked.size === shown.length && shown.length > 0 ? 'Clear' : `Select all (${shown.length})`} onPress={() => setPicked(picked.size === shown.length ? new Set() : new Set(shown.map((r) => r.id)))} />
-                <SelectButton label="Add to family" primary disabled={picked.size === 0} onPress={() => send(false)} />
-                <SelectButton label="Move to family" disabled={picked.size === 0} onPress={() => send(true)} />
+                <SelectButton label={targets.length === 1 ? `Add to ${targets[0]!.short}` : 'Add to…'} primary disabled={picked.size === 0} onPress={() => send(false)} />
+                <SelectButton label={targets.length === 1 ? `Move to ${targets[0]!.short}` : 'Move to…'} disabled={picked.size === 0} onPress={() => send(true)} />
                 <SelectButton label="Done" onPress={() => { setSelecting(false); setPicked(new Set()); }} />
               </View>
             </>
           )}
         </View>
       ) : (
-        <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={isFamily ? 'Add a recipe to the family box' : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
+        <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={isFamily ? `Add a recipe to ${boxLabel}` : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
           <Icon name="add_rounded" size={shortScreen ? 30 : 34} color={t.onPrimary} />
         </Pressable>
       )}
-      {isFamily && familyBox !== null && familyOwner && <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={familyPending} onClose={() => setApprovals(false)} />}
+      {activeBox !== null && familyOwner && <FamilyPendingSheet visible={approvals} familyBox={activeBox} pending={familyPending} onClose={() => setApprovals(false)} />}
+      <PickMenu
+        visible={sendPick !== null}
+        title={sendPick?.move === true ? 'Move them to' : 'Add them to'}
+        options={targets.map((x, i) => ({ value: String(i), label: x.label }))}
+        selected={null}
+        onPick={(i) => {
+          const move = sendPick?.move === true;
+          const x = targets[Number(i)];
+          setSendPick(null);
+          if (x !== undefined) send(move, x);
+        }}
+        onClose={() => setSendPick(null)}
+      />
       <PickMenu
         visible={sortMenu}
         title="Sort by"
@@ -794,11 +845,11 @@ export function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { v
 }
 
 /** What an add or move did, in a sentence or two. */
-function familySummary(sum: AddSummary, move: boolean): string {
+function familySummary(sum: AddSummary, move: boolean, where = 'the family box'): string {
   const parts: string[] = [];
   const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
-  if (sum.added > 0) parts.push(n(sum.added, 'added to the family box.'));
-  if (sum.updated > 0) parts.push(n(sum.updated, "updated in the family box (you'd added them before)."));
+  if (sum.added > 0) parts.push(n(sum.added, `added to ${where}.`));
+  if (sum.updated > 0) parts.push(n(sum.updated, `updated in ${where} (you'd added them before).`));
   if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
   if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
   if (move && sum.photoKept.length > 0) {
@@ -807,7 +858,7 @@ function familySummary(sum: AddSummary, move: boolean): string {
   if (sum.duplicates.length > 0) {
     const shown = sum.duplicates.slice(0, 3).join(', ');
     const more = sum.duplicates.length > 3 ? ` and ${sum.duplicates.length - 3} more` : '';
-    parts.push(`Already in the family box from someone else, so skipped${move ? ' and kept in your box' : ''}: ${shown}${more}.`);
+    parts.push(`Already in ${where} from someone else, so skipped${move ? ' and kept in your box' : ''}: ${shown}${more}.`);
   }
   if (sum.failed > 0) parts.push(`${sum.failed} didn't go. Try those again.`);
   return parts.join(' ') || 'Nothing to send.';
