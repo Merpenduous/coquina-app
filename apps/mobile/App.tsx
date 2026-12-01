@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -20,6 +20,7 @@ import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { FreeNotePrompt } from './src/ui/FreeNotePrompt';
 import { BackupReminder } from './src/ui/BackupReminder';
+import { countOpen, countShown, TidySuggestion } from './src/ui/TidySuggestion';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { PacksScreen } from './src/ui/screens/PacksScreen';
 import { setPacksLink } from './src/ui/getActions';
@@ -54,6 +55,9 @@ import { AboveNavBar } from './src/ui/components';
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
 const FIRST_RUN_DONE = new MutableStateFlow(true);
+const NO_HIDDEN = new MutableStateFlow<string | null>(null);
+/** Experience (2026-12-01): the free feature each tab is. */
+const TAB_FEATURE: Partial<Record<Tab, ExperienceFeature>> = { Plan: 'plan', Pantry: 'pantry', List: 'list', Groups: 'groups' };
 const KROGER_FLOW = new MutableStateFlow<KrogerStatus>(KROGER_OFF);
 
 type Tab = 'Recipes' | 'Plan' | 'Pantry' | 'List' | 'Groups';
@@ -121,6 +125,10 @@ export default function App() {
   /** My collection (2026-12-01): the dashboard and time machine, from the chart button on the Recipes tab. */
   const [collection, setCollection] = useState(false);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
+  // Experience (Todd, 2026-12-01): the free features this person hides (Settings > Experience); never chosen hides nothing.
+  const hiddenStored = useStateFlow('data' in opened ? opened.data.settings.experienceHidden : NO_HIDDEN);
+  const hidden = useMemo(() => Experience.parseHidden(hiddenStored), [hiddenStored]);
+  const shownTabs = useMemo(() => TABS.filter((x) => { const f = TAB_FEATURE[x.tab]; return f === undefined || !hidden.has(f); }), [hidden]);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
   const kroger = 'data' in opened && cloudFor(opened.data, auth) !== null ? krogerFor(auth) : null;
@@ -313,18 +321,53 @@ export default function App() {
   }, []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
   const openStarter = useCallback(() => setStarter(true), []);
-  const openCollection = useCallback(() => setCollection(true), []);
-  const openFoodCourt = useCallback((cards: readonly CourtCard[], boxName: string) => setFoodCourt({ cards, boxName }), []);
+  const openCollection = useCallback(() => {
+    setCollection(true);
+    if ('data' in opened) countOpen(opened.data, 'collection');
+  }, [opened]);
+  const openFoodCourt = useCallback((cards: readonly CourtCard[], boxName: string) => {
+    setFoodCourt({ cards, boxName });
+    if ('data' in opened) countOpen(opened.data, 'rate');
+  }, [opened]);
   const scanPantry = useCallback(() => setScan('pantry'), []);
   const scanGrocery = useCallback(() => setScan('grocery'), []);
   const krogerEnabled = krogerStatus.enabled;
   const krogerForList = useMemo(
-    () => (kroger === null ? null : { enabled: krogerEnabled, open: (items: readonly GroceryItem[], onSent: (sent: readonly GroceryItem[]) => void) => setKrogerCart({ items, onSent }) }),
-    [kroger, krogerEnabled],
+    () =>
+      kroger === null || hidden.has('kroger')
+        ? null
+        : {
+            enabled: krogerEnabled,
+            open: (items: readonly GroceryItem[], onSent: (sent: readonly GroceryItem[]) => void) => {
+              setKrogerCart({ items, onSent });
+              if ('data' in opened) countOpen(opened.data, 'kroger');
+            },
+          },
+    [kroger, krogerEnabled, hidden, opened],
   );
   /** The tabs opened so far (each mounts the first time it is shown, then stays). */
   const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set<Tab>(['Recipes']));
   useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set([...v, tab]))), [tab]);
+  // A tab that was just hidden: back to Recipes.
+  useEffect(() => {
+    if (!shownTabs.some((x) => x.tab === tab)) setTab('Recipes');
+  }, [shownTabs, tab]);
+  // The tidy-up suggestion's counts (phone only): a tab picked counts as opened...
+  useEffect(() => {
+    const f = TAB_FEATURE[tab];
+    if (f !== undefined && 'data' in opened) countOpen(opened.data, f);
+  }, [tab, opened]);
+  // ...and each day of use counts the features on screen.
+  const krogerShown = kroger !== null && krogerStatus.enabled && !hidden.has('kroger');
+  useEffect(() => {
+    if (!('data' in opened)) return;
+    const visible: ExperienceFeature[] = [];
+    for (const x of shownTabs) { const f = TAB_FEATURE[x.tab]; if (f !== undefined) visible.push(f); }
+    if (krogerShown) visible.push('kroger');
+    if (cloudFor(opened.data, auth) !== null && !hidden.has('rate')) visible.push('rate');
+    if (!hidden.has('collection')) visible.push('collection');
+    countShown(opened.data, visible);
+  }, [opened, shownTabs, hidden, krogerShown, auth]);
 
   if ('error' in opened) {
     return (
@@ -582,7 +625,7 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null ? undefined : openFoodCourt} onCollection={openCollection} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':
@@ -605,10 +648,11 @@ export default function App() {
     <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: tabsShown ? 0 : navBarInset }]}>
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} safety={cloud?.safety ?? null} />
-      <RateLaterPrompt data={data} />
+      {!hidden.has('prompts') && <RateLaterPrompt data={data} />}
       {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
-      <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null} onSeePacks={() => setPacks(true)} />
+      {!hidden.has('prompts') && <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null} onSeePacks={() => setPacks(true)} />}
       <BackupReminder data={data} paused={packs || cooking !== null} />
+      <TidySuggestion data={data} paused={packs || cooking !== null || !tabsShown} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
         {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
@@ -622,7 +666,7 @@ export default function App() {
       <View style={styles.fill}>
         {/* The tabs, kept alive under whatever is shown over them. */}
         <View style={[styles.fill, overlay !== null && styles.hidden]}>
-          {TABS.filter(({ tab: name }) => visited.has(name) || name === tab).map(({ tab: name }) => {
+          {shownTabs.filter(({ tab: name }) => visited.has(name) || name === tab).map(({ tab: name }) => {
             const shown = overlay === null && name === tab;
             return (
               <View key={name} style={[styles.fill, !shown && styles.hidden]}>
@@ -633,9 +677,10 @@ export default function App() {
         </View>
         {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
-      {tabsShown && (
+      {/* With only Recipes left (Just my recipes), there is no tab bar at all. */}
+      {tabsShown && shownTabs.length > 1 && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + (shortScreen ? space.xs : space.sm) : shortScreen ? space.sm : space.lg }]} accessibilityRole="tablist">
-          {TABS.map(({ tab: name, icon, selectedIcon }) => {
+          {shownTabs.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (
               <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} style={styles.tab}>

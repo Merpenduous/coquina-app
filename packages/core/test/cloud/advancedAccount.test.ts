@@ -5,10 +5,14 @@ import { SettingsStore } from '../../src/settings/settingsStore';
 
 test('the account doc: missing is null, missing fields read as on, unknown feature names are dropped', () => {
   expect(AdvancedAccounts.fromDoc(null)).toBeNull();
-  expect(AdvancedAccounts.fromDoc({})).toEqual({ enabled: true, off: '' });
-  expect(AdvancedAccounts.fromDoc({ enabled: false, off: 'snap,laser,cleanUp' })).toEqual({ enabled: false, off: 'cleanUp,snap' });
-  expect(AdvancedAccounts.same({ enabled: true, off: '' }, { enabled: true, off: '' })).toBe(true);
-  expect(AdvancedAccounts.same({ enabled: true, off: '' }, null)).toBe(false);
+  expect(AdvancedAccounts.fromDoc({})).toEqual({ enabled: true, off: '', experience: null });
+  expect(AdvancedAccounts.fromDoc({ enabled: false, off: 'snap,laser,cleanUp' })).toEqual({ enabled: false, off: 'cleanUp,snap', experience: null });
+  // Experience (2026-12-01): the hidden list rides along; unknown names dropped, '' = chosen with nothing hidden.
+  expect(AdvancedAccounts.fromDoc({ experience: 'rate,zap,plan' })).toEqual({ enabled: true, off: '', experience: 'plan,rate' });
+  expect(AdvancedAccounts.fromDoc({ experience: '' })?.experience).toBe('');
+  expect(AdvancedAccounts.same({ enabled: true, off: '', experience: null }, { enabled: true, off: '', experience: null })).toBe(true);
+  expect(AdvancedAccounts.same({ enabled: true, off: '', experience: null }, { enabled: true, off: '', experience: '' })).toBe(false);
+  expect(AdvancedAccounts.same({ enabled: true, off: '', experience: null }, null)).toBe(false);
 });
 
 test('the owner: ownerUid, else the creator, else who joined first; the owner is never switched off', () => {

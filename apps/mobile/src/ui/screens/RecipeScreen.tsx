@@ -19,6 +19,7 @@ import type { CopyTo } from './CopyTo';
 import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
+import { useHidden } from './ExperienceScreen';
 import { radius, space, useTheme } from '../theme';
 
 /** Flutter detail_screen.dart simplifiedStepsLine: "6 steps, down from 11" only when the count really went down. */
@@ -124,6 +125,8 @@ export function RecipeScreen({
   const recipe = family !== null ? (familyRecipe === null ? null : SharedMarkKeys.apply(familyRecipe, family.marks)) : own;
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const units = useStateFlow(data.settings.unitSystem);
+  // Experience (2026-12-01): "I made this" can be hidden.
+  const madeItHidden = useHidden(data).has('madeIt');
   const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
   const [servings, setServings] = useState<number | null>(null);
@@ -553,7 +556,7 @@ export function RecipeScreen({
           )}
           <View style={styles.actions}>
             {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
-            <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
+            {!madeItHidden && <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />}
             {extra?.(recipe)}
             {(family === null || family.canChange) && <Button label="Edit recipe" kind="outlined" onPress={family !== null ? family.edit : onEdit} />}
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
