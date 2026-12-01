@@ -1,7 +1,7 @@
 // Port of coquina_flutter lib/domain/pantry/pantry_package.dart: Todd's barcode pantry (1.0.40+). A scanned product's
 // exact package size lives at the start of the pantry item's note ("500 g pack"), so no recipe.db column is needed and
 // older apps just show the note. Cooking then takes exactly what a recipe used.
-import { MEASURE_UNITS, type Amount, type Ingredient, type MeasureUnit } from '../model/units';
+import { MEASURE_UNITS, type Amount, type Ingredient, type MeasureUnit, type UnitSystem } from '../model/units';
 import { Fractions, UnitConverter } from '../units/units';
 
 const noteRx = /^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z][a-zA-Z .]*?)\s+pack\b/i;
@@ -57,6 +57,24 @@ export class PantryPackage {
     if (PantryPackage.inNote(note) === null) return note;
     const rest = note.replace(noteRx, '').replace(leadRx, '').trim();
     return rest === '' ? null : rest;
+  }
+
+  /**
+   * Todd (2026-12-01): "when scanning to pantry, use the imperial or metric setting to convert". The same size in the
+   * person's units: weight stays weight and volume stays volume (no densities). US: oz under a pound, else lb; fl oz
+   * under a gallon, else gallons. Metric: g / kg, ml / l. Rounded to what a label would print. Same system: unchanged.
+   */
+  inSystem(system: UnitSystem): PantryPackage {
+    const us = system === 'US';
+    if (MEASURE_UNITS[this.unit].us === us) return this;
+    const base = this.amount * UnitConverter.baseFactor(this.unit);
+    const weight = MEASURE_UNITS[this.unit].kind === 'WEIGHT';
+    const unit: MeasureUnit = us
+      ? weight ? (base < 453.59 ? 'OZ' : 'LB') : base < 3785 ? 'FL_OZ' : 'GALLON'
+      : weight ? (base >= 1000 ? 'KG' : 'G') : base >= 1000 ? 'L' : 'ML';
+    const raw = base / UnitConverter.baseFactor(unit);
+    const amount = unit === 'G' || unit === 'ML' ? Math.round(raw) : Math.round(raw * 10) / 10 || Math.round(raw * 100) / 100;
+    return PantryPackage.of(amount, unit) ?? this;
   }
 
   /** "500 g". */
