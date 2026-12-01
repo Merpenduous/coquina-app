@@ -1,6 +1,6 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
-import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
+import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { SimplifyPrep } from '@coquina/core';
@@ -15,6 +15,7 @@ import { CookScreen } from './CookScreen';
 import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
 import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
+import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -128,6 +129,9 @@ export function RecipeScreen({
   const [simplifying, setSimplifying] = useState(false);
   // Todd 2026-12-01 (item 5): after a Simplify, Keep or Undo; Undo brings back the steps it replaced (null = none).
   const [undo, setUndo] = useState<{ readonly prev: readonly Step[] | null } | null>(null);
+  // Todd 2026-12-01 (item 6): which strength made the saved steps (per phone), and the side-by-side compare sheet.
+  const simplifiedByJson = useStateFlow(data.settings.simplifiedBy);
+  const [compare, setCompare] = useState(false);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
@@ -154,6 +158,7 @@ export function RecipeScreen({
   const steps = simplified && recipe.simplifiedSteps !== null ? recipe.simplifiedSteps : recipe.steps;
 
   const saved = recipe.simplifiedSteps;
+  const madeBy = SimplifiedBy.strengthFor(simplifiedByJson, recipe.id, saved);
   const savedUsable = saved !== null && saved.length > 0 && !isStaleSimplification(saved.length, recipe.steps.length);
   const showSaved = savedUsable
     ? () => {
@@ -205,6 +210,7 @@ export function RecipeScreen({
         if (st === null) return failed();
         // A family copy saved for everyone can't be taken back to "never simplified", so it gets no Undo then.
         if (!(family !== null && family.canChange && prev === null)) setUndo({ prev });
+        data.settings.setSimplifiedBy(SimplifiedBy.withEntry(data.settings.simplifiedBy.value, recipe.id, strength, st));
         if (family === null) return data.recipes.setSimplified(id, st);
         setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { simplifiedSteps: st })));
         if (family.canChange) void family.saveSimplified(st).then(setFlash);
@@ -437,9 +443,12 @@ export function RecipeScreen({
                   {simplifying
                     ? FunctionsAiGateway.workingMessage
                     : simplified && recipe.simplifiedSteps !== null
-                      ? simplifiedStepsLine(recipe.simplifiedSteps.length, recipe.steps.length)
+                      ? `${madeBy !== null ? `${strengthShort(madeBy)} · ` : ''}${simplifiedStepsLine(recipe.simplifiedSteps.length, recipe.steps.length)}`
                       : 'Fewest steps, same result'}
                 </Text>
+                {simplified && !simplifying && recipe.simplifiedSteps !== null && recipe.simplifiedSteps.length > 0 && (
+                  <Text onPress={() => setCompare(true)} accessibilityRole="link" style={{ color: t.primary, fontWeight: '700', fontSize: 13 }}>Compare with original</Text>
+                )}
                 {remembered !== null && !simplifying && (
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                     Always {strengthLabel(remembered)} ·{' '}
@@ -465,6 +474,15 @@ export function RecipeScreen({
           )}
           {advanced && <GetActionsButton />}
           <SimplifyMenu visible={menu} remembered={remembered} onPick={pickStrength} onShowSaved={showSaved} onClose={() => setMenu(false)} />
+          {recipe.simplifiedSteps !== null && (
+            <SimplifyCompare
+              visible={compare}
+              original={recipe.steps}
+              simplified={recipe.simplifiedSteps}
+              title={`${madeBy !== null ? `${strengthLabel(madeBy)} · ` : ''}${recipe.simplifiedSteps.length} ${recipe.simplifiedSteps.length === 1 ? 'step' : 'steps'}, from ${recipe.steps.length}`}
+              onClose={() => setCompare(false)}
+            />
+          )}
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
