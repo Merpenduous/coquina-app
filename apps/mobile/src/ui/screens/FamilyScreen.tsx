@@ -7,14 +7,11 @@ import {
   formatCodeInput,
   EmailInviteText,
   FamilyException,
-  Groups,
   FamilyOwners,
   familyInviteShareText,
   familySyncs,
   InviteCodes,
-  MutableStateFlow,
   type AuthService,
-  type Group,
   type FamilyBox,
   type FamilyInvite,
   type FamilyNotifyDevices,
@@ -23,7 +20,7 @@ import {
   type SettingsStore,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
@@ -35,10 +32,13 @@ const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 
 const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
-export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }: {
+export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups, startAtFamily = false, onBack }: {
   family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox;
   /** People in your groups can be invited to the family from inside the app (2026-12-01). */
   groups?: GroupsRepository;
+  /** Todd (2026-12-01): opened by tapping the family on the Groups tab, so it starts at the family's name: no list of
+   * families to pick from (Settings > Family keeps it, for switching). */
+  startAtFamily?: boolean;
   onBack: () => void;
 }) {
   const [notifyOn, setNotifyOn] = useState(() => notify?.settings.familyNotifyOn() ?? true);
@@ -56,9 +56,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
-  const [inviteNote, setInviteNote] = useState<string | null>(null);
-  const groupList = useStateFlow(groups?.groups ?? NO_GROUPS);
+  const [inviting, setInviting] = useState(false);
 
   useEffect(() => {
     if (pendingCode !== null && user !== null) setCode(family.consumeCode() ?? '');
@@ -112,7 +110,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
           <Note text="Sign in to share a meal plan and a grocery list with your family." />
         ) : (
           <>
-            {choices.length > 0 && (
+            {choices.length > 0 && !(startAtFamily && f !== null) && (
               <>
                 <Text style={[styles.h2, { color: t.onSurface }]}>Your families</Text>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
@@ -137,52 +135,18 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                 <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>{f.name}</Text>
                 <Text style={{ color: t.onSurfaceVariant }}>{familySyncs(f) ? 'You share one meal plan and one grocery list.' : FAMILY_NEEDS_PACK}</Text>
 
-                <Button label="Invite someone" onPress={() => void act(async () => setInvite(await family.invite()))} />
-                {invite !== null && (
-                  <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
-                    <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700', letterSpacing: 2 }}>{InviteCodes.display(invite.code)}</Text>
-                    <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Send this link, or have them enter the code in Coquina (Settings {'>'} Family). It works for 14 days.</Text>
-                    <Button label="Share invite" kind="outlined" onPress={() => void Share.share({ message: familyInviteShareText(invite, f.name) })} />
-                  </View>
-                )}
-
-                {/* 2026-12-01 (tester feedback "Friend invite should come through the app"): the owner invites inside
-                    Coquina, from people in their groups or by email; the server never says whether an email has an
-                    account. The invitee gets Join / No thanks on their Groups tab. The code above stays the fallback. */}
-                {iOwn ? (
-                  <View style={{ gap: space.sm }}>
-                    <Text style={{ color: t.onSurface, fontWeight: '600' }}>Invite someone in Coquina</Text>
-                    {invitablePeople(groupList, f.members.map((m) => m.uid), me).map(([uid, name]) => (
-                      <View key={uid} style={styles.memberRow}>
-                        <Text style={{ color: t.onSurface, flex: 1 }}>{name}</Text>
-                        <Pressable
-                          onPress={() => void family.inviteTo(uid).then(() => setInviteNote(`Invited ${name}. They will see it in Groups.`), (e: unknown) => setInviteNote(e instanceof Error ? e.message : "That didn't work. Try again."))}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Invite ${name}`}
-                          hitSlop={8}
-                        >
-                          <Text style={{ color: t.primary, fontWeight: '600' }}>Invite</Text>
-                        </Pressable>
-                      </View>
-                    ))}
-                    <Field label="Their email" value={email} onChange={setEmail} placeholder="name@example.com" />
-                    <Button
-                      label="Invite by email"
-                      kind="outlined"
-                      onPress={() => {
-                        if (!EmailInviteText.looksLikeEmail(email)) return setInviteNote(EmailInviteText.BAD_EMAIL);
-                        const sent = email.trim();
-                        void act(async () => {
-                          await family.inviteByEmail(sent);
-                          setEmail('');
-                          setInviteNote(EmailInviteText.sent(sent));
-                        });
-                      }}
-                    />
-                    {inviteNote !== null && <Note text={inviteNote} />}
-                  </View>
-                ) : (
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Only the family&apos;s owner can invite people inside the app. You can still share the code.</Text>
+                {/* Todd (2026-12-01): one Invite someone button. It asks for their email, makes a code, and lets them send
+                    the invite by email or text (the share sheet; on Android it also has Copy). With the owner's email
+                    typed in, the in-app invite goes too (inviteByEmail; never says whether that email has an account). */}
+                <Button label="Invite someone" onPress={() => setInviting(true)} />
+                {inviting && (
+                  <InviteSheet
+                    familyName={f.name}
+                    iOwn={iOwn}
+                    makeInvite={async () => invite ?? (await family.invite().then((i) => (setInvite(i), i)))}
+                    sendInApp={(email) => family.inviteByEmail(email)}
+                    onClose={(done) => (setInviting(false), done !== null && setMessage(done))}
+                  />
                 )}
 
                 <Text style={[styles.h2, { color: t.onSurface }]}>People</Text>
@@ -308,7 +272,10 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
               </>
             )}
 
-            <Text style={[styles.h2, { color: t.onSurface }]}>{f === null && choices.length === 0 ? 'Start a family' : 'Another family'}</Text>
+            {/* Todd (2026-12-01): no "Another family" here once you're in one; a family code joins from the Groups tab. */}
+            {f === null && (
+              <>
+            <Text style={[styles.h2, { color: t.onSurface }]}>Start a family</Text>
             <Field label="Family name" value={name} onChange={setName} placeholder="The Clarks" />
             <Button label="Start a family" onPress={() => name.trim() !== '' && void act(() => family.create(name.trim()).then(() => setName('')), 'Your family is ready. Invite them from the family card.')} />
             <Text style={[styles.h2, { color: t.onSurface }]}>Have an invite code?</Text>
@@ -325,6 +292,8 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                 });
               }}
             />
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -332,13 +301,68 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
   );
 }
 
-const NO_GROUPS = new MutableStateFlow<readonly Group[]>([]);
-
-/** People in your groups who aren't in the family yet (and not you): [uid, name], by name. */
-function invitablePeople(groups: readonly Group[], inFamily: readonly string[], me: string | null): [string, string][] {
-  const people = new Map<string, string>();
-  for (const g of groups) for (const m of Groups.sortedMembers(g)) if (m.uid !== me && !inFamily.includes(m.uid)) people.set(m.uid, m.name);
-  return [...people].sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase()));
+/** Ask for their email, then send the invite by email (mail app, addressed to them) or by text / any app (share sheet). */
+function InviteSheet({ familyName, iOwn, makeInvite, sendInApp, onClose }: {
+  familyName: string;
+  iOwn: boolean;
+  makeInvite: () => Promise<FamilyInvite>;
+  sendInApp: (email: string) => Promise<void>;
+  onClose: (done: string | null) => void;
+}) {
+  const t = useTheme();
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async (how: 'email' | 'share'): Promise<void> => {
+    const to = email.trim();
+    if (how === 'email' && !EmailInviteText.looksLikeEmail(to)) return setNote(EmailInviteText.BAD_EMAIL);
+    if (to !== '' && !EmailInviteText.looksLikeEmail(to)) return setNote(EmailInviteText.BAD_EMAIL);
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const inv = await makeInvite();
+      setCode(inv.code);
+      // The owner's in-app invite rides along; if it can't go (an older server), the email or text still does.
+      if (iOwn && to !== '') await sendInApp(to).catch(() => {});
+      const text = familyInviteShareText(inv, familyName);
+      if (how === 'email') {
+        const url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(`Join ${familyName} on Coquina`)}&body=${encodeURIComponent(text)}`;
+        if (await Linking.canOpenURL(url).catch(() => false)) await Linking.openURL(url);
+        else await Share.share({ message: text });
+      } else {
+        await Share.share({ message: text });
+      }
+      onClose(to !== '' && iOwn ? EmailInviteText.sent(to) : `Invite code ${InviteCodes.display(inv.code)} sent. It works for 14 days.`);
+    } catch (e) {
+      setNote(e instanceof Error && e.message ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={() => onClose(null)}>
+      <View style={styles.scrim}>
+        <View style={[styles.sheet, { backgroundColor: t.surface }]}>
+          <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700' }}>Invite someone to {familyName}</Text>
+          <Field label="Their email" value={email} onChange={setEmail} placeholder="name@example.com" />
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+            {iOwn ? "If they already use Coquina with this email, they'll also see the invite in the app. " : ''}Sending by text? The email can stay empty.
+          </Text>
+          {code !== null && (
+            <Text selectable style={{ color: t.onSurface, fontSize: 20, fontWeight: '700', letterSpacing: 2 }}>
+              {InviteCodes.display(code)}
+            </Text>
+          )}
+          {note !== null && <Note text={note} />}
+          <Button label="Send by email" onPress={() => void send('email')} />
+          <Button label="Send by text or another app" kind="outlined" onPress={() => void send('share')} />
+          <Button label="Cancel" kind="outlined" onPress={() => onClose(null)} />
+        </View>
+      </View>
+    </Modal>
+  );
 }
 
 function Note({ text }: { text: string }) {
@@ -381,4 +405,6 @@ const styles = StyleSheet.create({
   switchCol: { width: 92, alignItems: 'center', justifyContent: 'center', gap: 2 },
   switchLabel: { fontSize: 11, textAlign: 'center', alignSelf: 'stretch' },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
+  scrim: { flex: 1, justifyContent: 'center', padding: space.lg, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
 });
