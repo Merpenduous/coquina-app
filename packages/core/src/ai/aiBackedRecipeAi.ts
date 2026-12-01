@@ -24,7 +24,7 @@ export class AiBackedRecipeAi implements RecipeAi {
     const answer = await this.gateway.ask('SIMPLIFY', AiBackedRecipeAi.simplifyPayload(recipe));
     if (answer.kind === 'Ok') {
       const steps = AiBackedRecipeAi.parseSteps(answer.text);
-      if (steps !== null && AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length)) return StepLinker.link(recipe.ingredients, steps);
+      if (steps !== null && AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length)) return StepLinker.linkWithDetail(recipe.ingredients, steps);
     }
     return this.local.simplify(recipe);
   }
@@ -39,7 +39,7 @@ export class AiBackedRecipeAi implements RecipeAi {
     const steps = AiBackedRecipeAi.parseSteps(answer.text);
     if (steps === null || !AiBackedRecipeAi.acceptableStepCount(current.length, steps.length)) return null;
     if (norm(steps) === norm(current)) return null;
-    return StepLinker.link(recipe.ingredients, steps);
+    return StepLinker.linkWithDetail(recipe.ingredients, steps);
   }
 
   cleanUp(recipe: Recipe): Promise<CleanUpResult> {
@@ -126,5 +126,5 @@ export const SimplifyPrep = {
     const c = FakeRecipeAi.cleanUpSync(r).recipe;
     return copyRecipe(r, { title: c.title, ingredients: c.ingredients, steps: c.steps.length > 0 ? c.steps : r.steps });
   },
-  relink: (r: Recipe, steps: readonly Step[]): Step[] => StepLinker.link(r.ingredients, steps),
+  relink: (r: Recipe, steps: readonly Step[]): Step[] => StepLinker.linkWithDetail(r.ingredients, steps),
 };

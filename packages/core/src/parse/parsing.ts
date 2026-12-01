@@ -590,6 +590,19 @@ export const StepLinker = {
     });
   },
 
+  /**
+   * Todd 2026-12-01 (audit item 7): link, then give every step without a "detail" line the names of the ingredients
+   * it uses (lowercase, comma-separated), as the server's Simplify used to write them. The server no longer asks the
+   * model for that line, so this keeps Cook mode's ingredient line under each simplified step.
+   */
+  linkWithDetail(ingredients: readonly Ingredient[], steps: readonly Step[]): Step[] {
+    return StepLinker.link(ingredients, steps).map((s) => {
+      if (s.detail !== null && s.detail !== undefined && s.detail.trim() !== '') return s;
+      const names = s.ingredientRefs.map((i) => ingredients[i]?.name.trim().toLowerCase() ?? '').filter((n) => n !== '');
+      return { ...s, detail: names.length > 0 ? [...new Set(names)].join(', ') : null };
+    });
+  },
+
   /** Lower-cased words of text (letters a-z and à-ÿ only), each made singular. */
   tokens: (text: string): string[] =>
     kotlinSplit(kotlinLowercase(text), notWordRx).filter((it) => it !== '').map(GroceryMerger.singular),
