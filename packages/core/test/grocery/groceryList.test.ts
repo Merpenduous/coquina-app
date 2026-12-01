@@ -228,12 +228,15 @@ describe('stores', () => {
       a.setScansToMaster(true);
       expect(a.continuousScan.value).toBe(false);
       a.setContinuousScan(true);
+      expect(a.scanBeep.value).toBe(true);
+      a.setScanBeep(false);
       const b = new StoreBookFile(nodeFiles, path);
       b.load();
       expect(b.book.value.stores).toEqual(['Aldi']);
       expect(b.history.value).toEqual(['Milk']);
       expect(b.scansToMaster.value).toBe(true);
       expect(b.continuousScan.value).toBe(true);
+      expect(b.scanBeep.value).toBe(false);
       nodeFiles.write(path, new TextEncoder().encode('{broken'));
       const c = new StoreBookFile(nodeFiles, path);
       c.load();

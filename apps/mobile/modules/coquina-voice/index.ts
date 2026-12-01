@@ -115,3 +115,18 @@ export const audioOut: AudioOut | null =
         play: (path) => native.play(path),
         stop: () => native.stopPlaying(),
       };
+
+/**
+ * Free-form dictation, one utterance (the scanner's "Say it", Todd 2026-12-01): guesses best first, [] when nothing was
+ * understood. modelDir: the offline voice pack with no grammar (anything it knows), or null for the phone's recognizer.
+ * Throws VoiceProblem (mic, unavailable, nostart, busy, speech, offline) like phoneVoice.listen.
+ */
+export async function dictate(modelDir: string | null): Promise<string[]> {
+  if (native === null) throw new VoiceProblem('unavailable');
+  try {
+    const got = modelDir === null ? await native.listen(null, null, null) : await native.listen('offline', modelDir, null);
+    return got.filter((s): s is string => typeof s === 'string');
+  } catch (e) {
+    throw new VoiceProblem(codeOf(e));
+  }
+}
