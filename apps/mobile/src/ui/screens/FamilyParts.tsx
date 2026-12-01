@@ -32,7 +32,8 @@ import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
 import { FamilyPendingSheet } from './LibraryScreen';
 import type { MenuItem } from './RecipeActions';
-import type { SharedRecipeHost } from './RecipeScreen';
+import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
+import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
 
 import { Icon } from '../icons';
 
@@ -219,6 +220,17 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
   const allMarks = useStateFlow(sharedMarks.marks);
+  // Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of the recipe.
+  const fidNow = familyBox.familyId ?? '';
+  const [others, setOthers] = useState<readonly OthersMarks[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setOthers(null);
+    if (fidNow !== '') void othersBoxMarks('family', fidNow, item.key).then((o) => live && setOthers(o));
+    return () => {
+      live = false;
+    };
+  }, [fidNow, item.key]);
   useEffect(() => {
     let live = true;
     setR(null);
@@ -278,7 +290,12 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
     byline: `In the family box, added by ${item.addedByName}.`,
     ratingNote: null,
     marks: allMarks.get(markKey) ?? NO_MARKS,
-    setMarks: (patch) => void sharedMarks.set(markKey, patch).catch(() => {}),
+    setMarks: (patch) => {
+      const next = { ...(allMarks.get(markKey) ?? NO_MARKS), ...patch };
+      void sharedMarks.set(markKey, patch).catch(() => {});
+      if ('rating' in patch || 'easeRating' in patch || 'favorite' in patch) publishBoxMarks('family', fidNow, item.key, next);
+    },
+    others,
     canChange,
     canRemove: canChange,
     removeLabel: 'Remove from family recipes',

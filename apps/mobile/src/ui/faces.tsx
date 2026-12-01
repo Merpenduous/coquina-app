@@ -75,6 +75,12 @@ const EASE_WORDS = ['Very hard', 'Hard', 'OK', 'Easy', 'Very easy'] as const;
 /** What ease face i (1..5) means: "Easy". */
 export const easeWord = (i: number): string => EASE_WORDS[clamp5(i) - 1]!;
 
+/** One person's face, read only (everyone else's marks on a shared recipe). */
+export function EaseFace({ ease, size = 22 }: { ease: number; size?: number }) {
+  const k = clamp5(ease) - 1;
+  return <Icon name={EASE_FACES[k]!} size={size} color={EASE_COLORS[k]!} label={`How easy: ${easeWord(ease)}`} />;
+}
+
 /** Five faces from sad (hard to make) to happy (easy): the picked one in its colour and larger, the others grey (all
  * in colour until one is picked). A double tap on the row takes the rating away (null). */
 export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size?: number; onPick: (stored: number | null) => void }) {

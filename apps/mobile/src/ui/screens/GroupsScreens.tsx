@@ -46,7 +46,8 @@ import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 import type { MenuItem } from './RecipeActions';
-import type { SharedRecipeHost } from './RecipeScreen';
+import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
+import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
 
 /** A shared box, live (the remote listener is attached while a screen shows it). */
 export function useGroupRecipes(groups: GroupsRepository, groupId: string | null): GroupRecipe[] {
@@ -585,6 +586,16 @@ export function GroupRecipeScreen({
   const recipes = useGroupRecipes(groups, groupId);
   const allMarks = useStateFlow(sharedMarks.marks);
   const [reporting, setReporting] = useState(false);
+  // Todd (2026-12-01): everyone else's at the bottom: their group votes, and the faces and hearts they share.
+  const [shared, setShared] = useState<readonly OthersMarks[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setShared(null);
+    void othersBoxMarks('group', groupId, recipeId).then((o) => live && setShared(o));
+    return () => {
+      live = false;
+    };
+  }, [groupId, recipeId]);
   const gr = recipes.find((it) => it.recipe.id === recipeId) ?? null;
   const g = groups.group(groupId);
 
@@ -634,6 +645,25 @@ export function GroupRecipeScreen({
     menu.push({ icon: 'close_rounded', label: `Block ${gr.ownerName ?? 'them'}`, run: () => confirmBlock(safety, gr.ownerUid, gr.ownerName ?? '', (done) => done && onBack()) });
   }
   const inFamily = family !== null && family.family.value !== null;
+  // Votes are the group's own (gr.votes); faces and hearts come from boxMarks. One row per other member.
+  const names = new Map((g?.members ?? []).map((m) => [m.uid, m.name]));
+  const byUid = new Map<string, OthersMarks>((shared ?? []).map((p) => [p.uid, p]));
+  for (const [uid, v] of Object.entries(gr.votes)) {
+    if (uid === user?.uid || !names.has(uid)) continue;
+    const p = byUid.get(uid);
+    byUid.set(uid, { uid, name: p?.name ?? names.get(uid) ?? 'Member', rating: typeof v === 'number' && v >= 1 && v <= 5 ? v : null, easeRating: p?.easeRating ?? null, favorite: p?.favorite ?? false });
+  }
+  const vote = (uid: string): number | null => {
+    const v = gr.votes[uid];
+    return typeof v === 'number' && v >= 1 && v <= 5 ? v : null;
+  };
+  const others =
+    shared === null
+      ? null
+      : [...byUid.values()]
+          .filter((p) => p.uid !== user?.uid)
+          .map((p) => ({ ...p, rating: vote(p.uid) }))
+          .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name));
   const host: SharedRecipeHost = {
     recipe: r,
     byline: mine ? `You shared this in ${groupName}.` : `Shared by ${gr.ownerName ?? 'a member'} in ${groupName}.`,
@@ -643,7 +673,11 @@ export function GroupRecipeScreen({
       const { rating, ...rest } = patch;
       if ('rating' in patch) void (rating === null || rating === undefined ? groups.clearVote(groupId, recipeId) : groups.vote(groupId, recipeId, rating)).then(say);
       if (Object.keys(rest).length > 0) void sharedMarks.set(markKey, rest).catch(() => {});
+      if ('easeRating' in patch || 'favorite' in patch || 'rating' in patch) {
+        publishBoxMarks('group', groupId, recipeId, { ...own, ...rest, rating: 'rating' in patch ? (rating ?? null) : myVote });
+      }
     },
+    others,
     canChange,
     canRemove: canTakeOut,
     removeLabel: 'Take out of the group',
