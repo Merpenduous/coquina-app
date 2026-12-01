@@ -2,6 +2,8 @@
 // SoundsGoodButton, the family recipe page): the Me | family toggle on Plan and List (Todd's 1.0.43 change), the
 // "Sounds good" wishes to put on a day, "Sounds good" on a recipe of your own, and a family recipe you don't have.
 import {
+  AdvancedFeatures,
+  copyRecipe,
   displayFull,
   FamilyBoxLists,
   FamilyException,
@@ -16,6 +18,8 @@ import {
   type FamilyService,
   type MealWish,
   type Recipe,
+  type RecipeAi,
+  type Step,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -24,6 +28,7 @@ import { BackBar, Button, Chip, Empty, useRecipePhoto } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
+import { passFor, SimplifyMenu, strengthOf } from './SimplifyMenu';
 
 import { Icon } from '../icons';
 
@@ -187,8 +192,17 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
  * The person who added it, or the family's owner, can remove it from the family box. */
-export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void; /** Edit it in place (the adder or the owner): opens the editor on this recipe. */ onEdit?: (r: Recipe) => void; }) {
+export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, ai = null }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void; /** Edit it in place (the adder or the owner): opens the editor on this recipe. */ onEdit?: (r: Recipe) => void; /** Simplify, as on your own recipe (null = Advanced features off or signed out). */ ai?: RecipeAi | null }) {
   const t = useTheme();
+  // Todd (2026-12-01, "tidy up doesn't seem to work in family/group"): Simplify on a family recipe, the same strengths
+  // and the same advanced features use as your own. The owner's simplified steps are saved to the family copy; the
+  // person who added it sends them for the owner's approval; anyone else sees them on this screen only.
+  const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
+  const simplifyOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('simplify');
+  const [menu, setMenu] = useState(false);
+  const [simplifying, setSimplifying] = useState(false);
+  const [simpler, setSimpler] = useState<readonly Step[] | null>(null);
+  const [showSimpler, setShowSimpler] = useState(false);
   // Todd (2026-12-01): a family recipe works like your own: Sounds good (a vote) and Add to a day.
   const [flash, setFlash] = useState<string | null>(null);
   const [dayPick, setDayPick] = useState(false);
@@ -285,7 +299,48 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
             </Text>
           ))}
           <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
-          {r.steps.map((x, i) => (
+          {ai !== null && !simplifyOff && r.steps.length >= 2 && (
+            <View style={styles.row}>
+              <Button
+                label={simplifying ? 'Simplifying…' : showSimpler ? 'Show original steps' : (simpler ?? r.simplifiedSteps) !== null ? 'Show simplified steps' : 'Simplify'}
+                kind="outlined"
+                onPress={() => {
+                  if (simplifying) return;
+                  if (showSimpler) return setShowSimpler(false);
+                  if ((simpler ?? r.simplifiedSteps) !== null) return setShowSimpler(true);
+                  setMenu(true);
+                }}
+              />
+              {!simplifying && <Button label="Strength…" kind="outlined" onPress={() => setMenu(true)} />}
+            </View>
+          )}
+          {ai !== null && (
+            <SimplifyMenu
+              visible={menu}
+              remembered={remembered}
+              onShowSaved={(simpler ?? r.simplifiedSteps) !== null ? () => { setMenu(false); setShowSimpler(true); } : null}
+              onClose={() => setMenu(false)}
+              onPick={(strength, remember) => {
+                setMenu(false);
+                data.settings.setSimplifyStrength(remember ? strength : '');
+                if (simplifying) return;
+                setSimplifying(true);
+                const pass = passFor(strength);
+                (pass === null ? ai.simplify(r) : ai.simplifyFurther(r, r.steps, pass))
+                  .then(async (st) => {
+                    if (st === null) return setFlash("Couldn't simplify this recipe right now. No AI help was used.");
+                    setSimpler(st);
+                    setShowSimpler(true);
+                    if (!canRemove) return;
+                    const saved = await familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).catch(() => null);
+                    setFlash(saved === 'updated' ? 'Simplified steps saved to the family box.' : saved === 'pending' ? "Simplified steps sent to the family's owner for approval." : 'Simplified here, but they couldn\'t be saved to the family box.');
+                  })
+                  .catch(() => setFlash("Couldn't simplify this recipe right now. No AI help was used."))
+                  .finally(() => setSimplifying(false));
+              }}
+            />
+          )}
+          {(showSimpler ? (simpler ?? r.simplifiedSteps ?? r.steps) : r.steps).map((x, i) => (
             <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
               {i + 1}. {x.text}
             </Text>

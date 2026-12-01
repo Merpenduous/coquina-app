@@ -11,7 +11,7 @@ import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbac
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
-import { cloudFor } from './src/services/cloud';
+import { cloudFor, type BoxTidyTarget } from './src/services/cloud';
 import { keepAwakeWhileBusy } from './src/services/awakeWhileBusy';
 import { krogerFor } from './src/services/kroger';
 import { startNotifications } from './src/services/notifications';
@@ -263,7 +263,14 @@ export default function App() {
     setAccountFamily(true);
     setAccount(true);
   }, []);
-  const openTidyUp = useCallback(() => setTidy('HOME'), []);
+  // Todd (2026-12-01): Tidy up on the box showing. tidyOpening makes the box's Tidy up read the box again each time.
+  const [tidyTarget, setTidyTarget] = useState<BoxTidyTarget | null>(null);
+  const [tidyOpening, setTidyOpening] = useState(0);
+  const openTidyUp = useCallback((target?: BoxTidyTarget) => {
+    setTidyTarget(target ?? null);
+    setTidyOpening((n) => n + 1);
+    setTidy('HOME');
+  }, []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
   const openStarter = useCallback(() => setStarter(true), []);
   const scanPantry = useCallback(() => setScan('pantry'), []);
@@ -289,6 +296,8 @@ export default function App() {
   const data = opened.data;
   const cloud = cloudFor(data, auth);
   const recipeAi = cloud === null ? fakeRecipeAi : cloud.recipeAi;
+  const boxTidy = tidy !== null && tidyTarget !== null && cloud !== null ? cloud.openBoxTidy(tidyTarget, tidyOpening) : null;
+  const tidyRuns = cloud === null || tidy === null ? null : boxTidy !== null ? boxTidy.runs : cloud.tidyRuns;
   const openAccount = (): void => {
     setTidy(null);
     setAccount(true);
@@ -366,14 +375,14 @@ export default function App() {
           <DuplicatesScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'PANTRY' ? (
           <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
-        ) : tidy === 'ORGANIZE' && cloud !== null ? (
-          <OrganizeScreen vm={cloud.tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
-        ) : tidy === 'EVERYTHING' && cloud !== null ? (
-          <TidyEverythingScreen vm={cloud.tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
-        ) : tidy === 'CLEAN_UP' && cloud !== null ? (
-          <CleanUpScreen vm={cloud.tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy === 'ORGANIZE' && cloud !== null && tidyRuns !== null ? (
+          <OrganizeScreen vm={tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy === 'EVERYTHING' && cloud !== null && tidyRuns !== null ? (
+          <TidyEverythingScreen vm={tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+        ) : tidy === 'CLEAN_UP' && cloud !== null && tidyRuns !== null ? (
+          <CleanUpScreen vm={tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
-          <TidyUpScreen data={data} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
+          <TidyUpScreen data={boxTidy?.box.data ?? data} box={boxTidy?.box ?? null} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
         ) : cooking !== null && cloud !== null && (!cooking.host || cooking.along === true) ? (
           <CookTogetherCookScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onClose={() => setCooking(cooking.host ? { ...cooking, along: false } : null)} />
         ) : cooking !== null && cloud !== null ? (
@@ -433,6 +442,7 @@ export default function App() {
         ) : familyBoxItem !== null && cloud !== null ? (
           <FamilyBoxRecipeScreen
             data={data}
+            ai={advanced ? recipeAi : null}
             familyBox={cloud.familyBox}
             family={cloud.family}
             item={familyBoxItem}

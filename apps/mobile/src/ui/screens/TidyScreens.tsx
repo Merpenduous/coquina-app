@@ -6,7 +6,10 @@ import {
   duplicateGroupKey,
   pantryMergeKey,
   PantryTidy,
+  MutableStateFlow,
   type ApplyResult,
+  type BoxTidy,
+  type BoxTidyState,
   type DataContainer,
   type DuplicateGroup,
   type PantryItem,
@@ -17,7 +20,8 @@ import {
   type UndoResult,
 } from '@coquina/core';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useStateFlow } from '../hooks';
 import { Text } from '../typography';
 import { BackBar, Button, RecipeTile } from '../components';
 import { radius, space, useTheme } from '../theme';
@@ -83,8 +87,24 @@ function Option({ title, body, cost, onPress }: { title: string; body: string; c
 
 // ------------------------------------------------------------------------------------------------ Tidy up
 
-export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void; advanced: boolean }) {
+/** What a shared box's Tidy up has sent back so far. */
+function boxSaved(s: BoxTidyState, name: string): string | null {
+  const bits: string[] = [];
+  if (s.updated > 0) bits.push(`${s.updated} saved to ${name}`);
+  if (s.pending > 0) bits.push(`${s.pending} sent to the family's owner for approval`);
+  if (s.failed > 0) bits.push(`${s.failed} couldn't be saved (check the connection, then run it again)`);
+  return bits.length === 0 ? null : `${bits.join('; ')}.`;
+}
+
+const NO_BOX_STATE = new MutableStateFlow<BoxTidyState>({ stage: 'READY', count: 0, updated: 0, pending: 0, failed: 0, error: null });
+
+/** [box]: Tidy up opened on the family box or a group's box (Todd, 2026-12-01). Its recipes are in [data] (the box's
+ * own container); only the advanced features tools are offered there, since Find duplicates merges and deletes and the
+ * pantry isn't the box's. */
+export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void; advanced: boolean; box?: BoxTidy | null }) {
   const t = useTheme();
+  const boxState = useStateFlow(box?.state ?? NO_BOX_STATE);
+  const boxReady = box === null || (boxState.stage === 'READY' && boxState.count > 0);
   const [version, setVersion] = useState(0);
   const [undone, setUndone] = useState<UndoResult | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,10 +119,29 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataCon
   };
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Tidy up" onBack={onBack} />
+      <BackBar title={box === null ? 'Tidy up' : `Tidy up ${box.source.name}`} onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={{ color: t.onSurface }}>You see every change before it's made, and you can undo it.</Text>
-        {advanced && (
+        {box !== null && (
+          <Card>
+            <Text style={{ color: t.onSurface }}>{box.source.note}</Text>
+            {boxState.stage === 'LOADING' ? (
+              <View style={styles.row}>
+                <ActivityIndicator color={t.primary} />
+                <Text style={{ color: t.onSurfaceVariant }}>Reading {box.source.name}…</Text>
+              </View>
+            ) : boxState.stage === 'FAILED' ? (
+              <Text style={{ color: t.error }}>{boxState.error}</Text>
+            ) : (
+              <Text style={{ color: t.onSurfaceVariant }}>
+                {boxState.count === 0 ? 'There are no recipes here you can change.' : `${boxState.count} ${boxState.count === 1 ? 'recipe' : 'recipes'} you can change.`}
+              </Text>
+            )}
+            {boxSaved(boxState, box.source.name) !== null && <Text style={{ color: t.onSurface, fontWeight: '600' }}>{boxSaved(boxState, box.source.name)}</Text>}
+          </Card>
+        )}
+        {box !== null && !advanced && <Text style={{ color: t.onSurfaceVariant }}>Tidy up here uses advanced features. Turn them on in Settings to use it.</Text>}
+        {advanced && boxReady && (
           <>
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
               Advanced features
@@ -122,11 +161,15 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced }: { data: DataCon
             />
           </>
         )}
-        <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
-          On this phone
-        </Text>
-        <Option title="Find duplicates" body="Finds copies of the same recipe and merges them." cost={FREE} onPress={() => onOpen('DUPLICATES')} />
-        <Option title="Tidy pantry" body="Merges the same item listed twice, like Egg and Eggs." cost={FREE} onPress={() => onOpen('PANTRY')} />
+        {box === null && (
+          <>
+            <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
+              On this phone
+            </Text>
+            <Option title="Find duplicates" body="Finds copies of the same recipe and merges them." cost={FREE} onPress={() => onOpen('DUPLICATES')} />
+            <Option title="Tidy pantry" body="Merges the same item listed twice, like Egg and Eggs." cost={FREE} onPress={() => onOpen('PANTRY')} />
+          </>
+        )}
         {undone !== null && <Note bold="Undone." text={undoText(undone)} />}
         {undoable.length > 0 && (
           <>

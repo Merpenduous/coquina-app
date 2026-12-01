@@ -301,3 +301,14 @@ test('with a photo encoder, a phone-only photo goes along (at most FAMILY_PHOTO_
   expect(sent[0]![0]!.photoJpeg).toBe('/9gBAgM=');
   expect([sum.moved, sum.photoKept.length, box.size]).toEqual([10, 0, 0]);
 });
+
+test("editable: the owner gets every family recipe whole, a member only the ones they added (Tidy up on the family box)", async () => {
+  const s = setup([]);
+  s.remote.push([entry('mine1', 'Soup', 'ann'), entry('bobs1', 'Pie', 'bob')]);
+  s.remote.pages = [[{ id: 'mine1', fields: { title: 'Soup' } }, { id: 'bobs1', fields: { title: 'Pie' } }]];
+  await s.fb.refreshPending();
+  expect((await s.fb.editable()).map((x) => [x.item.key, x.recipe.title])).toEqual([['mine1', 'Soup']]);
+  s.remote.owner = true;
+  await s.fb.refreshPending();
+  expect((await s.fb.editable()).map((x) => x.recipe.title).sort()).toEqual(['Pie', 'Soup']);
+});
