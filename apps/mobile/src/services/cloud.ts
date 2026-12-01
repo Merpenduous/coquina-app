@@ -4,6 +4,7 @@
 // and back (start / stop).
 import {
   FamilyBox,
+  PendingMoves,
   MutableStateFlow,
   AccountAgreements,
   AiCallErrors,
@@ -202,15 +203,16 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
-  // Family recipe box (2026-12-01): this person's list goes up while their own recipes sync; the others' lists are read.
+  // Family recipe box (Todd 2026-12-01): the family's own box; members add, move, pull and remove (familyRecipes.js).
   const signedInUid = new MutableStateFlow<string | null>(null);
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
   const familyBox = new FamilyBox({
     remote: firestoreFamilyBoxRemote(),
     family: family.family,
     uid: signedInUid,
-    personalSyncs: gate.personalAllowed,
     recipes: data.recipes,
+    transaction: (block) => data.db.transaction(block),
+    pendingMoves: new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir)),
     savePhoto: saveRecipePhotoBytes,
   });
   familyBox.start();

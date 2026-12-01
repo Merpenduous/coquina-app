@@ -1,70 +1,115 @@
-// Family recipe box on Firestore (core family/familyBox.ts): each member's list at families/{fid}/boxes/{uid}_{part},
-// and one recipe through the familyRecipe callable (Merpenduous/coquina firebase/functions/familyBox.js), which checks
-// that both people are current members before it reads anything of the owner's.
-import { base64Bytes, FamilyBoxLists, type BoxList, type Closeable, type FamilyBoxRemote } from '@coquina/core';
+// Standalone family box on Firestore (core family/familyBox.ts): the titles at families/{fid}/familyBoxIndex, and the
+// callables in Merpenduous/coquina firebase/functions/familyRecipes.js for everything else (add, remove, one recipe,
+// copy all). The family's recipes themselves are never read straight from Firestore by a phone.
+import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type PendingFamilyRecipe } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { collection, deleteDoc, doc, getFirestore, onSnapshot, setDoc } from '@react-native-firebase/firestore';
+import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 
 const FUNCTIONS_REGION = 'us-central1';
-const CALL_TIMEOUT_MS = 30_000;
+const CALL_TIMEOUT_MS = 60_000;
 
 /** The server's own sentence when it gave one; otherwise a fixed line. */
 function messageOf(e: unknown): string {
   const code = String((e as { code?: unknown })?.code ?? '').replace(/^functions\//, '');
   const raw = (e as { message?: unknown })?.message;
   const m = typeof raw === 'string' ? raw.replace(/^\[[^\]]*\]\s*/, '') : '';
-  if ((code === 'not-found' || code === 'permission-denied' || code === 'invalid-argument') && m !== '' && m.length < 120) return m;
+  if ((code === 'not-found' || code === 'permission-denied' || code === 'invalid-argument') && m !== '' && m.length < 140) return m;
   if (code === 'unavailable' || code === 'deadline-exceeded' || code === 'internal' || code === '') return "Can't reach Coquina right now. Check the connection and try again.";
   if (code === 'unauthenticated') return 'Sign in first.';
   return "That didn't work. Try again.";
 }
 
+async function call(name: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+  try {
+    const d = (await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), name, { timeout: CALL_TIMEOUT_MS })(data)).data;
+    return d !== null && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+  } catch (e) {
+    throw new Error(messageOf(e));
+  }
+}
+
 export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
   const db = getFirestore();
   return {
-    listenLists(familyId, onLists): Closeable {
+    listenIndex(familyId, onEntries): Closeable {
       const unsub = onSnapshot(
-        collection(db, `families/${familyId}/boxes`),
+        collection(db, `families/${familyId}/familyBoxIndex`),
         (snap) => {
-          const out: BoxList[] = [];
+          const out: BoxEntry[] = [];
           for (const d of snap.docs) {
-            const l = FamilyBoxLists.fromDoc(d.id, d.data() ?? {});
-            if (l !== null) out.push(l);
+            const es = d.data()?.['entries'];
+            if (!Array.isArray(es)) continue;
+            for (const e of es) {
+              const x = FamilyBoxLists.entryFrom(e);
+              if (x !== null) out.push(x);
+            }
           }
-          onLists(out);
+          onEntries(out);
         },
-        // Left the family meanwhile: the rules stop the read. Nothing to show.
-        () => onLists([]),
+        // Left the family meanwhile: the rules stop the read.
+        () => onEntries([]),
       );
       return { close: () => unsub() };
     },
 
-    // Not waited on past Firestore's own queue: offline, the write goes when the phone is back.
-    putList: (familyId, l) => setDoc(doc(db, `families/${familyId}/boxes`, FamilyBoxLists.docId(l.owner, l.part)), FamilyBoxLists.toDoc(l)),
+    async add(familyId, recipes) {
+      const d = await call('addToFamilyBox', { familyId, recipes });
+      const rs = Array.isArray(d['results']) ? (d['results'] as unknown[]) : [];
+      return recipes.map((_, k) => {
+        const r = rs[k] as { outcome?: unknown; id?: unknown } | undefined;
+        const o = r?.outcome;
+        const outcome: AddOutcome = o === 'added' || o === 'updated' || o === 'pending' || o === 'duplicate' ? o : 'invalid';
+        return { outcome, id: typeof r?.id === 'string' ? r.id : null };
+      });
+    },
 
-    deleteList: (familyId, owner, part) => deleteDoc(doc(db, `families/${familyId}/boxes`, FamilyBoxLists.docId(owner, part))),
+    async listPending(familyId) {
+      const d = await call('familyBoxPending', { familyId });
+      const pending: PendingFamilyRecipe[] = (Array.isArray(d['pending']) ? (d['pending'] as unknown[]) : []).flatMap((x) => {
+        const o = (x ?? {}) as Record<string, unknown>;
+        return typeof o['id'] === 'string' && typeof o['title'] === 'string'
+          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true }]
+          : [];
+      });
+      return { owner: d['owner'] === true, pending };
+    },
 
-    async fetchRecipe(familyId, ownerUid, recipeId, photo) {
-      let data: unknown;
-      try {
-        const fn = httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'familyRecipe', { timeout: CALL_TIMEOUT_MS });
-        data = (await fn({ familyId, ownerUid, recipeId, photo })).data;
-      } catch (e) {
-        throw new Error(messageOf(e));
-      }
-      const o = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : {};
-      const r = o['recipe'];
+    async decide(familyId, o) {
+      const d = await call('decideFamilyBoxPending', o.all === true ? { familyId, all: true, approve: o.approve } : { familyId, ids: [...(o.ids ?? [])], approve: o.approve });
+      const num = (k: string): number => (typeof d[k] === 'number' ? (d[k] as number) : 0);
+      return { approved: num('approved'), declined: num('declined'), left: num('left'), duplicates: Array.isArray(d['duplicates']) ? (d['duplicates'] as unknown[]).map(String) : [] };
+    },
+
+    async remove(familyId, ids) {
+      await call('removeFromFamilyBox', { familyId, ids: [...ids] });
+    },
+
+    async fetchRecipe(familyId, id, photo) {
+      const d = await call('familyBoxRecipe', { familyId, id, photo });
+      const r = d['recipe'];
       if (r === null || typeof r !== 'object') throw new Error("That recipe couldn't be read.");
       let jpeg: Uint8Array | null = null;
-      if (typeof o['photo'] === 'string') {
+      if (typeof d['photo'] === 'string') {
         try {
-          jpeg = base64Bytes(o['photo']);
+          jpeg = base64Bytes(d['photo']);
         } catch {
           jpeg = null;
         }
       }
-      return { fields: r as Record<string, unknown>, photoJpeg: jpeg };
+      return { fields: r as Record<string, unknown>, photoJpeg: jpeg, addedBy: typeof d['addedBy'] === 'string' ? d['addedBy'] : null };
     },
+
+    async exportPage(familyId, after) {
+      const d = await call('familyBoxExport', after === null ? { familyId } : { familyId, after });
+      const recipes = (Array.isArray(d['recipes']) ? (d['recipes'] as unknown[]) : []).flatMap((x) => {
+        const o = x as { id?: unknown; fields?: unknown };
+        return typeof o?.id === 'string' && o.fields !== null && typeof o.fields === 'object' ? [{ id: o.id, fields: o.fields as Record<string, unknown> }] : [];
+      });
+      return { recipes, next: typeof d['next'] === 'string' ? d['next'] : null };
+    },
+
+    // The first version's list (families/{fid}/boxes/{uid}_{part}); a part that isn't there is refused, which is fine.
+    deleteOldList: (familyId, uid, part) => deleteDoc(doc(db, `families/${familyId}/boxes`, `${uid}_${part}`)),
   };
 }

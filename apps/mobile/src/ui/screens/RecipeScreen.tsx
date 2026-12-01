@@ -37,6 +37,7 @@ export function RecipeScreen({
   safety = null,
   onAdapt = null,
   soundsGood = null,
+  addToFamily = null,
 }: {
   data: DataContainer;
   id: string;
@@ -54,6 +55,8 @@ export function RecipeScreen({
   onAdapt?: (() => void) | null;
   /** "Sounds good" in the add-to pop-up; null = signed out. */
   soundsGood?: SoundsGood;
+  /** "Add to family recipes" in the + menu (null = not in a family). */
+  addToFamily?: ((r: Recipe) => Promise<string>) | null;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
@@ -385,7 +388,7 @@ export function RecipeScreen({
       {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">
-        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} />
+        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} addToFamily={addToFamily} />
         {steps.length > 0 && (
           <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
             <Icon name="soup_kitchen_rounded" size={40} color={t.onPrimary} />

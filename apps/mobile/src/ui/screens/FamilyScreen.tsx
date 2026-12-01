@@ -10,6 +10,7 @@ import {
   familySyncs,
   InviteCodes,
   type AuthService,
+  type FamilyBox,
   type FamilyInvite,
   type FamilyNotifyDevices,
   type FamilyService,
@@ -25,7 +26,7 @@ import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
 
 const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
-export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; onBack: () => void }) {
+export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox; onBack: () => void }) {
   const [notifyOn, setNotifyOn] = useState(() => notify?.settings.familyNotifyOn() ?? true);
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
@@ -201,7 +202,28 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
                       `Leave ${f.name}?`,
                       choices.length > 1 ? 'The family keeps its plan and list. One of your other families shows next (pick Just me for your own).' : 'Your own meal plan and grocery list come back. The family keeps its plan and list.',
                       'Leave',
-                      () => void act(() => family.leave(f.id)),
+                      () => {
+                        // Todd (2026-12-01): one chance to copy the family's recipes into your own box before you go.
+                        const count = familyBox !== undefined && familyBox.familyId === f.id ? familyBox.items.value.length : 0;
+                        if (familyBox === undefined || count === 0) return void act(() => family.leave(f.id));
+                        Alert.alert(
+                          'Copy the family recipes first?',
+                          `The family box has ${count} ${count === 1 ? 'recipe' : 'recipes'}. Copy them into your own box before you leave? Ones you already have are skipped; photos don't come along. This is your only chance.`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Just leave', style: 'destructive', onPress: () => void act(() => family.leave(f.id)) },
+                            {
+                              text: 'Copy, then leave',
+                              onPress: () =>
+                                void act(async () => {
+                                  const n = await familyBox.copyAll((k) => setMessage(`Copying… ${k} so far`));
+                                  await family.leave(f.id);
+                                  setMessage(`Copied ${n} ${n === 1 ? 'recipe' : 'recipes'} into your box, and left the family.`);
+                                }),
+                            },
+                          ],
+                        );
+                      },
                     )
                   }
                 />

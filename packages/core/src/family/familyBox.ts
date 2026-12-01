@@ -1,198 +1,185 @@
-// Family recipe box (Todd, 2026-12-01: "every family member's recipes visible in one family box, from which each person
-// can pull a recipe into their own box").
+// Standalone family box (Todd, 2026-12-01: "the family box should be a standalone box, and members can add to it from
+// their personal box", with Select all, "Add to family recipes" and "Move to family recipes", de-duplicated when
+// several members add the same recipe, and a one-time "copy all" when someone leaves). Replaces the first version, a
+// live view over every member's own box.
 //
-// Each member's phone keeps a short LIST of its own box at families/{fid}/boxes/{uid}_{part}: titles, tags and times,
-// never the recipes themselves, so a family box of thousands of recipes is a few small documents and nothing is copied
-// onto anyone's phone until they pull it. Opening or pulling one recipe asks the familyRecipe callable, which checks
-// that both people are current members and that the owner lists it (Merpenduous/coquina firebase/functions/familyBox.js).
-//
-// Only recipes that sync to the cloud can be fetched, so a member lists their box only while their own data syncs
-// (CloudSyncGate.personalAllowed: a pack or the family allowlist).
+// The family's recipes live at families/{fid}/familyBox/{id}, written and read only by the server
+// (Merpenduous/coquina firebase/functions/familyRecipes.js); members read the titles at families/{fid}/familyBoxIndex.
+// So the box lists in a couple of small reads however big it gets, and a recipe comes to the phone only when opened.
 import type { Closeable } from '../cooktogether/cookTogether';
 import { SyncMappers } from '../data/syncOutboxWriter';
+import { newId } from '../grocery/merger';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { copyRecipe, MY_BOX, recipe as makeRecipe, type Recipe } from '../model/models';
-import { fromFirestore } from '../sync/firestoreValues';
+import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
+import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
 
-/** One recipe in a member's list. Short keys: a list of a thousand recipes stays well under Firestore's 1 MB. */
+/** One family recipe in the titles list. */
 export interface BoxEntry {
-  /** The recipe's id in its owner's box. */
+  /** Its id in the family box. */
   readonly i: string;
   readonly t: string;
   readonly tg: readonly string[];
-  /** Total minutes, when known. */
   readonly m: number | null;
   readonly s: number | null;
-  /** A photo can come along when pulled. */
   readonly ph: boolean;
+  /** Who added it. */
+  readonly by: string | null;
 }
 
-/** families/{fid}/boxes/{owner}_{part}. */
-export interface BoxList {
-  readonly owner: string;
-  readonly part: number;
-  readonly parts: number;
-  readonly entries: readonly BoxEntry[];
-  readonly at: number;
-}
-
-/** A recipe in the family box: another member's entry and who it belongs to. */
 export interface FamilyBoxItem {
-  /** owner + ':' + recipe id: unique across the family box. */
   readonly key: string;
-  readonly owner: string;
-  readonly ownerName: string;
   readonly entry: BoxEntry;
+  /** The adder's name, or "a former member". */
+  readonly addedByName: string;
 }
 
-/** A member as the family box sees them: null count = no list (their recipes stay on their phone, or not opened yet). */
+/** A member and how many family recipes they added. */
 export interface FamilyBoxMember {
   readonly uid: string;
   readonly name: string;
   readonly count: number | null;
 }
 
+export type AddOutcome = 'added' | 'updated' | 'pending' | 'duplicate' | 'invalid';
+
+/** Todd (2026-12-01): "the family owner needs to approve everything that moves in". A member's add waits here. */
+export interface PendingFamilyRecipe {
+  readonly id: string;
+  readonly title: string;
+  readonly submittedBy: string;
+  readonly submittedByName: string;
+  readonly move: boolean;
+  readonly ph: boolean;
+}
+
+export interface DecideResult {
+  readonly approved: number;
+  readonly declined: number;
+  readonly duplicates: readonly string[];
+}
+
+/** Moves waiting for the owner, on this phone: family id -> {family box id: the person's own recipe id}. The personal
+ * copy leaves only once the family box shows it as theirs (approved); declined, it stays. */
+export class PendingMoves {
+  private map: Record<string, Record<string, string>> | null = null;
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+  ) {}
+  static fileIn(filesDir: string): string {
+    return `${filesDir}/family_box_moves.json`;
+  }
+  private load(): Record<string, Record<string, string>> {
+    if (this.map !== null) return this.map;
+    this.map = {};
+    if (this.files !== null && this.path !== null) {
+      try {
+        const t = FileText.read(this.files, this.path);
+        const j: unknown = t === null ? null : JSON.parse(t);
+        if (j !== null && typeof j === 'object' && !Array.isArray(j)) this.map = j as Record<string, Record<string, string>>;
+      } catch {
+        this.map = {};
+      }
+    }
+    return this.map;
+  }
+  of(familyId: string): Readonly<Record<string, string>> {
+    return this.load()[familyId] ?? {};
+  }
+  set(familyId: string, moves: Record<string, string>): void {
+    const m = this.load();
+    if (Object.keys(moves).length === 0) delete m[familyId];
+    else m[familyId] = moves;
+    if (this.files !== null && this.path !== null) FileText.writeAtomic(this.files, this.path, JSON.stringify(m));
+  }
+}
+
 export interface FetchedFamilyRecipe {
-  /** The owner's synced doc minus their own bookkeeping (Firestore data, as the callable sends it). */
   readonly fields: Readonly<Record<string, unknown>>;
   readonly photoJpeg: Uint8Array | null;
+  readonly addedBy: string | null;
 }
 
 export interface FamilyBoxRemote {
-  listenLists(familyId: string, onLists: (lists: BoxList[]) => void): Closeable;
-  putList(familyId: string, list: BoxList): Promise<void>;
-  deleteList(familyId: string, owner: string, part: number): Promise<void>;
-  fetchRecipe(familyId: string, owner: string, recipeId: string, photo: boolean): Promise<FetchedFamilyRecipe>;
+  listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
+  decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
+  remove(familyId: string, ids: readonly string[]): Promise<void>;
+  fetchRecipe(familyId: string, id: string, photo: boolean): Promise<FetchedFamilyRecipe>;
+  exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown> }[]; next: string | null }>;
+  /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
+  deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
 }
 
-/** The rule allows 1000 entries a list; 800 leaves room for long titles. */
-export const BOX_PART_SIZE = 800;
-const MAX_TITLE = 140;
-const MAX_TAGS = 8;
-const MAX_TAG = 40;
-const ID_SHAPE = /^[A-Za-z0-9_-]{1,128}$/;
-const webPhoto = (p: string | null): boolean => p !== null && /^https?:\/\//.test(p);
+/** The server takes at most 40 a call. */
+export const FAMILY_ADD_BATCH = 40;
 
 const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null);
+const webPhoto = (p: string | null): boolean => p !== null && /^https?:\/\//.test(p);
+const norm = (s: string): string =>
+  s
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 
 export const FamilyBoxLists = {
-  entryOf(r: Recipe): BoxEntry {
-    const m = r.totalMinutes ?? (r.prepMinutes !== null || r.cookMinutes !== null ? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) : null);
+  /** One index entry from Firestore data (null when unusable). */
+  entryFrom(o: unknown): BoxEntry | null {
+    if (o === null || typeof o !== 'object') return null;
+    const e = o as Record<string, unknown>;
+    if (typeof e['i'] !== 'string' || typeof e['t'] !== 'string' || e['t'].trim() === '') return null;
     return {
-      i: r.id,
-      t: r.title.trim().slice(0, MAX_TITLE),
-      tg: r.tags.slice(0, MAX_TAGS).map((x) => x.slice(0, MAX_TAG)),
-      m: m !== null && m > 0 ? m : null,
-      s: r.servings !== null && r.servings > 0 ? r.servings : null,
-      // Only a backed-up photo (or a web address) can reach someone else.
-      ph: r.photoRef !== null || webPhoto(r.photo),
+      i: e['i'],
+      t: e['t'],
+      tg: Array.isArray(e['tg']) ? (e['tg'] as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+      m: n(e['m']),
+      s: n(e['s']),
+      ph: e['ph'] === true,
+      by: typeof e['by'] === 'string' ? e['by'] : null,
     };
   },
 
-  /** The person's box as list parts, in id order so one new recipe moves as few entries as possible. */
-  build(recipes: readonly Recipe[], hidden: ReadonlySet<string> = new Set()): BoxEntry[][] {
-    const entries = recipes
-      .filter((r) => !hidden.has(r.id) && r.boxId === MY_BOX && r.title.trim() !== '' && ID_SHAPE.test(r.id))
-      .map(FamilyBoxLists.entryOf)
-      .sort((a, b) => (a.i < b.i ? -1 : a.i > b.i ? 1 : 0));
-    const parts: BoxEntry[][] = [];
-    for (let at = 0; at < entries.length; at += BOX_PART_SIZE) parts.push(entries.slice(at, at + BOX_PART_SIZE));
-    return parts;
-  },
-
-  docId: (owner: string, part: number): string => `${owner}_${part}`,
-
-  toDoc(l: BoxList): Record<string, unknown> {
-    return {
-      owner: l.owner,
-      part: l.part,
-      parts: l.parts,
-      at: l.at,
-      entries: l.entries.map((e) => {
-        const o: Record<string, unknown> = { i: e.i, t: e.t };
-        if (e.tg.length > 0) o['tg'] = [...e.tg];
-        if (e.m !== null) o['m'] = e.m;
-        if (e.s !== null) o['s'] = e.s;
-        if (e.ph) o['ph'] = true;
-        return o;
-      }),
-    };
-  },
-
-  /** Null unless the doc id names the same owner as the doc (a list is only ever its owner's). */
-  fromDoc(id: string, d: Readonly<Record<string, unknown>>): BoxList | null {
-    const owner = d['owner'];
-    const part = n(d['part']);
-    if (typeof owner !== 'string' || part === null || id !== FamilyBoxLists.docId(owner, part)) return null;
-    const raw = Array.isArray(d['entries']) ? (d['entries'] as unknown[]) : [];
-    const entries: BoxEntry[] = [];
-    for (const x of raw) {
-      if (x === null || typeof x !== 'object') continue;
-      const o = x as Record<string, unknown>;
-      if (typeof o['i'] !== 'string' || typeof o['t'] !== 'string' || o['t'].trim() === '') continue;
-      entries.push({
-        i: o['i'],
-        t: o['t'],
-        tg: Array.isArray(o['tg']) ? (o['tg'] as unknown[]).filter((s): s is string => typeof s === 'string') : [],
-        m: n(o['m']),
-        s: n(o['s']),
-        ph: o['ph'] === true,
-      });
-    }
-    return { owner, part, parts: n(d['parts']) ?? 1, entries, at: n(d['at']) ?? 0 };
-  },
-
-  sameEntries(a: readonly BoxEntry[], b: readonly BoxEntry[]): boolean {
-    if (a.length !== b.length) return false;
-    for (let k = 0; k < a.length; k++) {
-      const x = a[k]!;
-      const y = b[k]!;
-      if (x.i !== y.i || x.t !== y.t || x.m !== y.m || x.s !== y.s || x.ph !== y.ph || x.tg.length !== y.tg.length || x.tg.some((v, j) => v !== y.tg[j])) return false;
-    }
-    return true;
-  },
-
-  /** Every OTHER current member's entries, sorted by title; lists of people no longer in the family are left out. */
-  items(lists: readonly BoxList[], family: Family, me: string | null): FamilyBoxItem[] {
+  /** Everything in the family box, by title, with who added it. */
+  items(entries: readonly BoxEntry[], family: Family): FamilyBoxItem[] {
     const names = new Map(family.members.map((m) => [m.uid, m.name]));
-    const out: FamilyBoxItem[] = [];
-    const seen = new Set<string>();
-    for (const l of lists) {
-      if (l.owner === me) continue;
-      const ownerName = names.get(l.owner);
-      if (ownerName === undefined) continue;
-      for (const e of l.entries) {
-        const key = `${l.owner}:${e.i}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ key, owner: l.owner, ownerName, entry: e });
-      }
-    }
-    return out.sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
+    return entries
+      .map((entry) => ({ key: entry.i, entry, addedByName: (entry.by !== null ? names.get(entry.by) : undefined) ?? 'a former member' }))
+      .sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
   },
 
-  members(lists: readonly BoxList[], family: Family, me: string | null): FamilyBoxMember[] {
+  members(entries: readonly BoxEntry[], family: Family): FamilyBoxMember[] {
     const counts = new Map<string, number>();
-    for (const l of lists) counts.set(l.owner, (counts.get(l.owner) ?? 0) + l.entries.length);
-    return family.members.filter((m) => m.uid !== me).map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
+    for (const e of entries) if (e.by !== null) counts.set(e.by, (counts.get(e.by) ?? 0) + 1);
+    return family.members.map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
   },
 
-  /** A minimal Recipe for the Recipes grid and its search (title, tags, time, servings; no photo). */
+  /** A minimal Recipe for the Recipes grid and its search. */
   tileRecipe(item: FamilyBoxItem): Recipe {
     return makeRecipe(item.key, item.entry.t, { tags: item.entry.tg, totalMinutes: item.entry.m, servings: item.entry.s });
   },
 
-  /** The fetched recipe as one to show (id kept). Null when it doesn't decode. */
-  decode(recipeId: string, fields: Readonly<Record<string, unknown>>): Recipe | null {
+  /** The person's own recipe as Firestore data for the family box (the server drops their own marks again). */
+  fieldsOf(r: Recipe): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of SyncMappers.recipeFields(r)) out[k] = jsonToFirestoreValue(v);
+    return out;
+  },
+
+  /** A family recipe as one to show (id kept). Null when it doesn't decode. */
+  decode(id: string, fields: Readonly<Record<string, unknown>>): Recipe | null {
     try {
-      return SyncMappers.decodeRecipe(recipeId, fromFirestore(fields).fields);
+      return SyncMappers.decodeRecipe(id, fromFirestore(fields).fields);
     } catch {
       return null;
     }
   },
 
-  /** The pulled copy: the person's own new recipe (save gives it an id), none of the owner's own marks. */
+  /** The pulled copy: a new recipe of the person's own, none of anyone's marks. */
   pulledCopy(r: Recipe, photo: string | null): Recipe {
     return copyRecipe(r, {
       id: '',
@@ -210,70 +197,107 @@ export const FamilyBoxLists = {
       updatedAt: 0,
     });
   },
+
+  /** Same recipe? The server's rule (familyRecipes.js fingerprintOf): title plus source address, else title plus
+   * ingredient names. Used to skip ones a person already has when copying all. */
+  fingerprint(r: Recipe): string {
+    const title = norm(r.title);
+    let url = '';
+    if (r.sourceUrl !== null && /^https?:\/\//i.test(r.sourceUrl)) {
+      const m = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(r.sourceUrl);
+      if (m !== null) url = `${m[1]!.replace(/^www\./i, '')}${m[2]!.replace(/\/+$/, '')}`.toLowerCase();
+    }
+    if (url !== '') return `u|${title}|${url}`;
+    const names = [...new Set(r.ingredients.map((i) => norm(i.name !== '' ? i.name : i.raw.replace(/\b\d+\b/g, ''))).filter((x) => x !== ''))].sort();
+    return `i|${title}|${names.join(',')}`;
+  },
 };
+
+export interface AddSummary {
+  readonly added: number;
+  readonly updated: number;
+  /** Sent to the family's owner for approval. */
+  readonly pending: number;
+  /** Titles another member had already put in (nothing changed; on a move, the person's own copy is kept). */
+  readonly duplicates: readonly string[];
+  /** Recipes taken out of the person's own box (a move). */
+  readonly moved: number;
+  readonly failed: number;
+}
 
 export interface FamilyBoxDeps {
   readonly remote: FamilyBoxRemote;
   readonly family: StateFlow<Family | null>;
   readonly uid: StateFlow<string | null>;
-  /** The person's own recipes sync to the cloud (only then can anyone fetch them). */
-  readonly personalSyncs: StateFlow<boolean>;
   readonly recipes: {
-    observe(onValue: (rs: Recipe[]) => void): Closeable;
+    get(id: string): Recipe | null;
+    all(): Recipe[];
     save(r: Recipe): Recipe;
+    addNew(rs: Iterable<Recipe>, at: number): void;
+    delete(id: string): void;
   };
+  /** One database transaction (many deletes wake the recipe watchers once, not once per recipe). */
+  readonly transaction?: <R>(block: () => R) => R;
+  readonly now?: () => number;
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
-  /** Recipes the person keeps out of the family box. */
-  readonly hidden?: () => ReadonlySet<string>;
-  readonly now?: () => number;
-  /** How long the box must be quiet before the list goes up (a sync of hundreds of recipes is one write). */
-  readonly settleMs?: number;
-  readonly timers?: { set: (f: () => void, ms: number) => unknown; clear: (h: unknown) => void };
+  readonly pendingMoves?: PendingMoves;
 }
 
 export class FamilyBox {
   private readonly itemsFlow = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
   private readonly membersFlow = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
   private readonly loadedFlow = new MutableStateFlow(false);
+  private readonly activeFlow = new MutableStateFlow(false);
+  private readonly pendingFlow = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+  private readonly ownerFlow = new MutableStateFlow(false);
+  private readonly moves: PendingMoves;
   private subs: Closeable[] = [];
-  private listsSub: Closeable | null = null;
-  private recipesSub: Closeable | null = null;
-  /** Set before observing, as the observer calls back at once. */
-  private watching = false;
+  private indexSub: Closeable | null = null;
   private listening: string | null = null;
-  private lists: BoxList[] = [];
-  private latest: readonly Recipe[] | null = null;
-  private timer: unknown = null;
-  private publishing = false;
-  private again = false;
+  private entries: BoxEntry[] = [];
+  private readonly cleaned = new Set<string>();
 
-  constructor(private readonly d: FamilyBoxDeps) {}
+  constructor(private readonly d: FamilyBoxDeps) {
+    this.moves = d.pendingMoves ?? new PendingMoves();
+  }
 
-  /** Other members' recipes, by title. */
+  /** Waiting for the owner: every one for the owner, the person's own for a member. */
+  get pending(): StateFlow<readonly PendingFamilyRecipe[]> {
+    return this.pendingFlow;
+  }
+  /** The signed-in person owns the family (approves what comes in). */
+  get isOwner(): StateFlow<boolean> {
+    return this.ownerFlow;
+  }
+
   get items(): StateFlow<readonly FamilyBoxItem[]> {
     return this.itemsFlow;
   }
-  /** Other members and how many recipes each lists. */
   get members(): StateFlow<readonly FamilyBoxMember[]> {
     return this.membersFlow;
   }
-  /** The family's lists have been read at least once. */
   get loaded(): StateFlow<boolean> {
     return this.loadedFlow;
+  }
+  /** Signed in and in a family: the family box exists. */
+  get active(): StateFlow<boolean> {
+    return this.activeFlow;
+  }
+  get familyId(): string | null {
+    return this.listening;
   }
 
   start(): void {
     if (this.subs.length > 0) return;
     const follow = (): void => this.follow();
-    this.subs = [this.d.family.subscribe(follow), this.d.uid.subscribe(follow), this.d.personalSyncs.subscribe(follow)];
+    this.subs = [this.d.family.subscribe(follow), this.d.uid.subscribe(follow)];
   }
 
   close(): void {
     for (const s of this.subs) s.close();
     this.subs = [];
-    this.stopLists();
-    this.stopPublishing();
+    this.stop();
   }
 
   private follow(): void {
@@ -281,124 +305,184 @@ export class FamilyBox {
     const uid = this.d.uid.value;
     const fid = f === null || uid === null ? null : f.id;
     if (fid !== this.listening) {
-      this.stopLists();
-      this.stopPublishing();
+      this.stop();
       this.listening = fid;
-      if (fid !== null) {
-        this.listsSub = this.d.remote.listenLists(fid, (lists) => {
+      if (fid !== null && uid !== null) {
+        this.indexSub = this.d.remote.listenIndex(fid, (entries) => {
           if (this.listening !== fid) return;
-          this.lists = lists;
+          this.entries = entries;
           this.loadedFlow.value = true;
           this.refresh();
-          this.schedule();
+          void this.refreshPending();
         });
+        this.retireOldList(fid, uid);
       }
     }
+    this.activeFlow.value = fid !== null;
     this.refresh();
-    if (fid !== null && this.d.personalSyncs.value) this.startPublishing();
-    else this.stopPublishing();
+  }
+
+  /** The first version posted a titles list of the person's whole box; it goes (titles only, never a recipe). */
+  private retireOldList(fid: string, uid: string): void {
+    const key = `${fid}/${uid}`;
+    if (this.cleaned.has(key)) return;
+    this.cleaned.add(key);
+    for (let p = 0; p < 4; p++) this.d.remote.deleteOldList(fid, uid, p).catch(() => {});
   }
 
   private refresh(): void {
     const f = this.d.family.value;
-    const me = this.d.uid.value;
     if (f === null || this.listening === null) {
       this.itemsFlow.value = [];
       this.membersFlow.value = [];
       return;
     }
-    this.itemsFlow.value = FamilyBoxLists.items(this.lists, f, me);
-    this.membersFlow.value = FamilyBoxLists.members(this.lists, f, me);
+    this.itemsFlow.value = FamilyBoxLists.items(this.entries, f);
+    this.membersFlow.value = FamilyBoxLists.members(this.entries, f);
   }
 
-  private stopLists(): void {
-    this.listsSub?.close();
-    this.listsSub = null;
+  private stop(): void {
+    this.indexSub?.close();
+    this.indexSub = null;
     this.listening = null;
-    this.lists = [];
+    this.entries = [];
     this.loadedFlow.value = false;
+    this.pendingFlow.value = [];
+    this.ownerFlow.value = false;
   }
 
-  private startPublishing(): void {
-    if (this.watching) return;
-    this.watching = true;
-    this.recipesSub = this.d.recipes.observe((rs) => {
-      this.latest = rs;
-      this.schedule();
-    });
-  }
-
-  private get timers(): { set: (f: () => void, ms: number) => unknown; clear: (h: unknown) => void } {
-    return this.d.timers ?? { set: (f, ms) => setTimeout(f, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
-  }
-
-  private stopPublishing(): void {
-    this.recipesSub?.close();
-    this.recipesSub = null;
-    this.watching = false;
-    this.latest = null;
-    if (this.timer !== null) this.timers.clear(this.timer);
-    this.timer = null;
-  }
-
-  /** The box changed (or the family's lists arrived): the person's list goes up once things are quiet. */
-  private schedule(): void {
-    if (!this.watching || this.latest === null || !this.loadedFlow.value) return;
-    const t = this.timers;
-    if (this.timer !== null) t.clear(this.timer);
-    this.timer = t.set(() => {
-      this.timer = null;
-      void this.publish();
-    }, this.d.settleMs ?? 8000);
-  }
-
-  /** Writes only the parts that differ from what the family already has, and drops parts no longer needed. */
-  async publish(): Promise<void> {
-    if (this.publishing) {
-      this.again = true;
-      return;
-    }
+  /** Reads what waits for the owner, and settles this phone's moves: approved as the person's own -> their copy
+   * leaves their box; no longer waiting and not theirs in the box (declined, or someone else's copy won) -> it stays. */
+  async refreshPending(): Promise<void> {
     const fid = this.listening;
-    const uid = this.d.uid.value;
-    const recipes = this.latest;
-    if (fid === null || uid === null || recipes === null || !this.d.personalSyncs.value) return;
-    this.publishing = true;
+    const me = this.d.uid.value;
+    if (fid === null || me === null) return;
+    let got: { owner: boolean; pending: PendingFamilyRecipe[] };
     try {
-      const parts = FamilyBoxLists.build(recipes, this.d.hidden?.() ?? new Set());
-      const mine = new Map(this.lists.filter((l) => l.owner === uid).map((l) => [l.part, l]));
-      const at = (this.d.now ?? Date.now)();
-      for (let p = 0; p < parts.length; p++) {
-        const have = mine.get(p);
-        if (have !== undefined && have.parts === parts.length && FamilyBoxLists.sameEntries(have.entries, parts[p]!)) continue;
-        await this.d.remote.putList(fid, { owner: uid, part: p, parts: parts.length, entries: parts[p]!, at });
-      }
-      for (const p of mine.keys()) if (p >= parts.length) await this.d.remote.deleteList(fid, uid, p);
+      got = await this.d.remote.listPending(fid);
     } catch {
-      // Offline (Firestore queues it) or refused (left the family meanwhile): the next change tries again.
-    } finally {
-      this.publishing = false;
-      if (this.again) {
-        this.again = false;
-        this.schedule();
-      }
+      return; // offline: try again next time
     }
+    if (this.listening !== fid) return;
+    this.ownerFlow.value = got.owner;
+    this.pendingFlow.value = got.pending;
+    const moves = { ...this.moves.of(fid) };
+    if (Object.keys(moves).length === 0 || !this.loadedFlow.value) return;
+    const waiting = new Set(got.pending.map((p) => p.id));
+    const mine = new Set(this.entries.filter((e) => e.by === me).map((e) => e.i));
+    const gone: string[] = [];
+    for (const [boxId, ownId] of Object.entries(moves)) {
+      if (waiting.has(boxId)) continue;
+      if (mine.has(boxId) && this.d.recipes.get(ownId) !== null) gone.push(ownId);
+      delete moves[boxId];
+    }
+    if (gone.length > 0) {
+      const run = this.d.transaction ?? (<R>(b: () => R): R => b());
+      run(() => {
+        for (const id of gone) this.d.recipes.delete(id);
+      });
+    }
+    this.moves.set(fid, moves);
   }
 
-  /** One recipe of another member, to look at before pulling it (id kept). */
+  /** The owner approves (or declines) some waiting recipes, or all of them. */
+  async decide(o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult> {
+    const fid = this.fid();
+    let approved = 0;
+    let declined = 0;
+    const duplicates: string[] = [];
+    if (o.all === true) {
+      for (let guard = 0; guard < 100; guard++) {
+        const r = await this.d.remote.decide(fid, { all: true, approve: o.approve });
+        approved += r.approved;
+        declined += r.declined;
+        duplicates.push(...r.duplicates);
+        if (r.left === 0 || r.approved + r.declined + r.duplicates.length === 0) break;
+      }
+    } else {
+      const ids = [...(o.ids ?? [])];
+      for (let at = 0; at < ids.length; at += 150) {
+        const r = await this.d.remote.decide(fid, { ids: ids.slice(at, at + 150), approve: o.approve });
+        approved += r.approved;
+        declined += r.declined;
+        duplicates.push(...r.duplicates);
+      }
+    }
+    await this.refreshPending();
+    return { approved, declined, duplicates };
+  }
+
+  private fid(): string {
+    if (this.listening === null) throw new Error("You're not in a family.");
+    return this.listening;
+  }
+
+  /** Add (or, with move, move) the person's own recipes to the family box, FAMILY_ADD_BATCH at a time. A move takes a
+   * recipe out of the person's box only after the server saved the family copy (added or updated); a duplicate of
+   * another member's keeps the person's own copy. */
+  async add(ids: readonly string[], o: { move?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<AddSummary> {
+    const fid = this.fid();
+    const mine = ids.map((id) => this.d.recipes.get(id)).filter((r): r is Recipe => r !== null);
+    let added = 0;
+    let updated = 0;
+    let pending = 0;
+    let moved = 0;
+    const waitingMoves: Record<string, string> = { ...this.moves.of(fid) };
+    let failed = 0;
+    const duplicates: string[] = [];
+    for (let at = 0; at < mine.length; at += FAMILY_ADD_BATCH) {
+      const batch = mine.slice(at, at + FAMILY_ADD_BATCH);
+      let results: { outcome: AddOutcome; id: string | null }[];
+      try {
+        results = await this.d.remote.add(fid, batch.map((r) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true })));
+      } catch (e) {
+        failed += mine.length - at;
+        if (added + updated === 0 && duplicates.length === 0) throw e;
+        break;
+      }
+      const gone: string[] = [];
+      batch.forEach((r, k) => {
+        const res = results[k]?.outcome ?? 'invalid';
+        if (res === 'added') added++;
+        else if (res === 'updated') updated++;
+        else if (res === 'pending') {
+          pending++;
+          const boxId = results[k]?.id ?? null;
+          if (o.move === true && boxId !== null) waitingMoves[boxId] = r.id;
+        }
+        else if (res === 'duplicate') duplicates.push(r.title);
+        else failed++;
+        if (o.move === true && (res === 'added' || res === 'updated')) gone.push(r.id);
+      });
+      if (gone.length > 0) {
+        const run = this.d.transaction ?? (<R>(b: () => R): R => b());
+        run(() => {
+          for (const id of gone) this.d.recipes.delete(id);
+        });
+        moved += gone.length;
+      }
+      o.onProgress?.(Math.min(at + FAMILY_ADD_BATCH, mine.length), mine.length);
+    }
+    this.moves.set(fid, waitingMoves);
+    if (pending > 0) void this.refreshPending();
+    return { added, updated, pending, duplicates, moved, failed };
+  }
+
+  async remove(item: FamilyBoxItem): Promise<void> {
+    await this.d.remote.remove(this.fid(), [item.entry.i]);
+  }
+
+  /** One family recipe, to look at before pulling it. */
   async open(item: FamilyBoxItem): Promise<Recipe> {
-    const fid = this.listening;
-    if (fid === null) throw new Error("You're not in a family.");
-    const got = await this.d.remote.fetchRecipe(fid, item.owner, item.entry.i, false);
+    const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, false);
     const r = FamilyBoxLists.decode(item.entry.i, got.fields);
     if (r === null) throw new Error("That recipe couldn't be read.");
     return r;
   }
 
-  /** Pull: a copy of another member's recipe (and its photo) as a new recipe of the person's own. */
+  /** Pull: a copy of a family recipe (and its photo) as a new recipe of the person's own. */
   async pull(item: FamilyBoxItem): Promise<Recipe> {
-    const fid = this.listening;
-    if (fid === null) throw new Error("You're not in a family.");
-    const got = await this.d.remote.fetchRecipe(fid, item.owner, item.entry.i, item.entry.ph);
+    const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, item.entry.ph);
     const r = FamilyBoxLists.decode(item.entry.i, got.fields);
     if (r === null) throw new Error("That recipe couldn't be read.");
     let photo: string | null = null;
@@ -406,9 +490,36 @@ export class FamilyBox {
       try {
         photo = await this.d.savePhoto(got.photoJpeg);
       } catch {
-        photo = null; // the recipe still comes, without its photo
+        photo = null;
       }
     }
     return this.d.recipes.save(FamilyBoxLists.pulledCopy(r, photo));
+  }
+
+  /** Leaving: every family recipe the person doesn't already have, copied into their box (no photos: a few hundred
+   * photo downloads at once would be slow and use the free download allowance). Returns how many were copied. */
+  async copyAll(onProgress?: (copied: number) => void): Promise<number> {
+    const fid = this.fid();
+    const have = new Set(this.d.recipes.all().map(FamilyBoxLists.fingerprint));
+    let after: string | null = null;
+    let copied = 0;
+    do {
+      const page = await this.d.remote.exportPage(fid, after);
+      const fresh: Recipe[] = [];
+      for (const x of page.recipes) {
+        const r = FamilyBoxLists.decode(x.id, x.fields);
+        if (r === null) continue;
+        const fp = FamilyBoxLists.fingerprint(r);
+        if (have.has(fp)) continue;
+        have.add(fp);
+        fresh.push({ ...FamilyBoxLists.pulledCopy(r, null), id: newId() });
+      }
+      // One transaction a page: 951 recipes are 5 writes to the box, not 951.
+      if (fresh.length > 0) this.d.recipes.addNew(fresh, (this.d.now ?? Date.now)());
+      copied += fresh.length;
+      onProgress?.(copied);
+      after = page.next;
+    } while (after !== null);
+    return copied;
   }
 }
