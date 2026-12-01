@@ -1,7 +1,7 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FamilyBoxLists, FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Dimensions, Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
@@ -89,7 +89,11 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): Imag
   return fetched === null ? null : { uri: `file://${fetched}` };
 }
 
-export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 48;
+/** iPhones with a Home button (SE, 6 to 8 and their Plus models, all under 800 points tall) have a 20-point status bar,
+ * not the notch's 44 to 59, so 48 left an empty red band over every bar there. Every iPhone with a notch or Dynamic
+ * Island is 812 points or taller and keeps 48, as before. */
+const IOS_STATUS_BAR = Dimensions.get('screen').height < 800 ? 20 : 48;
+export const topInset = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : IOS_STATUS_BAR;
 
 /** A full-screen Modal's screen, kept above Android's navigation bar. A Modal is a window of its own, edge to edge like
  * the app, so the room App leaves at the bottom does not reach into it. No change on iPhone (navBarInset is 0). */
@@ -102,7 +106,9 @@ export function AboveNavBar({ children }: { children: ReactNode }) {
 export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={[styles.bar, { paddingTop: topInset + space.sm }]}>
-      <Text style={styles.barTitle} accessibilityRole="header" accessibilityLabel={title} numberOfLines={1}>
+      {/* A narrow phone or large text: the title shrinks to fit beside the bar's buttons (PANTRY showed as "PAN..."
+          at 360 dp with large text); where it fits, nothing changes. */}
+      <Text style={styles.barTitle} accessibilityRole="header" accessibilityLabel={title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {title.toUpperCase()}
       </Text>
       {right}

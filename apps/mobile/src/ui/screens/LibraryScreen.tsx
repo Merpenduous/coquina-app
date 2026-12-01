@@ -788,7 +788,9 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, sel
       {meta !== '' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {time !== null && <Icon name="schedule_rounded" size={16} color={t.onSurfaceVariant} />}
-          <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }} numberOfLines={1}>
+          {/* flexShrink: ends in "..." inside its own card on a narrow phone or with large text, instead of running into
+              the card beside it. */}
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 15, flexShrink: 1 }} numberOfLines={1}>
             {meta}
           </Text>
         </View>

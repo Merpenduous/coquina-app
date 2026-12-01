@@ -522,7 +522,9 @@ export default function App() {
                 <View key={selected ? 'on' : 'off'} style={[styles.pill, { backgroundColor: selected ? BRAND : 'transparent' }]}>
                   <Icon name={selected ? selectedIcon : icon} size={26} color={selected ? ON_BRAND : t.onSurfaceVariant} />
                 </View>
-                <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 14, fontWeight: selected ? '700' : '400' }}>{name}</Text>
+                {/* One line, shrunk to fit if it must: "Recipes" broke into "Recipe / s" on a 320 dp phone or with
+                    large text. Unchanged wherever the name fits. */}
+                <Text style={{ color: selected ? t.onSurface : t.onSurfaceVariant, fontSize: 14, fontWeight: selected ? '700' : '400' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{name}</Text>
               </Pressable>
             );
           })}
