@@ -5,6 +5,11 @@
 import {
   box as makeBox,
   FamilyBoxLists,
+  GroupRecipes,
+  NO_MARKS,
+  SharedMarkKeys,
+  type PersonalMarks,
+  type SharedMarks,
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyBoxMember,
@@ -75,7 +80,15 @@ export function LibraryScreen({
   onOpenGroupRecipe,
   familyBox = null,
   onOpenFamilyBoxRecipe,
+  sharedMarks = null,
+  myUid = null,
+  onGroupAdd,
 }: {
+  /** Your own marks on family and group recipes (the tiles show your stars and heart, as in My box). */
+  sharedMarks?: SharedMarks | null;
+  myUid?: string | null;
+  /** The + on a group's box: add a recipe and share it there, or share some from My box. */
+  onGroupAdd?: (groupId: string, name: string) => void;
   data: DataContainer;
   onOpen: (id: string) => void;
   /** toFamily: the + on the Family box (the recipe goes into the family box). */
@@ -135,8 +148,19 @@ export function LibraryScreen({
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
   const familyItems = useStateFlow(isFamily && familyBox !== null ? familyBox.items : NO_FAMILY_ITEMS);
   const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
-  const familyRecipes = useMemo(() => familyItems.map(FamilyBoxLists.tileRecipe), [familyItems]);
-  const recipes = useMemo((): Recipe[] | null => (isFamily ? familyRecipes : box.isGroup ? shared.map((r) => r.recipe) : own), [isFamily, familyRecipes, box.isGroup, shared, own]);
+  // Todd (2026-12-01): family and group recipes look identical to your own, so their tiles carry your own marks
+  // (stars, heart): the favorites filter and the stars sort work on them too. A group recipe's stars are your vote.
+  const marks = useStateFlow(sharedMarks?.marks ?? NO_SHARED_MARKS);
+  const fid = familyBox?.familyId ?? '';
+  const familyRecipes = useMemo(
+    () => familyItems.map((it) => SharedMarkKeys.apply(FamilyBoxLists.tileRecipe(it), marks.get(SharedMarkKeys.family(fid, it.key)) ?? NO_MARKS)),
+    [familyItems, marks, fid],
+  );
+  const groupRecipes = useMemo(
+    () => (box.isGroup ? shared.map((g) => SharedMarkKeys.apply(g.recipe, { ...(marks.get(SharedMarkKeys.group(box.id, g.recipe.id)) ?? NO_MARKS), rating: GroupRecipes.myVote(g, myUid) })) : []),
+    [box.isGroup, box.id, shared, marks, myUid],
+  );
+  const recipes = useMemo((): Recipe[] | null => (isFamily ? familyRecipes : box.isGroup ? groupRecipes : own), [isFamily, familyRecipes, box.isGroup, groupRecipes, own]);
   const sort = useStateFlow(data.settings.librarySort);
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
   const index = useMemo(() => new RecipeSearchIndex(), []);
@@ -235,6 +259,7 @@ export function LibraryScreen({
   const familyPending = useStateFlow(familyBox?.pending ?? NO_PENDING);
   const [approvals, setApprovals] = useState(false);
   const plus = (): void => {
+    if (box.isGroup && onGroupAdd !== undefined) return onGroupAdd(box.id, box.name);
     if (!isFamily || !familyOwner || familyPending.length === 0) return onAdd(isFamily);
     Alert.alert('Family box', undefined, [
       { text: 'Add a recipe', onPress: () => onAdd(true) },
@@ -622,6 +647,7 @@ function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
 }
 
 const NO_PENDING = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+const NO_SHARED_MARKS = new MutableStateFlow<ReadonlyMap<string, PersonalMarks>>(new Map());
 
 /** Todd (2026-12-01): the owner approves everything that comes in. The owner sees "N waiting for your approval" and opens
  * the list (approve or decline some or all); a member sees how many of theirs wait. */

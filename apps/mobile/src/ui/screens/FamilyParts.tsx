@@ -11,6 +11,9 @@ import {
   LocalDate,
   MealWishes,
   MutableStateFlow,
+  NO_MARKS,
+  SharedMarkKeys,
+  type SharedMarks,
   wishVotes,
   type DataContainer,
   type FamilyBox,
@@ -29,7 +32,7 @@ import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
 import { FamilyPendingSheet } from './LibraryScreen';
 import type { MenuItem } from './RecipeActions';
-import type { FamilyRecipeHost } from './RecipeScreen';
+import type { SharedRecipeHost } from './RecipeScreen';
 
 import { Icon } from '../icons';
 
@@ -192,8 +195,10 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost). */
-export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page }: {
+export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks }: {
   familyBox: FamilyBox;
+  /** Your own stars, face, heart and notes on it. */
+  sharedMarks: SharedMarks;
   family?: FamilyService;
   item: FamilyBoxItem;
   myUid: string | null;
@@ -204,7 +209,7 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   onEdit?: (r: Recipe) => void;
   /** Todd (2026-12-01): "Family recipe needs to be identical to the me box version": the recipe page itself
    * (RecipeScreen with this host), not a page of its own. */
-  page: (host: FamilyRecipeHost) => ReactNode;
+  page: (host: SharedRecipeHost) => ReactNode;
 }) {
   const t = useTheme();
   const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
@@ -213,6 +218,7 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   const [pulling, setPulling] = useState(false);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
+  const allMarks = useStateFlow(sharedMarks.marks);
   useEffect(() => {
     let live = true;
     setR(null);
@@ -266,10 +272,16 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   const menu: MenuItem[] = [{ icon: 'menu_book_rounded', label: pulling ? 'Pulling…' : 'Pull into my box', run: pull }];
   if (canChange) menu.push({ icon: 'delete_outline_rounded', label: 'Remove from family recipes', run: remove });
   if (isOwner) menu.push({ icon: 'check_circle_rounded', label: pending.length === 0 ? 'Waiting for approval (none)' : `Waiting for approval (${pending.length})`, run: () => setApprovals(true) });
-  const host: FamilyRecipeHost = {
+  const markKey = SharedMarkKeys.family(familyBox.familyId ?? '', item.key);
+  const host: SharedRecipeHost = {
     recipe: shown,
-    addedByName: item.addedByName,
+    byline: `In the family box, added by ${item.addedByName}.`,
+    ratingNote: null,
+    marks: allMarks.get(markKey) ?? NO_MARKS,
+    setMarks: (patch) => void sharedMarks.set(markKey, patch).catch(() => {}),
     canChange,
+    canRemove: canChange,
+    removeLabel: 'Remove from family recipes',
     saveSimplified: (st) =>
       familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).then(
         (o) => (o === 'updated' ? 'Simplified steps saved to the family box.' : "Simplified steps sent to the family's owner for approval."),
@@ -281,13 +293,9 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
     edit: () => onEdit?.(r),
     remove,
     menu,
+    overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
-  return (
-    <>
-      {page(host)}
-      {isOwner && <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} />}
-    </>
-  );
+  return <>{page(host)}</>;
 }
 
 const NO_PENDING_LIST = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
