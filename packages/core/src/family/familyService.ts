@@ -337,11 +337,14 @@ export class FamilyService {
     return this.recipes.save({ ...FamilyRecipes.toRecipe(s), id: '' });
   }
 
-  /** "Sounds good" on a recipe of the person's own. */
+  /** "Sounds good" on a recipe of the person's own (or a family-box recipe, by its family box id). Todd (2026-12-01):
+   * each member's tap is a vote, so a second tap by the same person on the same recipe adds nothing. */
   async wish(recipe: Recipe): Promise<MealWish | null> {
     const f = this.familyFlow.value;
     const uid = this.uid ?? null;
     if (f === null || uid === null) return null;
+    const mine = this.wishesFlow.value.find((w) => w.recipeId === recipe.id && w.wishedBy === uid && w.plannedFor === null);
+    if (mine !== undefined) return mine;
     let name = '';
     for (const m of f.members) if (m.uid === uid) name = m.name;
     const w = mealWish(newId(), recipe.id, recipe.title, uid, { wishedByName: name, wishedAt: this.now() });
@@ -358,6 +361,32 @@ export class FamilyService {
     this.plan.upsert(entry);
     await this.remote.putWish(f.id, { ...w, plannedFor: epochDay, planEntryId: entry.id });
     return entry;
+  }
+
+  /** Todd (2026-12-01): a family-box recipe on a day of the family's plan (its snapshot goes up so every member can
+   * open it from the plan). */
+  async planRecipe(recipe: Recipe, epochDay: number, slot: MealSlot | null = null): Promise<PlanEntry | null> {
+    const f = this.familyFlow.value;
+    const uid = this.uid ?? null;
+    if (f === null || uid === null) return null;
+    try {
+      await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now()));
+    } catch {
+      // queued offline
+    }
+    const entry = planEntry(newId(), epochDay, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot });
+    this.plan.upsert(entry);
+    return entry;
+  }
+
+  /** Votes: every waiting wish for the same recipe goes on the day together (one plan entry). */
+  async planWishes(ws: readonly MealWish[], epochDay: number, slot: MealSlot | null = null): Promise<void> {
+    const f = this.familyFlow.value;
+    const first = ws[0];
+    if (f === null || first === undefined) return;
+    const entry = await this.planWish(first, epochDay, slot);
+    if (entry === null) return;
+    for (const w of ws.slice(1)) await this.remote.putWish(f.id, { ...w, plannedFor: epochDay, planEntryId: entry.id });
   }
 
   async dropWish(w: MealWish): Promise<void> {

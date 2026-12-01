@@ -75,7 +75,8 @@ export function LibraryScreen({
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
-  onAdd: () => void;
+  /** toFamily: the + on the Family box (the recipe goes into the family box). */
+  onAdd: (toFamily?: boolean) => void;
   onAccount: () => void;
   onTidyUp: () => void;
   /** Not shown any more (the name circle went, 2026-12-01). */
@@ -322,7 +323,7 @@ export function LibraryScreen({
           )}
         </View>
       ) : (
-        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
+        <Pressable onPress={() => onAdd(isFamily)} accessibilityRole="button" accessibilityLabel={isFamily ? 'Add a recipe to the family box' : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
           <Icon name="add_rounded" size={34} color={t.onPrimary} />
         </Pressable>
       )}

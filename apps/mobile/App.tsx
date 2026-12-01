@@ -88,7 +88,7 @@ export default function App() {
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -255,7 +255,8 @@ export default function App() {
   }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
-  const addRecipe = useCallback(() => setEditor({ id: null }), []);
+  // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner).
+  const addRecipe = useCallback((toFamily?: boolean) => setEditor({ id: null, toFamily: toFamily === true }), []);
   const openAccountScreen = useCallback(() => setAccount(true), []);
   const openFamilyScreen = useCallback(() => {
     setAccountFamily(true);
@@ -327,8 +328,21 @@ export default function App() {
             ai={cloud?.ai ?? null}
             familyBox={cloud?.familyBox ?? null}
             onDone={(saved) => {
+              const toFamily = editor.toFamily === true;
               setEditor(null);
-              if (saved !== null) setRecipeId(saved);
+              if (saved === null) return;
+              if (!toFamily || cloud === null) return setRecipeId(saved);
+              cloud.familyBox.add([saved], { move: true }).then(
+                (s) => {
+                  const said = s.added + s.updated > 0 ? 'Added to the family box.' : s.pending > 0 ? "Sent to the family's owner for approval. It stays in My box until then." : s.duplicates.length > 0 ? 'The family box already has this recipe, so it stayed in My box.' : "It's in My box: the family box couldn't take it.";
+                  ToastAndroid.show(said, ToastAndroid.LONG);
+                  if (s.added + s.updated === 0) setRecipeId(saved);
+                },
+                () => {
+                  ToastAndroid.show("It's in My box: the family box couldn't be reached. Use Select, Move to family later.", ToastAndroid.LONG);
+                  setRecipeId(saved);
+                },
+              );
             }}
           />
         ) : tidy === 'DUPLICATES' ? (
@@ -403,6 +417,7 @@ export default function App() {
           <FamilyBoxRecipeScreen
             data={data}
             familyBox={cloud.familyBox}
+            family={cloud.family}
             item={familyBoxItem}
             myUid={user?.uid ?? null}
             isOwner={(() => {
