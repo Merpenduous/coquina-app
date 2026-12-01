@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share,
 import { Icon, type IconName } from '../icons';
 import { display, Text, TextInput } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
-import { Checkbox, EaseRow, StarRating } from '../faces';
+import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
@@ -62,6 +62,16 @@ export interface SharedRecipeHost {
   readonly menu: readonly MenuItem[];
   /** Anything the box shows over the page (the approvals sheet, a report form). */
   readonly overlay?: React.ReactNode;
+  /** Todd (2026-12-01): "show everyone else's" at the bottom: the other members' stars, faces and hearts (null while
+   * loading; notes are never shared). */
+  readonly others?: readonly OthersMarks[] | null;
+}
+export interface OthersMarks {
+  readonly uid: string;
+  readonly name: string;
+  readonly rating: number | null;
+  readonly easeRating: number | null;
+  readonly favorite: boolean;
 }
 export type FamilyRecipeHost = SharedRecipeHost;
 
@@ -420,6 +430,19 @@ export function RecipeScreen({
             </Pressable>
           )}
 
+          {family !== null && family.others !== undefined && family.others !== null && family.others.length > 0 && (
+            <>
+              <Text style={[styles.h2, { color: t.onSurface }]}>Everyone else</Text>
+              {family.others.map((p) => (
+                <View key={p.uid} style={[styles.ratingRow, { gap: space.sm, paddingVertical: 2 }]}>
+                  <Text style={{ color: t.onSurface, fontSize: 15, flexShrink: 1, minWidth: 80 }} numberOfLines={1}>{p.name}</Text>
+                  {p.rating !== null && <StarRating rating={p.rating} size={18} />}
+                  {p.easeRating !== null && <EaseFace ease={p.easeRating} />}
+                  {p.favorite && <Icon name="favorite_rounded" size={20} color={t.primary} label="A favorite" />}
+                </View>
+              ))}
+            </>
+          )}
           <View style={styles.actions}>
             {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
