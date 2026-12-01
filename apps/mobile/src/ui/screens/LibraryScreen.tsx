@@ -351,7 +351,7 @@ export function LibraryScreen({
             </Pressable>
             {/* Todd (2026-12-01): the name circle went (it only opened Settings, like the gear); in its place one
                 button switches between your own recipes (Me) and the shared ones (Group: the family box and each
-                group's box, picked with the chips below). */}
+                group's box, picked by a long press on this button). */}
             {sharedBoxes.length > 0 && (
               <Pressable
                 onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
@@ -371,13 +371,6 @@ export function LibraryScreen({
           </View>
         }
       />
-      {onShared && sharedBoxes.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
-          {sharedBoxes.map((b) => (
-            <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
-          ))}
-        </ScrollView>
-      )}
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
@@ -956,7 +949,6 @@ const styles = StyleSheet.create({
   search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stars: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  chips: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   ticks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', height: TICKS_HEIGHT, paddingHorizontal: space.lg, gap: space.xl },
   tick: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, flexShrink: 1 },
   squareButton: { width: 46, height: 46, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
