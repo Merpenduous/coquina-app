@@ -101,7 +101,29 @@ export class PhotoUpload {
       /** The server's latest is on this phone (sync's pullFresh): the sweep deletes only after a true answer. */
       pulled?: (uid: string) => Promise<boolean>;
     } = {},
-  ) {}
+  ) {
+    // Todd, 2026-12-01: photo backup is an advanced feature. Turned off, nothing is uploaded, read or swept (what is
+    // already backed up stays); turned back on, a pass that is due is asked for at once.
+    let first = true;
+    settings.advancedFeaturesEnabled.subscribe((on) => {
+      if (first) { first = false; return; }
+      if (!on) this.o.scheduler?.cancel();
+      try {
+        if (this.refresh() && on) this.o.scheduler?.schedule(this.settings.photoBackupAnyNetwork.value, true);
+      } catch {
+        // Kotlin runCatching, as kickOnResume.
+      }
+    });
+  }
+
+  /** The person's own switch, and advanced features on (photo backup is one of them). */
+  private backupOn(): boolean {
+    return this.settings.photoBackupOn.value && this.settings.advancedFeaturesEnabled.value;
+  }
+
+  private advanced(): boolean {
+    return this.settings.advancedFeaturesEnabled.value;
+  }
 
   get status(): StateFlow<PhotoBackupStatus> {
     return this.statusFlow;
@@ -119,7 +141,7 @@ export class PhotoUpload {
   refresh(): boolean {
     if (this.running) return false; // a run keeps the status itself
     const u = this.uid();
-    const on = this.settings.photoBackupOn.value;
+    const on = this.backupOn();
     if (u === null) {
       this.statusFlow.value = photoBackupStatus({ state: 'SIGNED_OUT' });
       return false;
@@ -136,7 +158,7 @@ export class PhotoUpload {
     const state: PhotoBackupState = !on ? 'OFF' : held ? 'NOT_AVAILABLE' : plan.jobs.length === 0 ? 'DONE' : 'WAITING';
     const told = this.settings.photoBackupTold.value;
     this.statusFlow.value = { ...this.statusOf(state, plan), ask: state === 'WAITING' && !told };
-    return !held && ((on && told && plan.jobs.length > 0) || this.cooksDue(u, notes));
+    return !held && ((on && told && plan.jobs.length > 0) || (this.advanced() && this.cooksDue(u, notes)));
   }
 
   private statusOf(state: PhotoBackupState, plan: Plan, uploaded = 0): PhotoBackupStatus {
@@ -232,13 +254,13 @@ export class PhotoUpload {
     try {
       const u = this.uid();
       const s = this.store();
-      if (u !== null && s !== null && this.pauses === 0) {
+      if (u !== null && s !== null && this.pauses === 0 && this.advanced()) {
         // After a switch of accounts the rows on this phone are the old account's until sync has cleared them.
         if (this.settings.syncOwnerUid() !== u) outcome = 'RETRY';
         else {
           const notes = this.db.photoNotes.of(u);
           if (!this.held(notes)) {
-            outcome = this.settings.photoBackupOn.value && this.settings.photoBackupTold.value ? await this.upload(u, s, notes, until, cancelled) : 'DONE';
+            outcome = this.backupOn() && this.settings.photoBackupTold.value ? await this.upload(u, s, notes, until, cancelled) : 'DONE';
             if (outcome === 'DONE' && this.uid() === u && this.pauses === 0 && !cancelled() && !this.held(this.db.photoNotes.of(u))) {
               if (this.cooksDue(u, notes)) await this.readCooks(u);
               await this.sweep(u, s);
@@ -264,7 +286,7 @@ export class PhotoUpload {
     try {
       for (const job of plan.jobs) {
         if (cancelled()) return 'DONE';
-        if (this.uid() !== u || this.pauses > 0 || !this.settings.photoBackupOn.value) return 'DONE';
+        if (this.uid() !== u || this.pauses > 0 || !this.backupOn()) return 'DONE';
         if (this.clock() >= until) return 'MORE';
         let jpeg: Uint8Array | null;
         try {

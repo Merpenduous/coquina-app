@@ -22,7 +22,7 @@ import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog'
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { VoiceSettings } from './VoiceSettings';
 import { strengthLabel, strengthOf } from './SimplifyMenu';
-import { BlockedPeopleSection } from '../safetyUi';
+import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
@@ -155,7 +155,8 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           </View>
         )}
 
-        {cloud !== null && <PhotoBackupSection data={data} photos={cloud.photos} />}
+        {/* Photo backup is an advanced feature (Todd, 2026-12-01): hidden, and not running, while they are off. */}
+        {cloud !== null && advanced && <PhotoBackupSection data={data} photos={cloud.photos} />}
         <VoiceSettings data={data} natural={cloud?.naturalVoice ?? null} />
         {cloud !== null && user !== null && <BlockedPeopleSection safety={cloud.safety} blocked={blocked} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>

@@ -161,7 +161,7 @@ function Choose({ data, ai, onClose, onPick }: { data: DataContainer; ai: AiGate
         <AddOption label="Snap a cookbook page" note={snapOn ? 'Claude reads the page; keeps the photo' : 'Read on your phone; keeps the photo'} onPress={() => onPick('snap-cookbook')} />
         {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
         <AddOption label="Write my own" note="Type it in, or paste the whole recipe" onPress={() => onPick('own')} />
-        <AddOption label="Import from another app" note="Recipe Keeper, Paprika, Mealie and more: Coquina works out which" onPress={() => onPick('file')} />
+        <AddOption label="Import from another app" note="Any file with recipes in it: Coquina works out what is inside" onPress={() => onPick('file')} />
       </View>
     </View>
   );
