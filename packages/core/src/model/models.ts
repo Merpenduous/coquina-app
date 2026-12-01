@@ -93,6 +93,26 @@ export function levelOfFraction(fraction: number): PantryLevel {
   return 'OUT';
 }
 
+/**
+ * The pantry gauge has five bars (three, one per level, until 2026-11-30). The bars come from the amount left
+ * (fraction), so nothing new is stored: level stays FULL / HALF / LOW / OUT for older phones, the website and the
+ * "at home" checks, and an item saved on the old scale reads proportionally: Full 1.0 = 5, Half 0.66 = 3, Low 0.33 = 2,
+ * Out = 0. Setting bars stores fifths: 5-4 bars are Full, 3-2 Half, 1 Low, 0 Out.
+ */
+export const PANTRY_BARS = 5;
+
+/** Bars lit for an item: 0 only when it is out, otherwise at least 1. A fraction outside its level's bucket loses. */
+export function pantryBars(p: { readonly level: PantryLevel; readonly fraction: number }): number {
+  if (p.level === 'OUT') return 0;
+  const f = clampFraction(p.fraction);
+  const amount = levelOfFraction(f) === p.level ? f : topFraction(p.level);
+  return Math.min(PANTRY_BARS, Math.max(1, Math.round(amount * PANTRY_BARS)));
+}
+
+/** The amount a number of bars stands for: 5 = 1.0, 4 = 0.8 ... 0 = 0.0 (out). */
+export const barsFraction = (bars: number): number =>
+  clampFraction(Math.min(PANTRY_BARS, Math.max(0, Math.round(bars))) / PANTRY_BARS);
+
 /** 0.0..1.0, rounded to 3 places so repeated draws leave no float noise in synced docs. */
 export function clampFraction(value: number): number {
   if (Number.isNaN(value)) return 1.0;
@@ -111,6 +131,12 @@ export interface PantryItem {
   readonly updatedAt: number;
   /** How much is left, 0.0..1.0; `level` wins when the two disagree (an old phone changed it). */
   readonly fraction: number;
+  /**
+   * Todd's change (2026-11-30, "if I have 3 cans of beans, is that three bars?"): how many there are, for things that
+   * are counted (cans, boxes, bottles); null = the five bars. Synced as an optional `count` field that older phones
+   * ignore; level and fraction follow it (see withCount), and `level` wins when the two disagree.
+   */
+  readonly count: number | null;
 }
 
 export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem, 'id' | 'name'>> = {}): PantryItem {
@@ -123,7 +149,34 @@ export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem,
     usesSinceRestock: f.usesSinceRestock ?? 0,
     updatedAt: f.updatedAt ?? 0,
     fraction: f.fraction ?? topFraction(level),
+    count: f.count ?? null,
   };
+}
+
+/** The level a count stands for: none is Out, the last one is Low (so the list nudges), two or more are Full. */
+export const levelOfCount = (count: number): PantryLevel => (count <= 0 ? 'OUT' : count === 1 ? 'LOW' : 'FULL');
+
+/** The most a count goes to (a typo, not a pantry). */
+export const MAX_COUNT = 999;
+
+/** A count that fits: a whole number, 0..MAX_COUNT. */
+export const clampCount = (n: number): number => (Number.isFinite(n) ? Math.min(MAX_COUNT, Math.max(0, Math.round(n))) : 0);
+
+/** Sets how many there are; level and fraction follow, so older phones and the "at home" checks read it right. */
+export function withCount(p: PantryItem, n: number): PantryItem {
+  const count = clampCount(n);
+  const level = levelOfCount(count);
+  return { ...p, count, level, fraction: topFraction(level) };
+}
+
+/** "Count it": one if there is any, none if it is out. */
+export const toCounted = (p: PantryItem): PantryItem => (p.count !== null ? p : withCount(p, p.level === 'OUT' ? 0 : 1));
+
+/** "Use bars": back to the five bars, a full container if there were any. */
+export function toBars(p: PantryItem): PantryItem {
+  if (p.count === null) return p;
+  const level: PantryLevel = p.count > 0 ? 'FULL' : 'OUT';
+  return { ...p, count: null, level, fraction: topFraction(level) };
 }
 
 export const pantryItemToString = (p: PantryItem): string =>
@@ -366,6 +419,7 @@ export function pantryItemFromJson(v: unknown): PantryItem {
     usesSinceRestock: opt(j, 'usesSinceRestock', int, () => 0),
     updatedAt: opt(j, 'updatedAt', int, () => 0),
     fraction: opt(j, 'fraction', dbl, () => topFraction(level)),
+    count: nul(j, 'count', int),
   });
 }
 
@@ -379,6 +433,8 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   if (d || p.updatedAt !== 0) out['updatedAt'] = p.updatedAt;
   // The serialization plugin compares a Double default with Double.compare, so -0.0 differs from 0.0.
   if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = new KDouble(p.fraction);
+  // Only when counted, even with defaults: a bars item's document (and the Kotlin-exact JSON) stays as it was.
+  if (p.count !== null) out['count'] = p.count;
   return out;
 }
 

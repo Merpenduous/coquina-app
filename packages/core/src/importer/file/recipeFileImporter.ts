@@ -16,7 +16,10 @@ import { MealieBackup } from './mealieBackup';
 import { ImageSniff, Staging } from './photos';
 import { PlanToEat } from './planToEat';
 import { Ctx, Sink } from './recipeBuilder';
-import { SafeZip } from './safeZip';
+import { SafeZip, type ZipSource } from './safeZip';
+
+/** A zip read piece by piece may be as big as a plain zip can describe (4 GiB); its entries keep their own limits. */
+const MAX_ZIP_FILE_BYTES = 0xffffffff;
 import { TextSource, Txt } from './safeText';
 import { TextFormats } from './textFormats';
 import { XmlFormats } from './xmlFormats';
@@ -120,6 +123,13 @@ class Run {
   go(): ImportOutcome {
     this.budget.check();
     if (!this.files.exists(this.path) || this.files.isDirectory(this.path)) throw new ImportRefused('DAMAGED');
+    // A zip is read piece by piece where the phone can (a Coquina export with every photo can be bigger than a whole
+    // read should ever load); everything else, and every zip where it can't, is read whole as before.
+    const reader = this.files.openRead?.(this.path) ?? null;
+    if (reader !== null) {
+      const zipped = this.zipFromReader(reader);
+      if (zipped !== null) return zipped;
+    }
     const size = this.files.size?.(this.path);
     if (size !== undefined && size > this.limits.maxFileBytes) throw new ImportRefused('TOO_BIG');
     const all = this.files.read(this.path);
@@ -131,14 +141,7 @@ class Run {
     this.refuseKnown(head);
     let found: Candidate[];
     if (Run.isZip(head)) {
-      this.zip = SafeZip.openBytes(all, this.budget, this.limits);
-      // Todd's change (1.0.15): Coquina's own export is read natively, by its manifest (whatever the file is called).
-      if (this.treatAs === null || this.treatAs === 'COQUINA') {
-        const manifest = CoquinaBoxReader.manifestOf(this.zip);
-        if (manifest !== null) return ImportOutcomes.ready(CoquinaBoxReader.read(this.zip, manifest, this.staging, this.limits, this.files));
-        if (this.ext === CoquinaBox.extension) throw new ImportRefused('DAMAGED');
-      }
-      found = this.zipCandidates(this.zip);
+      return this.fromZip(SafeZip.openBytes(all, this.budget, this.limits));
     } else if (this.ext === CoquinaBox.extension) {
       // Named .coquina but not a zip at all: cut short or damaged.
       throw new ImportRefused('DAMAGED');
@@ -148,6 +151,38 @@ class Run {
       found = this.textCandidates(new TextSource(() => this.raw()), null);
     }
     return this.choose(found);
+  }
+
+  /** The outcome for a zip read through reader, or null (reader closed) when the file is not a zip. */
+  private zipFromReader(reader: ZipSource): ImportOutcome | null {
+    let head: Uint8Array;
+    try {
+      if (reader.length === 0) throw new ImportRefused('EMPTY');
+      head = new Uint8Array(Math.min(64, reader.length));
+      reader.readAt(head, 0, head.length, 0);
+      if (!Run.isZip(head)) {
+        reader.close?.();
+        return null;
+      }
+      if (reader.length > MAX_ZIP_FILE_BYTES) throw new ImportRefused('TOO_BIG');
+      this.refuseKnown(head);
+    } catch (e) {
+      reader.close?.();
+      throw e;
+    }
+    this.bytes = head;
+    return this.fromZip(SafeZip.openSource(reader, this.budget, this.limits));
+  }
+
+  private fromZip(zip: SafeZip): ImportOutcome {
+    this.zip = zip;
+    // Todd's change (1.0.15): Coquina's own export is read natively, by its manifest (whatever the file is called).
+    if (this.treatAs === null || this.treatAs === 'COQUINA') {
+      const manifest = CoquinaBoxReader.manifestOf(zip);
+      if (manifest !== null) return ImportOutcomes.ready(CoquinaBoxReader.read(zip, manifest, this.staging, this.limits, this.files));
+      if (this.ext === CoquinaBox.extension) throw new ImportRefused('DAMAGED');
+    }
+    return this.choose(this.zipCandidates(zip));
   }
 
   private raw(): InputStream {

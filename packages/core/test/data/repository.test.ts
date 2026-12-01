@@ -5,7 +5,7 @@ import { RecipeDatabase } from '../../src/data/recipeDatabase';
 import { cookLog, GroceryRepository, PantryRepository, PlanRepository, RecipeDecoder, RecipeRepository, toRecipeEntity } from '../../src/data/repositories';
 import { prepareRoomDatabase } from '../../src/data/roomSchema';
 import { SyncOutboxWriter } from '../../src/data/syncOutboxWriter';
-import { groceryItem, pantryItem, recipe as mkRecipe, type Recipe } from '../../src/model/models';
+import { groceryItem, pantryBars, pantryItem, pantryItemFromJson, pantryItemToJson, recipe as mkRecipe, withCount, type Recipe } from '../../src/model/models';
 import { planEntry, type PlanEntry } from '../../src/model/plan';
 import { amount, ingredient, step } from '../../src/model/units';
 import { nodeSql } from './nodeSql';
@@ -202,10 +202,71 @@ test('toRecipeEntity search text, and the decoder reuses unchanged rows', () => 
   expect(d.decodes).toBe(5); // r2 had gone (least recently used), and reading it back pushed r3 out
 });
 
-test('pantry tap drops one bar and wraps; undo of a draw-down puts items back', () => {
+test('pantry tap drops one of five bars and wraps; undo of a draw-down puts items back', () => {
   const c = container();
-  c.pantry.upsert([pantryItem('p1', 'Salt', { level: 'LOW' })]);
+  c.pantry.upsert([pantryItem('p1', 'Salt', { level: 'LOW' })]); // old scale: Low 0.33 reads as 2 bars
+  expect(pantryBars(c.pantry.all()[0]!)).toBe(2);
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('LOW');
   expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('OUT');
   expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('FULL');
   expect(c.pantry.tap(pantryItem('gone', 'x'))).toBeNull();
+});
+
+test('counted items: kept in their own table, + and -, tap uses one, Count it / Use bars', () => {
+  const c = container('me');
+  c.pantry.upsert([pantryItem('b', 'Black beans', { category: 'PANTRY' })]);
+  c.pantry.setCounted(c.pantry.all()[0]!, true);
+  expect(c.pantry.all()[0]).toMatchObject({ count: 1, level: 'LOW' });
+  c.pantry.setCount(c.pantry.all()[0]!, 3);
+  expect(c.pantry.all()[0]).toMatchObject({ count: 3, level: 'FULL', fraction: 1, usesSinceRestock: 0 });
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('FULL');
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('LOW');
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('OUT');
+  expect(c.pantry.tap(c.pantry.all()[0]!)).toBe('OUT'); // none left stays none
+  expect(c.pantry.all()[0]!.count).toBe(0);
+  // Room's pantry table is untouched: the count lives beside it.
+  expect(c.db.sql.all('PRAGMA table_info(pantry)').map((r) => r['name'])).not.toContain('count');
+  expect(c.db.pantry.countOf('b')).toBe(0);
+  // The synced fields carry it; Use bars clears it (a null that wins over the old count).
+  const queued = c.db.syncOutbox.nextAfter(0, 100).map((e) => e.fieldsJson).join('\n');
+  expect(queued).toContain('"count":3');
+  c.pantry.setCounted(c.pantry.all()[0]!, false);
+  expect(c.pantry.all()[0]).toMatchObject({ count: null, level: 'OUT' });
+  expect(c.db.pantry.countOf('b')).toBeNull();
+  expect(c.db.syncOutbox.nextAfter(0, 100).at(-1)!.fieldsJson).toContain('"count":null');
+});
+
+test('counted items and older phones: an unknown field to them, and their level change wins', () => {
+  // An older phone's document never has count; a counted one reads the same on it apart from the count.
+  const can = withCount(pantryItem('b', 'Black beans'), 3);
+  const json = pantryItemToJson(can);
+  expect(json['count']).toBe(3);
+  expect(pantryItemToJson(pantryItem('x', 'Salt'), true)).not.toHaveProperty('count');
+  expect(pantryItemFromJson({ id: 'b', name: 'Black beans' }).count).toBeNull();
+  // An older phone that only knows levels marks the beans out: count follows.
+  const c = container();
+  c.pantry.upsert([can]);
+  c.pantry.setLevel(c.pantry.all()[0]!, 'OUT');
+  expect(c.pantry.all()[0]).toMatchObject({ count: 0, level: 'OUT' });
+  c.pantry.setLevel(c.pantry.all()[0]!, 'FULL');
+  expect(c.pantry.all()[0]).toMatchObject({ count: 2, level: 'FULL' });
+});
+
+test('five bars: a full cycle of taps, the level each stores, and setBars', () => {
+  const c = container();
+  c.pantry.upsert([pantryItem('p1', 'Cumin', { level: 'FULL', usesSinceRestock: 2 })]);
+  const seen: [number, string, number][] = [];
+  for (let i = 0; i < 6; i++) {
+    c.pantry.tap(c.pantry.all()[0]!);
+    const it = c.pantry.all()[0]!;
+    seen.push([pantryBars(it), it.level, it.fraction]);
+  }
+  expect(seen).toEqual([
+    [4, 'FULL', 0.8], [3, 'HALF', 0.6], [2, 'HALF', 0.4], [1, 'LOW', 0.2], [0, 'OUT', 0], [5, 'FULL', 1],
+  ]);
+  expect(c.pantry.all()[0]!.usesSinceRestock).toBe(0); // back to full is a restock
+  c.pantry.setBars(c.pantry.all()[0]!, 3);
+  expect(c.pantry.all()[0]).toMatchObject({ level: 'HALF', fraction: 0.6 });
+  c.pantry.setBars(c.pantry.all()[0]!, 0);
+  expect(c.pantry.all()[0]).toMatchObject({ level: 'OUT', fraction: 0 });
 });

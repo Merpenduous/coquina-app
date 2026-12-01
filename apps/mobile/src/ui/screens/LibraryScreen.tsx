@@ -1,7 +1,15 @@
 // The Recipes tab (Flutter features/library): the recipe box, searched and filtered with the core's RecipeFinder and
 // sorted as the settings say. Signed in with groups, a row of boxes switches between My box and each group's shared
-// box (the group's copies open on the group recipe page).
+// box (the group's copies open on the group recipe page). In a family, a Family chip shows every other member's
+// recipes (titles only, from their lists; core family/familyBox.ts); one opens on the family box page to pull it in.
 import {
+  box as makeBox,
+  FamilyBoxLists,
+  type FamilyBox,
+  type FamilyBoxItem,
+  type FamilyBoxMember,
+  type AddSummary,
+  type PendingFamilyRecipe,
   GroupsRepository,
   LIBRARY_SORTS,
   LibrarySorts,
@@ -29,16 +37,22 @@ import {
   type RecipeSearchResult,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
-import { BRAND, ON_BRAND, space, useTheme } from '../theme';
+import { BRAND, navBarInset, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
+const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
+const NOT_ACTIVE = new MutableStateFlow(false);
+/** The Family chip's box id: not a group id and not a recipe box id. */
+const FAMILY_BOX_ID = '__family_box__';
+const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
 /** Stands in for the hook's fixed call order when there is no Firebase; it is never asked for a group. */
 const NO_GROUPS = { recipesNow: () => [], observeRecipes: () => ({ close: () => {} }) } as unknown as GroupsRepository;
 
@@ -53,38 +67,138 @@ export function LibraryScreen({
   onAdd,
   onAccount,
   onTidyUp,
-  signedInName,
   groups,
   onOpenGroupRecipe,
+  familyBox = null,
+  onOpenFamilyBoxRecipe,
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
   onAdd: () => void;
   onAccount: () => void;
   onTidyUp: () => void;
-  signedInName: string | null;
+  /** Not shown any more (the name circle went, 2026-12-01). */
+  signedInName?: string | null;
   /** Null without Firebase: only My box. */
   groups: GroupsRepository | null;
   onOpenGroupRecipe: (groupId: string, recipeId: string) => void;
+  /** Null without Firebase. */
+  familyBox?: FamilyBox | null;
+  onOpenFamilyBoxRecipe?: (item: FamilyBoxItem) => void;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
-  const boxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  const familyMembers = useStateFlow(familyBox?.members ?? NO_FAMILY_MEMBERS);
+  const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
+  // The Family chip (the family's own box) sits right after My box whenever the person is in a family.
+  const boxes = useMemo((): readonly Box[] => (!familyActive ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyActive]);
   const [boxId, setBoxId] = useState<string>(MY_BOX);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
+  const isFamily = box.id === FAMILY_BOX_ID;
+  const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
+  const onShared = box.id !== MY_BOX;
+  // The Me | Group button goes back to the shared box last looked at.
+  const [lastShared, setLastShared] = useState<string | null>(null);
+  useEffect(() => {
+    if (onShared) setLastShared(box.id);
+  }, [onShared, box.id]);
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
-  const recipes = useMemo((): Recipe[] | null => (box.isGroup ? shared.map((r) => r.recipe) : own), [box.isGroup, shared, own]);
+  const familyItems = useStateFlow(isFamily && familyBox !== null ? familyBox.items : NO_FAMILY_ITEMS);
+  const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
+  const familyRecipes = useMemo(() => familyItems.map(FamilyBoxLists.tileRecipe), [familyItems]);
+  const recipes = useMemo((): Recipe[] | null => (isFamily ? familyRecipes : box.isGroup ? shared.map((r) => r.recipe) : own), [isFamily, familyRecipes, box.isGroup, shared, own]);
   const sort = useStateFlow(data.settings.librarySort);
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
-  const finder = useMemo(() => new RecipeFinder(new RecipeSearchIndex()), []);
+  const index = useMemo(() => new RecipeSearchIndex(), []);
+  const finder = useMemo(() => new RecipeFinder(index), [index]);
   const result = useMemo(() => finder.find(recipes, query), [finder, recipes, query]);
+  // The search text of every recipe (each step folded) is not needed to draw the list, and working it out for a big
+  // box held the first draw up for half a second. It is made a few recipes at a time once the list is up, so the
+  // first letter typed into the search box still answers at once. A search before it is finished makes the rest.
+  useEffect(() => {
+    if (recipes === null) return;
+    let at = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const step = (): void => {
+      at = index.warmFrom(recipes, at, WARM_PER_STEP);
+      if (at < recipes.length) timer = setTimeout(step, WARM_GAP_MS);
+    };
+    timer = setTimeout(step, WARM_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [index, recipes]);
   const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
 
   const [width, setWidth] = useState(0);
   const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
   const groupId = box.isGroup ? box.id : null;
-  const open = useCallback((id: string) => (groupId !== null ? onOpenGroupRecipe(groupId, id) : onOpen(id)), [groupId, onOpenGroupRecipe, onOpen]);
-  const renderItem = useCallback(({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} />, [cardWidth, open]);
+  const open = useCallback(
+    (id: string) => {
+      if (isFamily) {
+        const item = familyByKey.get(id);
+        if (item !== undefined) onOpenFamilyBoxRecipe?.(item);
+      } else if (groupId !== null) onOpenGroupRecipe(groupId, id);
+      else onOpen(id);
+    },
+    [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen],
+  );
+  // Todd (2026-12-01): Select on My box, then Select all / Add to family recipes / Move to family recipes.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState<string | null>(null);
+  const canSelect = familyActive && familyBox !== null && box.id === MY_BOX;
+  useEffect(() => {
+    if (!canSelect) {
+      setSelecting(false);
+      setPicked(new Set());
+    }
+  }, [canSelect]);
+  const toggle = useCallback((id: string) => setPicked((p) => {
+    const n = new Set(p);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    return n;
+  }), []);
+  const send = (move: boolean): void => {
+    if (familyBox === null || picked.size === 0 || sending !== null) return;
+    const ids = [...picked];
+    const go = (): void => {
+      setSending(`Sending 0 of ${ids.length}…`);
+      familyBox.add(ids, { move, onProgress: (done, total) => setSending(`Sending ${done} of ${total}…`) }).then(
+        (sum) => {
+          setSending(null);
+          setSelecting(false);
+          setPicked(new Set());
+          Alert.alert(move ? 'Moved to family recipes' : 'Added to family recipes', familySummary(sum, move));
+        },
+        (e: unknown) => {
+          setSending(null);
+          Alert.alert("Couldn't send them", e instanceof Error ? e.message : "That didn't work. Try again.");
+        },
+      );
+    };
+    if (!move) return go();
+    Alert.alert(
+      `Move ${ids.length} ${ids.length === 1 ? 'recipe' : 'recipes'} to family recipes?`,
+      "They go into the family box and leave your own box once the family's copy is saved. Any the family already has stay in your box. You can pull them back any time.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Move', onPress: go },
+      ],
+    );
+  };
+  const renderItem = useCallback(
+    ({ item }: { item: Recipe }) => (
+      <RecipeCard
+        recipe={item}
+        width={cardWidth}
+        onOpen={selecting ? toggle : open}
+        byline={isFamily ? familyByKey.get(item.id)?.addedByName : undefined}
+        selected={selecting ? picked.has(item.id) : undefined}
+      />
+    ),
+    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
+  );
   const [sortMenu, setSortMenu] = useState(false);
 
   return (
@@ -96,19 +210,27 @@ export function LibraryScreen({
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
-            <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={8} style={[styles.avatar, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-              {signedInName?.trim() ? (
-                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 17 }}>{signedInName.trim()[0]!.toUpperCase()}</Text>
-              ) : (
-                <Icon name="person_rounded" size={26} color={ON_BRAND} />
-              )}
-            </Pressable>
+            {/* Todd (2026-12-01): the name circle went (it only opened Settings, like the gear); in its place one
+                button switches between your own recipes (Me) and the shared ones (Group: the family box and each
+                group's box, picked with the chips below). */}
+            {sharedBoxes.length > 0 && (
+              <Pressable
+                onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
+                accessibilityRole="button"
+                accessibilityLabel={onShared ? 'Showing group recipes. Tap to show your own.' : 'Showing your recipes. Tap to show group recipes.'}
+                hitSlop={8}
+                style={[styles.mePill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
+              >
+                <Icon name={onShared ? 'groups_rounded' : 'person_rounded'} size={22} color={ON_BRAND} />
+                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16 }}>{onShared ? 'Group' : 'Me'}</Text>
+              </Pressable>
+            )}
           </View>
         }
       />
-      {boxes.length > 1 && (
+      {onShared && sharedBoxes.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
-          {boxes.map((b) => (
+          {sharedBoxes.map((b) => (
             <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
           ))}
         </ScrollView>
@@ -125,6 +247,14 @@ export function LibraryScreen({
             {SORT_SHORT[sort]}
           </Text>
         </Pressable>
+        {canSelect && !selecting && (
+          <Pressable onPress={() => setSelecting(true)} accessibilityRole="button" hitSlop={8}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Icon name="check_circle_rounded" size={18} color={t.primary} />
+              <Text style={{ color: t.primary, fontWeight: '700' }}>Select</Text>
+            </View>
+          </Pressable>
+        )}
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name="auto_fix_high_rounded" size={18} color={t.primary} />
@@ -132,8 +262,12 @@ export function LibraryScreen({
           </View>
         </Pressable>
       </View>
+      {isFamily && <FamilyBoxNote members={familyMembers} />}
+      {isFamily && familyBox !== null && <FamilyPendingRow familyBox={familyBox} />}
       {recipes !== null && recipes.length === 0 ? (
-        box.isGroup ? (
+        isFamily ? (
+          <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
+        ) : box.isGroup ? (
           <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
         ) : (
           <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
@@ -157,9 +291,30 @@ export function LibraryScreen({
           removeClippedSubviews
         />
       )}
-      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
-        <Icon name="add_rounded" size={34} color={t.onPrimary} />
-      </Pressable>
+      {selecting ? (
+        <View style={[styles.selectBar, { backgroundColor: t.surfaceContainer, borderTopColor: t.outlineVariant, paddingBottom: navBarInset + space.sm }]}>
+          {sending !== null ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}>
+              <ActivityIndicator color={t.primary} />
+              <Text style={{ color: t.onSurface }}>{sending}</Text>
+            </View>
+          ) : (
+            <>
+              <Text style={{ color: t.onSurface, fontWeight: '700' }}>{picked.size} picked</Text>
+              <View style={styles.selectRow}>
+                <SelectButton label={picked.size === shown.length && shown.length > 0 ? 'Clear' : `Select all (${shown.length})`} onPress={() => setPicked(picked.size === shown.length ? new Set() : new Set(shown.map((r) => r.id)))} />
+                <SelectButton label="Add to family" primary disabled={picked.size === 0} onPress={() => send(false)} />
+                <SelectButton label="Move to family" disabled={picked.size === 0} onPress={() => send(true)} />
+                <SelectButton label="Done" onPress={() => { setSelecting(false); setPicked(new Set()); }} />
+              </View>
+            </>
+          )}
+        </View>
+      ) : (
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
+          <Icon name="add_rounded" size={34} color={t.onPrimary} />
+        </Pressable>
+      )}
       <PickMenu
         visible={sortMenu}
         title="Sort by"
@@ -176,6 +331,10 @@ export function LibraryScreen({
 const SORT_SHORT: Record<LibrarySort, string> = { recent: 'Recent', alphabetical: 'A–Z', stars: 'Rating', cookTime: 'Cook time' };
 
 const GRID_GAP = space.lg;
+/** Warming the search index: a short wait for the first draw, then a few recipes between frames. */
+const WARM_AFTER_MS = 400;
+const WARM_PER_STEP = 12;
+const WARM_GAP_MS = 24;
 const MAX_INGREDIENT_CHIPS = 40;
 
 /** Todd's ask (2026-11-30, second pass): the Filters button and the Favorites heart sit either side of the search box,
@@ -186,10 +345,13 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
   const t = useTheme();
   const [sheet, setSheet] = useState(false);
   const [focused, setFocused] = useState(false);
+  // Guessing every recipe's protein reads all their ingredients: only while the Filters sheet is open, not again for
+  // every recipe saved or synced while the list is merely on screen (or kept alive under another screen).
   const proteins = useMemo(() => {
+    if (!sheet) return [];
     const present = new Set((result.all ?? []).map((r) => ProteinGuess.of(r)));
     return ProteinGuess.names.filter((n) => present.has(n));
-  }, [result.all]);
+  }, [sheet, result.all]);
   const favorites = RecipeSearchQueries.has(query, RecipeFilters.favorites);
   const count = RecipeSearchQueries.filterCount(query);
   const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
@@ -378,7 +540,165 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe: Recipe; width: number; onOpen: (id: string) => void }) {
+/** Under the Family chip: what the family box holds and who added it. */
+function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
+  const t = useTheme();
+  const added = members.filter((m) => m.count !== null);
+  const text = added.length > 0
+    ? `Added by ${added.map((m) => `${m.name} (${m.count})`).join(', ')}. Tap a recipe to look, then pull a copy into your box.`
+    : 'The family\'s own recipe box. Add recipes from My box with Select.';
+  return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{text}</Text>;
+}
+
+const NO_PENDING = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+
+/** Todd (2026-12-01): the owner approves everything that comes in. The owner sees "N waiting for your approval" and opens
+ * the list (approve or decline some or all); a member sees how many of theirs wait. */
+function FamilyPendingRow({ familyBox }: { familyBox: FamilyBox }) {
+  const t = useTheme();
+  const pending = useStateFlow(familyBox.pending ?? NO_PENDING);
+  const owner = useStateFlow(familyBox.isOwner);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    void familyBox.refreshPending();
+  }, [familyBox]);
+  if (pending.length === 0) return null;
+  if (!owner) {
+    return (
+      <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+        {pending.length} of yours {pending.length === 1 ? 'is' : 'are'} waiting for the family owner&apos;s approval.
+      </Text>
+    );
+  }
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" style={[styles.pendingRow, { backgroundColor: t.primaryContainer }]}>
+        <Icon name="check_circle_rounded" size={20} color={t.onPrimaryContainer} />
+        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700', flex: 1 }}>
+          {pending.length} waiting for your approval
+        </Text>
+        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700' }}>Review</Text>
+      </Pressable>
+      <FamilyPendingSheet visible={open} familyBox={familyBox} pending={pending} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { visible: boolean; familyBox: FamilyBox; pending: readonly PendingFamilyRecipe[]; onClose: () => void }) {
+  const t = useTheme();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const go = (approve: boolean, all: boolean): void => {
+    if (busy || (!all && picked.size === 0)) return;
+    setBusy(true);
+    familyBox.decide(all ? { all: true, approve } : { ids: [...picked], approve }).then(
+      (r) => {
+        setBusy(false);
+        setPicked(new Set());
+        const bits: string[] = [];
+        if (r.approved > 0) bits.push(`${r.approved} added to the family box.`);
+        if (r.declined > 0) bits.push(`${r.declined} declined.`);
+        if (r.duplicates.length > 0) bits.push(`Already in the family box, so not added again: ${r.duplicates.slice(0, 3).join(', ')}${r.duplicates.length > 3 ? ` and ${r.duplicates.length - 3} more` : ''}.`);
+        Alert.alert(approve ? 'Approved' : 'Declined', bits.join(' ') || 'Done.');
+      },
+      (e: unknown) => {
+        setBusy(false);
+        Alert.alert("Couldn't do that", e instanceof Error ? e.message : "That didn't work. Try again.");
+      },
+    );
+  };
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: t.background }}>
+        <View style={[styles.pendingHead, { borderBottomColor: t.outlineVariant }]}>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', flex: 1 }}>Waiting for approval ({pending.length})</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: t.primary, fontWeight: '700' }}>Close</Text>
+          </Pressable>
+        </View>
+        <FlatList
+          data={pending as PendingFamilyRecipe[]}
+          keyExtractor={(p) => p.id}
+          contentContainerStyle={{ paddingBottom: 160 }}
+          renderItem={({ item }) => {
+            const on = picked.has(item.id);
+            return (
+              <Pressable
+                onPress={() => setPicked((p) => {
+                  const n = new Set(p);
+                  if (n.has(item.id)) n.delete(item.id);
+                  else n.add(item.id);
+                  return n;
+                })}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                style={[styles.pendingItem, { borderBottomColor: t.outlineVariant }]}
+              >
+                <Checkbox checked={on} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.onSurface, fontWeight: '700' }}>{item.title}</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                    From {item.submittedByName}{item.move ? ' (moving it out of their box)' : ''}{item.ph ? ' · with photo' : ''}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+        <View style={[styles.selectBar, { backgroundColor: t.surfaceContainer, borderTopColor: t.outlineVariant, paddingBottom: navBarInset + space.sm }]}>
+          {busy ? (
+            <ActivityIndicator color={t.primary} />
+          ) : (
+            <View style={styles.selectRow}>
+              <SelectButton label={`Approve (${picked.size})`} primary disabled={picked.size === 0} onPress={() => go(true, false)} />
+              <SelectButton label={`Decline (${picked.size})`} disabled={picked.size === 0} onPress={() => go(false, false)} />
+              <SelectButton label="Approve all" onPress={() => go(true, true)} />
+              <SelectButton label="Decline all" onPress={() => Alert.alert('Decline all?', `${pending.length} recipes won't go into the family box. They stay in their senders' boxes.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline all', style: 'destructive', onPress: () => go(false, true) }])} />
+            </View>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** What an add or move did, in a sentence or two. */
+function familySummary(sum: AddSummary, move: boolean): string {
+  const parts: string[] = [];
+  const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
+  if (sum.added > 0) parts.push(n(sum.added, 'added to the family box.'));
+  if (sum.updated > 0) parts.push(n(sum.updated, "updated in the family box (you'd added them before)."));
+  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
+  if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  if (move && sum.photoKept.length > 0) {
+    parts.push(`${n(sum.photoKept.length, 'stayed in your box too')} because their photos aren't backed up yet (Account, Photo backup). Move them again once it finishes.`);
+  }
+  if (sum.duplicates.length > 0) {
+    const shown = sum.duplicates.slice(0, 3).join(', ');
+    const more = sum.duplicates.length > 3 ? ` and ${sum.duplicates.length - 3} more` : '';
+    parts.push(`Already in the family box from someone else, so skipped${move ? ' and kept in your box' : ''}: ${shown}${more}.`);
+  }
+  if (sum.failed > 0) parts.push(`${sum.failed} didn't go. Try those again.`);
+  return parts.join(' ') || 'Nothing to send.';
+}
+
+function SelectButton({ label, onPress, primary = false, disabled = false }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={[styles.selectButton, { backgroundColor: primary ? t.primary : 'transparent', borderColor: primary ? t.primary : t.outline, opacity: disabled ? 0.45 : 1 }]}
+    >
+      <Text style={{ color: primary ? t.onPrimary : t.onSurface, fontWeight: '700' }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, selected }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined; selected?: boolean | undefined }) {
   const onPress = (): void => onOpen(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
@@ -388,6 +708,11 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
       <View>
         <RecipeTile recipe={recipe} size={width} />
+        {selected !== undefined && (
+          <View style={[styles.pick, { backgroundColor: selected ? t.primary : 'rgba(255,255,255,0.92)', borderColor: t.primary }]} accessibilityLabel={selected ? 'Picked' : 'Not picked'}>
+            {selected && <Icon name="check_rounded" size={22} color={t.onPrimary} />}
+          </View>
+        )}
         {recipe.favorite && (
           <View style={[styles.heart, { backgroundColor: 'rgba(255,255,255,0.92)' }]}>
             <Icon name="favorite_rounded" size={18} color={BRAND} />
@@ -404,6 +729,11 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
       <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
         {recipe.title}
       </Text>
+      {byline !== undefined && (
+        <Text style={{ color: t.primary, fontSize: 14, fontWeight: '700' }} numberOfLines={1}>
+          {byline}
+        </Text>
+      )}
       {meta !== '' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {time !== null && <Icon name="schedule_rounded" size={16} color={t.onSurfaceVariant} />}
@@ -418,8 +748,15 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: 12 },
+  pendingItem: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1 },
+  pendingHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.xl * 2, paddingBottom: space.md, borderBottomWidth: 1 },
+  selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
+  selectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  selectButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  pick: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
-  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
   searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
@@ -435,7 +772,7 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
-  sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg },
+  sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg, paddingBottom: navBarInset },
   sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
   find: { borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
   showButton: { borderRadius: 999, height: 52, alignItems: 'center', justifyContent: 'center' },

@@ -51,7 +51,8 @@ export class LocalSyncStore {
   }
 
   markSynced(c: SyncCollection, id: string): void {
-    this.db.write([TABLE[c]], `UPDATE ${quoted(c)} SET pendingSync = 0 WHERE id = ?`, [id]);
+    // Only the flag changes, and nothing on screen reads it: no watcher needs to run again (see writeQuietly).
+    this.db.writeQuietly(`UPDATE ${quoted(c)} SET pendingSync = 0 WHERE id = ?`, [id]);
   }
 
   /** Writes merged fields as the row (through the DAO). False when the fields don't decode (bad remote data). */
@@ -73,6 +74,7 @@ export class LocalSyncStore {
             updatedAt: p.updatedAt > o.updatedAt ? p.updatedAt : o.updatedAt, isDeleted: o.deleted, pendingSync: o.pendingSync, fraction: p.fraction,
           },
         ]);
+        this.db.pantry.setCounts([[p.id, p.count]]);
         return true;
       }
       case 'PLAN': {
@@ -147,6 +149,7 @@ export class LocalSyncStore {
               usesSinceRestock: toInt32(long('usesSinceRestock')),
               updatedAt: long('updatedAt'),
               fraction: Number(d['fraction']),
+              count: this.db.pantry.countOf(id),
             }),
           ),
         );

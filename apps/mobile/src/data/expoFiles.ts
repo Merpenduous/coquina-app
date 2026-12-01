@@ -7,7 +7,7 @@
 // does them with java.io and only inside the app's own data folder. Reads, lists and deletes of files that already
 // exist pass expo-file-system's check there, so they stay on it.
 import type { FilePort } from '@coquina/core';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { PrivateFiles } from '../../modules/coquina-intake';
 
@@ -82,4 +82,30 @@ export const expoFiles: FilePort = {
   },
   // expo-file-system cannot set a file's time: the photo cache then forgets the oldest download first.
   touch: () => {},
+  // Pieces through a FileHandle, so a big export is never loaded or built whole (both under files/ or cache/).
+  openRead(path) {
+    const f = new File(uri(path));
+    if (!f.exists) return null;
+    const h = f.open(FileMode.ReadOnly);
+    const length = h.size ?? f.size ?? 0;
+    return {
+      length,
+      readAt(out, off, len, pos) {
+        if (len <= 0 || pos >= length) return 0;
+        h.offset = pos;
+        const b = h.readBytesSync(len);
+        out.set(b, off);
+        return b.length;
+      },
+      close: () => h.close(),
+    };
+  },
+  openWrite(path) {
+    ensureDir(parentOf(path));
+    const f = new File(uri(path));
+    if (f.exists) f.delete();
+    f.create();
+    const h = f.open(FileMode.WriteOnly);
+    return { write: (b) => h.writeBytesSync(b), close: () => h.close() };
+  },
 };

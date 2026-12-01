@@ -36,6 +36,7 @@ export function RecipeScreen({
   safety = null,
   onAdapt = null,
   soundsGood = null,
+  addToFamily = null,
 }: {
   data: DataContainer;
   id: string;
@@ -53,6 +54,8 @@ export function RecipeScreen({
   onAdapt?: (() => void) | null;
   /** "Sounds good" in the add-to pop-up; null = signed out. */
   soundsGood?: SoundsGood;
+  /** "Add to family recipes" in the + menu (null = not in a family). */
+  addToFamily?: ((r: Recipe) => Promise<string>) | null;
 }) {
   const t = useTheme();
   const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
@@ -212,7 +215,7 @@ export function RecipeScreen({
           <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
           {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <SourceLine name={recipe.sourceName} link={sourceLinkOf(recipe)} />}
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
-          {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
+          {recipe.description !== '' && <About text={recipe.description} />}
 
           {/* Todd (2026-11-30): "Taste" and "Ease of Cooking", the faces in the same columns as the stars. */}
           <View style={styles.ratingRow}>
@@ -338,7 +341,7 @@ export function RecipeScreen({
           )}
 
           <View style={styles.actions}>
-            {/* Add to a day, Add to grocery list and Sounds good moved into the + button by Start cooking (Todd 2026-11-30). */}
+            {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             {extra?.(recipe)}
             <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
@@ -358,10 +361,10 @@ export function RecipeScreen({
         </View>
       )}
       <RecipeFlash message={flash} setMessage={setFlash} />
-      {/* Todd (2026-11-30): bottom right, the + (Add to a day, grocery list, Sounds good, favorite, Share, Adapt)
+      {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">
-        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} />
+        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} addToFamily={addToFamily} />
         {steps.length > 0 && (
           <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
             <Icon name="soup_kitchen_rounded" size={40} color={t.onPrimary} />
@@ -376,6 +379,20 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.heroButton, { opacity: pressed ? 0.85 : 1 }]}>
       <Icon name={icon} size={28} color={color} />
+    </Pressable>
+  );
+}
+
+/** Todd 2026-12-01 ("it pulled a ton of stuff into the top of the recipe"): a long intro shows three lines until
+ * tapped, so the ratings and ingredients stay near the top. Edit the recipe to change or clear it. */
+function About({ text }: { text: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160;
+  return (
+    <Pressable disabled={!long} onPress={() => setOpen(!open)} accessibilityRole={long ? 'button' : undefined} accessibilityHint={long ? (open ? 'Shows less' : 'Shows all of it') : undefined}>
+      <Text numberOfLines={long && !open ? 3 : undefined} style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{text}</Text>
+      {long && <Text style={{ color: t.primary, fontSize: 14, fontWeight: '600', marginTop: 2 }}>{open ? 'Less' : 'More'}</Text>}
     </Pressable>
   );
 }

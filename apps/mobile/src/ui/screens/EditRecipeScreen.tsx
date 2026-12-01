@@ -28,7 +28,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
-import { BackBar, Button, Chip, RecipeTile } from '../components';
+import { AboveNavBar, BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
@@ -105,6 +105,7 @@ export function EditRecipeScreen({
           review?.done(null);
           setReview(null);
         }}>
+          <AboveNavBar>
           {review !== null && (
             <Check
               data={data}
@@ -117,6 +118,7 @@ export function EditRecipeScreen({
               }}
             />
           )}
+          </AboveNavBar>
         </Modal>
       </>
     );
@@ -152,7 +154,7 @@ function Choose({ data, ai, onClose, onPick }: { data: DataContainer; ai: AiGate
       <BackBar title="Add a recipe" onBack={onClose} />
       <View style={styles.body}>
         <AddOption label="Import from a recipe site" note="Paste a link, or tap Share in Chrome" onPress={() => onPick('link')} />
-        <AddOption label="Snap a cookbook page" note="Read on your phone; keeps the photo" onPress={() => onPick('snap-cookbook')} />
+        <AddOption label="Snap a cookbook page" note={snapOn ? 'Claude reads the page; keeps the photo' : 'Read on your phone; keeps the photo'} onPress={() => onPick('snap-cookbook')} />
         {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
         <AddOption label="Write my own" note="Type it in, or paste the whole recipe" onPress={() => onPick('own')} />
         <AddOption label="Import from another app" note="Recipe Keeper, Paprika, Mealie and more: Coquina works out which" onPress={() => onPick('file')} />
@@ -261,7 +263,7 @@ function ImportLink({
   );
 }
 
-function Field({ label, value, onChange, multiline, numeric, error }: { label: string; value: string; onChange: (s: string) => void; multiline?: boolean; numeric?: boolean; error?: string | null }) {
+function Field({ label, value, onChange, multiline, numeric, short, error }: { label: string; value: string; onChange: (s: string) => void; multiline?: boolean; numeric?: boolean; short?: boolean; error?: string | null }) {
   const t = useTheme();
   return (
     <View style={{ flex: numeric ? 1 : undefined, gap: 4 }}>
@@ -273,7 +275,7 @@ function Field({ label, value, onChange, multiline, numeric, error }: { label: s
         keyboardType={numeric ? 'number-pad' : 'default'}
         textAlignVertical={multiline ? 'top' : 'center'}
         accessibilityLabel={label}
-        style={[styles.input, multiline && styles.multiline, { color: t.onSurface, borderColor: error ? t.error : t.outlineVariant, backgroundColor: t.surface }]}
+        style={[styles.input, multiline && (short ? styles.multilineShort : styles.multiline), { color: t.onSurface, borderColor: error ? t.error : t.outlineVariant, backgroundColor: t.surface }]}
       />
       {error ? <Text style={{ color: t.error, fontSize: 13 }}>{error}</Text> : null}
     </View>
@@ -451,6 +453,8 @@ function Check({
           </View>
         </View>
         <Field label="Title" value={f.title} onChange={(title) => set({ title })} />
+        <Field label="Source" value={f.source} onChange={(source) => set({ source })} />
+        <Field label="About this recipe" value={f.description} onChange={(description) => set({ description })} multiline short />
         <View style={styles.row}>
           <Field label="Prep" value={f.prep} onChange={(prep) => set({ prep })} numeric />
           <Field label="Cook" value={f.cook} onChange={(cook) => set({ cook })} numeric />
@@ -460,6 +464,7 @@ function Check({
         <CourseChips selected={f.courses} onToggle={(c) => set({ courses: toggled(f.courses, c) })} />
         <Field label={`Ingredients (${lineItems(f.ingredients).length})`} value={f.ingredients} onChange={(ingredients) => set({ ingredients })} multiline />
         <Field label={`Steps (${lineItems(f.steps).length})`} value={f.steps} onChange={(steps) => set({ steps })} multiline />
+        <Field label="Notes" value={f.notes} onChange={(notes) => set({ notes })} multiline short />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Tags</Text>
         <View style={styles.chips}>
           {f.tags.map((x) => (
@@ -494,5 +499,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
   multiline: { minHeight: 140 },
+  multilineShort: { minHeight: 72 },
   note: { borderRadius: radius.md, padding: space.md },
 });

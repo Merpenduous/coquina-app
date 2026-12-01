@@ -89,6 +89,17 @@ test('a corrupt file reads as empty, is reset like Kotlin, and its bytes are kep
   expect([...readFileSync(`${f}.corrupt`)]).toEqual([0x0a, 0xff, 0x01]);
 });
 
+test("the team's note to people without a pack is not shown until it is marked shown", () => {
+  const s = SettingsStore.inMemory();
+  expect(s.freeNoteShown.value).toBe(false);
+  s.setFreeNoteShown(true);
+  expect(s.freeNoteShown.value).toBe(true);
+  const f = copy('settings.preferences_pb');
+  settingsAt(f).setFreeNoteShown(true);
+  expect(decodePreferences(new Uint8Array(readFileSync(f))).get('free_note_shown')).toEqual(pref.boolean(true));
+  expect(settingsAt(f).freeNoteShown.value).toBe(true);
+});
+
 // settings_test.dart
 test('firstRunDone_defaultsToTheMilestone1FirstLaunchFlags', () => {
   const seeded = SettingsStore.inMemory();

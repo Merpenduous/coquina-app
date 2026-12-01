@@ -7,10 +7,11 @@
 // app User-Agent. Not found or offline: the item goes on as "Item <code>" for the person to rename.
 import type { DataContainer } from '../data/dataContainer';
 import { withLevel } from '../data/repositories';
-import { pantryItem, type PantryItem } from '../model/models';
+import { pantryItem, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { withFraction } from '../pantry/draw';
 import { SpiceStarter } from '../pantry/logic';
 import { PantryPackage } from '../pantry/package';
+import type { GroceryItem } from '../model/models';
 import { itemFromText, pantryDuplicateOf, type StoreBookFile } from './groceryList';
 import { newId } from './merger';
 
@@ -46,7 +47,7 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
     const code = barcode.trim();
     if (!isProductBarcode(code)) return null;
     const abort = typeof AbortController === 'undefined' ? null : new AbortController();
-    const timer = abort === null ? null : setTimeout(() => abort.abort(), 8000);
+    const timer = abort === null ? null : setTimeout(() => abort.abort(), 5000);
     try {
       const url =
         `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=` +
@@ -71,9 +72,15 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
 
 export type ScanTarget = 'grocery' | 'pantry';
 
-/** Looks code up and adds the product to the grocery list. Returns the line added ("Item 0123..." when unknown). */
-export async function addScanned(data: DataContainer, lookup: BarcodeLookup, code: string, stores: StoreBookFile | null = null): Promise<string> {
-  const name = (await lookup.lookup(code))?.name ?? `Item ${code}`;
+/** What a grocery scan did: the line to show, whether the code was known, and what Undo (or Name it) reverses. */
+export interface GroceryScan {
+  readonly line: string;
+  readonly name: string;
+  readonly known: boolean;
+  readonly changes: readonly (readonly [GroceryItem | null, GroceryItem])[];
+}
+
+function addLine(data: DataContainer, name: string, stores: StoreBookFile | null): { line: string; name: string; changes: [GroceryItem | null, GroceryItem][] } {
   let item = itemFromText(name);
   // Todd's barcode pantry: straight to the store it was last pushed to (the switch keeps scans on the master list).
   let store: string | null = null;
@@ -82,24 +89,116 @@ export async function addScanned(data: DataContainer, lookup: BarcodeLookup, cod
     if (!stores.scansToMaster.value) store = stores.book.value.suggest(item);
   }
   if (store !== null) item = { ...item, store };
-  data.grocery.addItems([item]);
-  return store === null ? item.name : `${item.name} (to ${store})`;
+  const changes = data.grocery.addItemsForUndo([item]);
+  return { line: store === null ? item.name : `${item.name} (to ${store})`, name: item.name, changes };
 }
 
-/** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
-export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<{ line: string; id: string; name: string }> {
+/** Looks code up and adds the product to the grocery list ("Item 0123..." when unknown), saying how to undo it. */
+export async function scanIntoGrocery(data: DataContainer, lookup: BarcodeLookup, code: string, stores: StoreBookFile | null = null): Promise<GroceryScan> {
   const product = await lookup.lookup(code);
+  return { ...addLine(data, product?.name ?? `Item ${code}`, stores), known: product !== null };
+}
+
+/** Looks code up and adds the product to the grocery list. Returns the line added ("Item 0123..." when unknown). */
+export const addScanned = async (data: DataContainer, lookup: BarcodeLookup, code: string, stores: StoreBookFile | null = null): Promise<string> =>
+  (await scanIntoGrocery(data, lookup, code, stores)).line;
+
+/** Undo of a grocery scan (a line changed again since is left alone). */
+export const undoGroceryScan = (data: DataContainer, scan: GroceryScan): void => data.grocery.undoAdd(scan.changes);
+
+/** "Name it" for an unknown code: the "Item 0123..." line becomes the typed name. Null when the name is blank. */
+export function renameGroceryScan(data: DataContainer, scan: GroceryScan, name: string, stores: StoreBookFile | null = null): GroceryScan | null {
+  const clean = name.trim();
+  if (clean === '') return null;
+  data.grocery.undoAdd(scan.changes);
+  return { ...addLine(data, clean, stores), known: true };
+}
+
+/** What a pantry scan did: the item, whether the code was known, and the item as it was before (null = new). */
+export interface PantryScan {
+  readonly line: string;
+  readonly id: string;
+  readonly name: string;
+  readonly known: boolean;
+  readonly before: PantryItem | null;
+  /** Counted (a can, a box): the scan added one, and there is no "how much" to ask. */
+  readonly counted: boolean;
+}
+
+/**
+ * What a new scan starts as. Todd (2026-12-01): "default everything to bars and give the option for cans". So every
+ * new scan starts on the five bars; a person switches an item to a count (cans) on its pantry row, or from the
+ * scanner when the same thing is scanned again, and a scan never changes an item's chosen type.
+ */
+export const scansCounted = (_category: PantryCategory): boolean => false;
+
+/** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
+export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<PantryScan> {
+  const product = await lookup.lookup(code);
+  const known = product !== null;
+  // The size in the person's units (Settings > units), as recipes show them.
+  const system = data.settings?.unitSystem.value ?? null;
   const name = product?.name ?? `Item ${code}`;
-  const pack = product?.package ?? null;
+  const scanned = product?.package ?? null;
+  const pack = scanned === null || system === null ? scanned : scanned.inSystem(system);
   const category = SpiceStarter.categoryOf(name);
   const same = pantryDuplicateOf(data.pantry.all(), name, category);
   if (same !== null) {
-    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0, note: pack === null ? same.note : pack.noteWith(same.note) }]);
-    return { line: `${same.name} (full again)`, id: same.id, name: same.name };
+    const note = pack === null ? same.note : pack.noteWith(same.note);
+    if (same.count !== null) {
+      // Todd: "scan scan scan": each can of beans is one more.
+      const more = withCount(same, same.count + 1);
+      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note }]);
+      return { line: `${same.name} (${more.count})`, id: same.id, name: same.name, known, before: same, counted: true };
+    }
+    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0, note }]);
+    return { line: `${same.name} (full again)`, id: same.id, name: same.name, known, before: same, counted: false };
   }
   const id = newId();
-  data.pantry.upsert([pantryItem(id, name, { category, level: 'FULL', note: pack?.label ?? null })]);
-  return { line: pack === null ? name : `${name} (${pack.label})`, id, name };
+  const counted = scansCounted(category);
+  const fresh = pantryItem(id, name, { category, level: 'FULL', note: pack?.label ?? null });
+  data.pantry.upsert([counted ? withCount(fresh, 1) : fresh]);
+  return { line: pack === null ? name : `${name} (${pack.label})`, id, name, known, before: null, counted };
+}
+
+/** Undo of a pantry scan: a new item goes; one that was marked full again goes back as it was. */
+export function undoPantryScan(data: DataContainer, scan: PantryScan): void {
+  if (scan.before === null) data.pantry.delete(scan.id);
+  else data.pantry.upsert([scan.before]);
+}
+
+/** "Name it" for an unknown code: renames the new pantry item (its category guessed again). Null when blank or gone. */
+export function renamePantryScan(data: DataContainer, scan: PantryScan, name: string): PantryScan | null {
+  const clean = name.trim();
+  const item = data.pantry.all().find((p) => p.id === scan.id);
+  if (clean === '' || item === undefined) return null;
+  data.pantry.upsert([{ ...item, name: clean, category: SpiceStarter.categoryOf(clean) }]);
+  return { ...scan, name: clean, line: clean, known: true };
+}
+
+/**
+ * Continuous scan: the camera reports the same code many times a second while a package is held up. A code is taken
+ * again only after it has been out of view for `gapMs`; every sighting (taken or not) restarts that wait, so one hold
+ * is one scan, while the second can of the same beans scans once the first is put down.
+ */
+export class ScanDebounce {
+  private last: string | null = null;
+  private seenAt = 0;
+
+  constructor(private readonly gapMs = 2000) {}
+
+  /** A sighting while the scanner is not taking codes (busy, or waiting for an amount): only the held code's wait restarts. */
+  touch(code: string, now: number): void {
+    if (code === this.last) this.seenAt = now;
+  }
+
+  /** True when code should be taken now. */
+  accept(code: string, now: number): boolean {
+    const repeat = code === this.last && now - this.seenAt < this.gapMs;
+    this.last = code;
+    this.seenAt = now;
+    return !repeat;
+  }
 }
 
 export const addScannedToPantry = async (data: DataContainer, lookup: BarcodeLookup, code: string): Promise<string> =>
@@ -121,4 +220,16 @@ export const ScanWords = {
   toMaster: 'Put scans on the master list',
   toMasterOn: 'Everything you scan goes on the master list.',
   toMasterOff: 'Off: an item goes to the store you last moved it to.',
+  continuous: 'Continuous scan',
+  continuousOn: (t: ScanTarget): string =>
+    t === 'pantry' ? 'Keeps scanning. Tap how much for the last one, or just scan the next; items on Cans / boxes count up.' : 'Keeps scanning: each one goes on the list.',
+  continuousOff: 'One scan at a time.',
+  markToGoOn: 'Mark how much to scan the next one.',
+  markOrScan: 'Tap how much is left, or just scan the next one (it stays full).',
+  countInstead: (n: number): string => `Count as cans / boxes instead (×${n})`,
+  ready: 'Ready: point at a barcode',
+  readyNext: (n: number): string => `${n} scanned · ready for the next`,
+  scanAnother: 'Scan another',
+  unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
+  nameIt: 'Name it',
 };

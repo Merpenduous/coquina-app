@@ -8,7 +8,7 @@ import { DataContainer } from '../../src/data/dataContainer';
 import { LocalSyncStore } from '../../src/data/localSyncStore';
 import { SyncMappers } from '../../src/data/syncOutboxWriter';
 import { kx, type KxLiteral } from '../../src/kotlin/jsonElement';
-import { groceryItem, pantryItem, recipe as mkRecipe, copyRecipe, type Recipe } from '../../src/model/models';
+import { groceryItem, pantryItem, recipe as mkRecipe, copyRecipe, withCount, type Recipe } from '../../src/model/models';
 import { planEntry } from '../../src/model/plan';
 import { StampedDocs, type StampedDoc } from '../../src/sync/fieldMerge';
 import { FirestoreSyncService, syncStatusOf, WAITING_FOR_RULES } from '../../src/sync/firestoreSyncService';
@@ -290,4 +290,36 @@ test('pullBeforeSeeding reads the account from the server; offline answers false
   expect(c.recipes.get('r9')!.title).toBe('From the cloud');
   fake.serverUnreachable = true;
   expect(await sync.pullBeforeSeeding('u1')).toBe(false);
+});
+
+test('pushing a saved recipe re-runs no recipe watcher (sync bookkeeping is quiet)', async () => {
+  await signIn();
+  const saved = c.recipes.saveAll([recipe('Soup'), recipe('Stew')]);
+  void saved;
+  let runs = 0;
+  const sub = c.recipes.observe(() => runs++);
+  runs = 0;
+  await sync.drainOnce();
+  expect(c.db.syncOutbox.count()).toBe(0);
+  expect(runs).toBe(0);
+  // Unsynced again only after a real edit, which does tell the screens.
+  c.recipes.toggleFavorite(c.recipes.all()[0]!.id);
+  expect(runs).toBe(1);
+  sub.close();
+});
+
+test('countedPantryItemSurvivesAnOlderPhone', async () => {
+  // Todd's counted items (2026-11-30): an older phone knows nothing of `count`. It only ever sends the fields it
+  // changed, so a rename there keeps the count; when it changes the level, the level wins and the count follows.
+  await signIn();
+  c.pantry.upsert([withCount(pantryItem('beans', 'Black beans', { category: 'PANTRY' }), 3)]);
+  expect(await sync.drainOnce()).toBe(true);
+  expect(kx.toString(fake.doc('users/u1/pantry', 'beans')!.fields.get('count')!)).toBe('3');
+  sync.start();
+  fake.remoteWrite('users/u1/pantry', 'beans', stamped({ name: kx.str('Black beans, canned'), updatedAt: kx.long(5000) }, 5000));
+  expect(c.pantry.all()[0]).toMatchObject({ name: 'Black beans, canned', count: 3, level: 'FULL' });
+  expect(kx.toString(fake.doc('users/u1/pantry', 'beans')!.fields.get('count')!)).toBe('3');
+  fake.remoteWrite('users/u1/pantry', 'beans', StampedDocs.stamped({ level: kx.str('OUT'), fraction: kx.double(0) }, 6000));
+  expect(c.pantry.all()[0]).toMatchObject({ count: 0, level: 'OUT' });
+  sync.stop();
 });

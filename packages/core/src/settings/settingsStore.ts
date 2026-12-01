@@ -115,6 +115,9 @@ export const SettingsKeys = {
   familyNotifyRegistered: 'family_notify_registered',
   cookVoice: 'cook_voice',
   simplifyStrength: 'simplify_strength',
+  freeNoteShown: 'free_note_shown',
+  lastBackupAt: 'last_backup_at',
+  backupNudgedAt: 'backup_nudged_at',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -262,6 +265,9 @@ export class SettingsStore {
   /** The person has been told about photo backup (or used its switch): nothing is uploaded before that. */
   readonly photoBackupTold = this.view((p) => PrefRead.boolean(p, SettingsKeys.photoBackupTold) ?? false);
   setPhotoBackupTold = (told: boolean): void => this.put(SettingsKeys.photoBackupTold, pref.boolean(told));
+  /** Todd's change (2026-12-01): the team's one-time note to people without a pack has been shown on this phone. */
+  readonly freeNoteShown = this.view((p) => PrefRead.boolean(p, SettingsKeys.freeNoteShown) ?? false);
+  setFreeNoteShown = (shown: boolean): void => this.put(SettingsKeys.freeNoteShown, pref.boolean(shown));
 
   /** Todd's change (1.0.2): how the recipe box is sorted. Default recent. */
   readonly librarySort = this.view<LibrarySort>((p) => LibrarySorts.fromWire(PrefRead.string(p, SettingsKeys.librarySort)));
@@ -339,6 +345,13 @@ export class SettingsStore {
   /** Todd (2026-11-30): the Simplify strength remembered from the menu ("simplify", "aggressive" or "ruthless"); '' = ask each time. */
   readonly simplifyStrength = this.view((p) => PrefRead.string(p, SettingsKeys.simplifyStrength) ?? '');
   setSimplifyStrength = (strength: string): void => this.put(SettingsKeys.simplifyStrength, strength === '' ? null : pref.string(strength));
+
+  /** Todd (2026-12-01, "do option 1"): when the backup zip was last handed to the share sheet (epoch ms; null = never),
+   * and when the gentle "back up your recipes" reminder last showed. */
+  readonly lastBackupAt = this.view((p) => PrefRead.long(p, SettingsKeys.lastBackupAt));
+  setLastBackupAt = (epochMillis: number): void => this.put(SettingsKeys.lastBackupAt, pref.long(epochMillis));
+  readonly backupNudgedAt = this.view((p) => PrefRead.long(p, SettingsKeys.backupNudgedAt));
+  setBackupNudgedAt = (epochMillis: number): void => this.put(SettingsKeys.backupNudgedAt, pref.long(epochMillis));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

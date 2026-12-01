@@ -21,9 +21,60 @@ import { TidyFilters } from './tidyFilters';
 
 // ------------------------------------------------------------------------------------------------ TidyDoneStore
 
-const FNV_OFFSET = 0xcbf29ce484222325n;
-const FNV_PRIME = 0x100000001b3n;
-const MASK64 = (1n << 64n) - 1n;
+/** FNV-1a 64-bit of text's UTF-8 bytes, unsigned. The hash is kept as two 32-bit halves in plain numbers: with a
+ * BigInt for every byte (as this was first written) one pass over a box of 951 recipes took 0.2 s, and the app makes
+ * five passes at startup. The bytes are TextEncoder's (a lone surrogate counts as U+FFFD), without the buffer. */
+export function fnv1a64(text: string): bigint {
+  // Offset basis 0xcbf29ce484222325.
+  let hi = 0xcbf29ce4;
+  let lo = 0x84222325;
+  // One byte: h = ((h ^ byte) * 0x100000001b3) mod 2^64. The prime is 2^40 + 0x1b3, and lo * 0x1b3 is under 2^41,
+  // so a double holds it exactly.
+  const add = (byte: number): void => {
+    lo = (lo ^ byte) >>> 0;
+    const p = lo * 0x1b3;
+    hi = (hi * 0x1b3 + ((p / 0x100000000) | 0) + ((lo << 8) >>> 0)) >>> 0;
+    lo = p >>> 0;
+  };
+  for (let i = 0; i < text.length; i++) {
+    let c = text.charCodeAt(i);
+    if (c < 0x80) {
+      // add(c), written out: nearly every character of a recipe is ASCII, and a call for each one is the slow part
+      // on the phone's engine.
+      lo = (lo ^ c) >>> 0;
+      const p = lo * 0x1b3;
+      hi = (hi * 0x1b3 + ((p / 0x100000000) | 0) + ((lo << 8) >>> 0)) >>> 0;
+      lo = p >>> 0;
+      continue;
+    }
+    if (c < 0x800) {
+      add(0xc0 | (c >> 6));
+      add(0x80 | (c & 0x3f));
+      continue;
+    }
+    if (c >= 0xd800 && c <= 0xdfff) {
+      const next = c <= 0xdbff && i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        const cp = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+        i++;
+        add(0xf0 | (cp >> 18));
+        add(0x80 | ((cp >> 12) & 0x3f));
+        add(0x80 | ((cp >> 6) & 0x3f));
+        add(0x80 | (cp & 0x3f));
+        continue;
+      }
+      c = 0xfffd;
+    }
+    add(0xe0 | (c >> 12));
+    add(0x80 | ((c >> 6) & 0x3f));
+    add(0x80 | (c & 0x3f));
+  }
+  return (BigInt(hi) << 32n) | BigInt(lo);
+}
+
+/** Fingerprints already worked out, by recipe object (recipes are immutable: an edit is a new object), as [with tags,
+ * without]. Every tool asks about every recipe at startup and again after each run. */
+const fingerprints = new WeakMap<Recipe, [string | null, string | null]>();
 
 /** Which recipes a tool already did, by a fingerprint of their content (an edit makes one new again). */
 export class TidyDoneStore {
@@ -44,17 +95,18 @@ export class TidyDoneStore {
    * `toUnsigned(64)` is a no-op on its 64-bit int, so Flutter wrote a hash with the top bit set as NEGATIVE hex
    * ("-731f6e5933ac7a4e"); the same is written here, or every recipe Flutter marked done would read as new. */
   static fingerprintOf(r: Recipe, withTags = true): string {
-    let b = `${r.title}\u0001`;
+    let known = fingerprints.get(r);
+    if (known === undefined) fingerprints.set(r, (known = [null, null]));
+    const slot = withTags ? 0 : 1;
+    const had = known[slot];
+    if (had !== null) return had;
+    let b =`${r.title}\u0001`;
     for (const i of r.ingredients) b += `${i.raw}\u0002`;
     b += '\u0001';
     for (const s of r.steps) b += `${s.text}\u0002`;
     if (withTags) b += `\u0001${r.tags.join('\u0002')}\u0001${r.courses.map((c: Course) => c.toLowerCase()).join('\u0002')}`;
-    let h = FNV_OFFSET;
-    for (const unit of new TextEncoder().encode(b)) {
-      h ^= BigInt(unit);
-      h = (h * FNV_PRIME) & MASK64;
-    }
-    return h >= 1n << 63n ? `-${((1n << 64n) - h).toString(16)}` : h.toString(16);
+    const h = fnv1a64(b);
+    return (known[slot] = h >= 1n << 63n ? `-${((1n << 64n) - h).toString(16)}` : h.toString(16));
   }
 
   fingerprint(r: Recipe): string {

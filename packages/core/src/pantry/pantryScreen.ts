@@ -7,7 +7,18 @@
 // same with a scheduler (setTimeout by default) and a run number, so a newer pantry or box drops an older answer.
 import { AisleCategorizer, GroceryMerger, newId } from '../grocery/merger';
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
-import { groceryItem, pantryItem, type GroceryItem, type PantryCategory, type PantryItem, type PantryLevel, type Recipe } from '../model/models';
+import {
+  barsFraction,
+  groceryItem,
+  levelOfFraction,
+  PANTRY_BARS,
+  pantryItem,
+  type GroceryItem,
+  type PantryCategory,
+  type PantryItem,
+  type PantryLevel,
+  type Recipe,
+} from '../model/models';
 import { PantryDraw } from './draw';
 import { PantryLogic } from './logic';
 import { PantryPackage } from './package';
@@ -34,7 +45,19 @@ export const PANTRY_LEVEL_LABELS: readonly (readonly [PantryLevel, string])[] = 
   ['OUT', 'Out'],
 ];
 export const pantryLevelLabel = (l: PantryLevel): string => PANTRY_LEVEL_LABELS.find(([k]) => k === l)?.[1] ?? l;
-export const pantryLevelBars = (l: PantryLevel): number => ({ FULL: 3, HALF: 2, LOW: 1, OUT: 0 })[l];
+
+/** The amounts the hold menu and the add dialog offer, fullest first (bars, label). See PANTRY_BARS. */
+export const PANTRY_AMOUNTS: readonly (readonly [number, string])[] = [
+  [5, 'Full'],
+  [4, 'Mostly full'],
+  [3, 'Half'],
+  [2, 'Under half'],
+  [1, 'Low'],
+  [0, 'Out'],
+];
+export const pantryAmountLabel = (bars: number): string => PANTRY_AMOUNTS.find(([b]) => b === bars)?.[1] ?? `${bars} of ${PANTRY_BARS}`;
+/** "▮▮▮▯▯" for 3 bars. */
+export const pantryBarsGlyphs = (bars: number): string => '▮'.repeat(bars) + '▯'.repeat(Math.max(0, PANTRY_BARS - bars));
 
 export interface PantryView {
   readonly isEmpty: boolean;
@@ -64,10 +87,11 @@ export const pantryGroceryItem = (item: PantryItem): GroceryItem =>
   groceryItem(newId(), GroceryMerger.keyOf(item.name), item.name, { category: AisleCategorizer.categorize(item.name), manual: true });
 
 /** "Add to the pantry": null when the name is blank. The package size goes first in the note, as a scan writes it. */
-export function newPantryItem(name: string, category: PantryCategory, level: PantryLevel, pack: PantryPackage | null): PantryItem | null {
+export function newPantryItem(name: string, category: PantryCategory, bars: number, pack: PantryPackage | null): PantryItem | null {
   const clean = kotlinTrim(name);
   if (clean === '') return null;
-  return pantryItem(newId(), clean, { category, level, note: pack?.label ?? null });
+  const fraction = barsFraction(bars);
+  return pantryItem(newId(), clean, { category, level: levelOfFraction(fraction), fraction, note: pack?.label ?? null });
 }
 
 export const samePackage = (a: PantryPackage | null, b: PantryPackage | null): boolean =>

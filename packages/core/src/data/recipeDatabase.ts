@@ -106,6 +106,8 @@ export const PhotoNoteKinds = {
   HOLD: 'HOLD',
   /** The account's cook docs were read at `at`. */
   COOKS_READ: 'COOKS_READ',
+  /** The clean-up last asked the server for the whole box at `at` (it does so at most once a week). */
+  SWEPT: 'SWEPT',
 } as const;
 
 export interface LastCooked {
@@ -304,6 +306,7 @@ export class RecipeDatabase {
   private readonly watchers = new Set<{ tables: ReadonlySet<string>; run: () => void }>();
   private txDepth = 0;
   private readonly dirty = new Set<string>();
+  private readonly rowListeners = new Set<{ table: string; changed: (ids: readonly string[] | null) => void }>();
 
   readonly recipes: RecipeDao;
   readonly pantry: PantryDao;
@@ -339,18 +342,27 @@ export class RecipeDatabase {
     return Number(this.column(sql, params)[0] ?? 0);
   }
 
-  /** A write that touches `tables`: watchers re-run after it (or after the outermost transaction). */
-  write(tables: readonly string[], sql: string, params: readonly SqlValue[] = []): void {
+  /** A write that changes only sync bookkeeping (the pendingSync flag), which no screen shows: watchers are NOT re-run.
+   * Sync marks every pushed document this way, so a bulk change (Tidy everything on 951 recipes) used to re-read the
+   * whole recipe box once per watcher for every document sent: 34 s of JavaScript on a PC for 951 recipes, minutes on
+   * a phone, with the screen stuck between pushes. */
+  writeQuietly(sql: string, params: readonly SqlValue[] = []): void {
     this.sql.run(sql, params);
-    this.changed(tables);
   }
 
-  upsert<E>(t: Table<E>, rows: readonly E[]): void {
+  /** A write that touches `tables`: watchers re-run after it (or after the outermost transaction). */
+  /** ids: the rows it changed, when the caller knows them all (see onRows); left out = any row may have changed. */
+  write(tables: readonly string[], sql: string, params: readonly SqlValue[] = [], ids: readonly string[] | null = null): void {
+    this.sql.run(sql, params);
+    this.changed(tables, ids);
+  }
+
+  upsert<E>(t: Table<E>, rows: readonly E[], ids: readonly string[] | null = null): void {
     if (rows.length === 0) return;
     const sql = upsertSql(t);
     this.transaction(() => {
       for (const e of rows) this.sql.run(sql, valuesOf(t, e));
-      this.changed([t.name]);
+      this.changed([t.name], ids);
     });
   }
 
@@ -373,6 +385,8 @@ export class RecipeDatabase {
     } catch (e) {
       this.sql.exec('ROLLBACK');
       this.dirty.clear();
+      // Whatever a listener read inside the transaction is not in the table after all.
+      for (const l of [...this.rowListeners]) l.changed(null);
       throw e;
     } finally {
       this.txDepth = 0;
@@ -393,13 +407,26 @@ export class RecipeDatabase {
   clearAllTables(tables: readonly string[]): void {
     this.transaction(() => {
       for (const t of tables) this.write([t], `DELETE FROM ${q(t)}`);
+      if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
     this.sql.exec('VACUUM');
   }
 
-  private changed(tables: readonly string[]): void {
+  /** Told at once (inside the transaction, before any watcher runs) which rows of `table` a write changed, or null
+   * when the write could not say (a bulk statement, a rollback): for a cache that then reads only those rows again
+   * instead of the whole table. A write made with writeQuietly is not reported. */
+  onRows(table: string, changed: (ids: readonly string[] | null) => void): Closeable {
+    const l = { table, changed };
+    this.rowListeners.add(l);
+    return { close: () => void this.rowListeners.delete(l) };
+  }
+
+  private changed(tables: readonly string[], ids: readonly string[] | null = null): void {
     for (const t of tables) this.dirty.add(t);
+    if (this.rowListeners.size > 0) {
+      for (const l of [...this.rowListeners]) if (tables.includes(l.table)) l.changed(tables.length === 1 ? ids : null);
+    }
     if (this.txDepth === 0) this.flush();
   }
 
@@ -456,6 +483,24 @@ export class RecipeDao {
     return this.db.select(RecipesTable, 'SELECT * FROM recipes WHERE isDeleted = 0 ORDER BY updatedAt DESC');
   }
 
+  /** The rows of all() (boxId null) or of a box, in their order, ids only: the same statements but for the columns. */
+  ids(boxId: string | null): string[] {
+    return boxId === null
+      ? this.db.column('SELECT id FROM recipes WHERE isDeleted = 0 ORDER BY updatedAt DESC').map(String)
+      : this.db.column('SELECT id FROM recipes WHERE isDeleted = 0 AND boxId = ? ORDER BY updatedAt DESC', [boxId]).map(String);
+  }
+
+  /** all() or a box, whole rows. */
+  rows(boxId: string | null): RecipeEntity[] {
+    return boxId === null ? this.all() : this.box(boxId);
+  }
+
+  /** Those of ids that are not deleted, in no particular order. */
+  byIds(ids: readonly string[]): RecipeEntity[] {
+    if (ids.length === 0) return [];
+    return this.db.select(RecipesTable, `SELECT * FROM recipes WHERE isDeleted = 0 AND id IN (${placeholders(ids.length)})`, ids);
+  }
+
   observe(id: string, onValue: (row: RecipeEntity | null) => void): Closeable {
     return this.db.watch(['recipes'], () => this.get(id), onValue);
   }
@@ -469,20 +514,20 @@ export class RecipeDao {
   }
 
   upsert(entity: RecipeEntity): void {
-    this.db.upsert(RecipesTable, [entity]);
+    this.db.upsert(RecipesTable, [entity], [entity.id]);
   }
 
   upsertAll(entities: readonly RecipeEntity[]): void {
-    this.db.upsert(RecipesTable, entities);
+    this.db.upsert(RecipesTable, entities, entities.map((e) => e.id));
   }
 
   /** This phone's photo only: no updatedAt, no sync flag (local photo paths are never uploaded). */
   setJson(id: string, json: string): void {
-    this.db.write(['recipes'], 'UPDATE recipes SET json = ? WHERE id = ?', [json, id]);
+    this.db.write(['recipes'], 'UPDATE recipes SET json = ? WHERE id = ?', [json, id], [id]);
   }
 
   softDelete(id: string, now: number): void {
-    this.db.write(['recipes'], 'UPDATE recipes SET isDeleted = 1, pendingSync = 1, updatedAt = ? WHERE id = ?', [now, id]);
+    this.db.write(['recipes'], 'UPDATE recipes SET isDeleted = 1, pendingSync = 1, updatedAt = ? WHERE id = ?', [now, id], [id]);
   }
 
   /** Deleted recipes that still name a backed-up photo (their json). */
@@ -495,8 +540,41 @@ export class RecipeDao {
   }
 }
 
+/**
+ * Counted pantry items (2026-11-30) keep their count in a table of their own, `pantry_counts`, beside Room's tables.
+ * The `pantry` table is left exactly as Room's version 6 has it: a new column would fail Room's and Flutter's schema
+ * check and lock an older build out of the file, while a table they don't know is ignored by both.
+ */
+export const PANTRY_COUNTS_TABLE =
+  'CREATE TABLE IF NOT EXISTS `pantry_counts` (`id` TEXT NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`id`))';
+
 export class PantryDao {
-  constructor(private readonly db: RecipeDatabase) {}
+  constructor(private readonly db: RecipeDatabase) {
+    db.sql.exec(PANTRY_COUNTS_TABLE);
+  }
+
+  /** id -> count, for the counted items (a row with no count here is on the five bars). */
+  counts(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const r of this.db.sql.all('SELECT id, `count` FROM pantry_counts')) out.set(String(r['id']), Number(r['count']));
+    return out;
+  }
+
+  countOf(id: string): number | null {
+    const r = this.db.sql.all('SELECT `count` FROM pantry_counts WHERE id = ?', [id])[0];
+    return r === undefined ? null : Number(r['count']);
+  }
+
+  /** Sets (or, with null, clears) each item's count. Pantry watchers re-run. */
+  setCounts(entries: readonly (readonly [string, number | null])[]): void {
+    if (entries.length === 0) return;
+    this.db.transaction(() => {
+      for (const [id, count] of entries) {
+        if (count === null) this.db.write(['pantry'], 'DELETE FROM pantry_counts WHERE id = ?', [id]);
+        else this.db.write(['pantry'], 'INSERT OR REPLACE INTO pantry_counts (id, `count`) VALUES (?, ?)', [id, count]);
+      }
+    });
+  }
 
   observe(onValue: (rows: PantryEntity[]) => void): Closeable {
     return this.db.watch(['pantry'], () => this.db.select(PantryTable, 'SELECT * FROM pantry WHERE isDeleted = 0 ORDER BY category, name COLLATE NOCASE'), onValue);

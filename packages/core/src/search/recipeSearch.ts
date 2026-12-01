@@ -34,11 +34,16 @@ export const IngredientKeys = {
   label: (key: string): string => (key === '' ? key : `${key[0]!.toUpperCase()}${key.substring(1)}`),
 };
 
-interface Doc {
-  readonly recipe: Recipe;
+interface DocText {
   readonly name: string;
   readonly ingredients: string;
   readonly rest: string;
+}
+
+interface Doc {
+  readonly recipe: Recipe;
+  /** Null until a search with words first needs it. */
+  text: DocText | null;
   keys: Set<string> | null;
 }
 
@@ -47,7 +52,9 @@ const joinFolded = (parts: readonly string[]): string => parts.filter((p) => !ko
 const host = (url: string): string => removePrefix(substringBefore(substringBefore(substringAfter(url, '://'), '/'), '?'), 'www.');
 
 /** Each recipe's searchable text, folded once and reused until that recipe changes (a reference check: recipes are
- * immutable). One per app. */
+ * immutable). One per app. The text is folded when a search with words first asks for it, not for the filter chips:
+ * they need only the ingredient keys, and folding every step of a box of 951 recipes took the recipe list half a
+ * second of its first draw. */
 export class RecipeSearchIndex {
   private readonly docs = new Map<string, Doc>();
   private builds = 0;
@@ -60,14 +67,28 @@ export class RecipeSearchIndex {
   /** Works out the text ahead of the first search. */
   warm(recipes: readonly Recipe[]): void {
     if (this.docs.size > recipes.length + 2000) this.docs.clear();
-    for (const r of recipes) this.doc(r);
+    for (const r of recipes) this.text(r);
+  }
+
+  /** warm in small steps, for a screen to run between frames: works out the text of up to max recipes from index
+   * `from` on that do not have it yet, and answers where to go on from (recipes.length = all done). */
+  warmFrom(recipes: readonly Recipe[], from: number, max: number): number {
+    let built = 0;
+    let i = Math.max(0, from);
+    for (; i < recipes.length && built < max; i++) {
+      const d = this.doc(recipes[i]!);
+      if (d.text !== null) continue;
+      this.text(recipes[i]!);
+      built++;
+    }
+    return i;
   }
 
   /** Every one of words (from SearchText.words) is found in fields (empty = everything). */
   matches(r: Recipe, words: readonly string[], fields: ReadonlySet<SearchField> | readonly SearchField[]): boolean {
     if (words.length === 0) return true;
     const f = new Set(fields);
-    const d = this.doc(r);
+    const d = this.text(r);
     const name = f.size === 0 || f.has('NAME');
     const ingredients = f.size === 0 || f.has('INGREDIENTS');
     return words.every((w) => (name && d.name.includes(w)) || (ingredients && d.ingredients.includes(w)) || (f.size === 0 && d.rest.includes(w)));
@@ -83,6 +104,14 @@ export class RecipeSearchIndex {
     const key = `${r.boxId}|${r.id}`;
     const cached = this.docs.get(key);
     if (cached !== undefined && cached.recipe === r) return cached;
+    const d: Doc = { recipe: r, text: null, keys: null };
+    this.docs.set(key, d);
+    return d;
+  }
+
+  private text(r: Recipe): DocText {
+    const d = this.doc(r);
+    if (d.text !== null) return d.text;
     this.builds++;
     const ingredients = r.ingredients.flatMap((i) => [
       i.raw,
@@ -100,9 +129,7 @@ export class RecipeSearchIndex {
       ...(r.sourceName !== null ? [r.sourceName] : []),
       ...(r.sourceUrl !== null ? [host(r.sourceUrl)] : []),
     ];
-    const d: Doc = { recipe: r, name: SearchText.fold(r.title), ingredients: joinFolded(ingredients), rest: joinFolded(rest), keys: null };
-    this.docs.set(key, d);
-    return d;
+    return (d.text = { name: SearchText.fold(r.title), ingredients: joinFolded(ingredients), rest: joinFolded(rest) });
   }
 }
 

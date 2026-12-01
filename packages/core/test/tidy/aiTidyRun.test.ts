@@ -18,6 +18,7 @@ import {
   AiTidyController,
   batchProgressLabel,
   CleanUpController,
+  fnv1a64,
   MANY_BATCHES_MESSAGE,
   runSizeLabel,
   TidyDoneStore,
@@ -74,6 +75,39 @@ test('the fingerprint is byte for byte the Flutter one, follows content, and onl
   expect(TidyDoneStore.fingerprintOf(r, false)).toBe(TidyDoneStore.fingerprintOf(tagged, false));
   expect(TidyDoneStore.fingerprintOf(r)).not.toBe(TidyDoneStore.fingerprintOf(tagged));
   expect(TidyDoneStore.fingerprintOf(r)).not.toBe(TidyDoneStore.fingerprintOf(copyRecipe(r, { title: 'Pies' })));
+});
+
+test('the fast hash gives what a BigInt per byte over TextEncoder gave, for any text', () => {
+  // The fingerprint as it was first written: the files on people's phones hold these values.
+  const slow = (text: string): bigint => {
+    let h = 0xcbf29ce484222325n;
+    for (const unit of new TextEncoder().encode(text)) h = ((h ^ BigInt(unit)) * 0x100000001b3n) & ((1n << 64n) - 1n);
+    return h;
+  };
+  const fixed = ['', 'a', 'Soup\u0001\u0001', 'Crème brûlée ½', 'Whisk — gently 🍳', '\ud83c', '\udf73x', 'a\ud83c', '\ud83c🍳', '￿ࠀ߿\u0080\u007f'];
+  for (const text of fixed) expect(fnv1a64(text), JSON.stringify(text)).toBe(slow(text));
+  // Every kind of UTF-16 unit, lone surrogates included, in short and long texts.
+  let seed = 7;
+  const next = (n: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const ranges: readonly (readonly [number, number])[] = [[0, 0x80], [0x80, 0x800], [0x800, 0xd800], [0xd800, 0xdc00], [0xdc00, 0xe000], [0xe000, 0x10000]];
+  for (let i = 0; i < 3000; i++) {
+    const units = Array.from({ length: next(i % 100 === 0 ? 3000 : 40) }, () => {
+      const [from, to] = ranges[next(ranges.length)]!;
+      return from + next(to - from);
+    });
+    const text = String.fromCharCode(...units);
+    expect(fnv1a64(text)).toBe(slow(text));
+  }
+});
+
+test('a fingerprint is worked out once for a recipe object, and again for an edited copy', () => {
+  const r = recipe('r', 'Pie', { steps: [step('Bake.')], tags: ['Dessert'] });
+  const first = [TidyDoneStore.fingerprintOf(r), TidyDoneStore.fingerprintOf(r, false)];
+  expect([TidyDoneStore.fingerprintOf(r), TidyDoneStore.fingerprintOf(r, false)]).toEqual(first);
+  expect(first[0]).not.toBe(first[1]);
+  const same = recipe('r', 'Pie', { steps: [step('Bake.')], tags: ['Dessert'] });
+  expect([TidyDoneStore.fingerprintOf(same), TidyDoneStore.fingerprintOf(same, false)]).toEqual(first);
+  expect(TidyDoneStore.fingerprintOf(copyRecipe(r, { title: 'Pies' }))).not.toBe(first[0]);
 });
 
 // ------------------------------------------------------------------------------------------------ one tap

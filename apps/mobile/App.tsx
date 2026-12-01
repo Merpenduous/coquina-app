@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -17,6 +17,8 @@ import { startNotifications } from './src/services/notifications';
 import { ScreenVisible, useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
+import { FreeNotePrompt } from './src/ui/FreeNotePrompt';
+import { BackupReminder } from './src/ui/BackupReminder';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { PacksScreen } from './src/ui/screens/PacksScreen';
 import { setPacksLink } from './src/ui/getActions';
@@ -25,7 +27,8 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
-import { FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
+import { familyDocs } from './src/services/advancedAccount';
+import { addOneToFamily, FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -37,7 +40,8 @@ import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
-import { BRAND, ON_BRAND, space, useTheme } from './src/ui/theme';
+import { BRAND, navBarInset, ON_BRAND, space, useTheme } from './src/ui/theme';
+import { AboveNavBar } from './src/ui/components';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -88,6 +92,8 @@ export default function App() {
   }, []);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
+  /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
+  const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
@@ -222,6 +228,10 @@ export default function App() {
         setAccount(false);
         return true;
       }
+      if (familyBoxItem !== null) {
+        setFamilyBoxItem(null);
+        return true;
+      }
       if (recipeId !== null) {
         setRecipeId(null);
         return true;
@@ -233,7 +243,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, starter, groupView, tidy, account, recipeId, tab]);
+  }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
   const addRecipe = useCallback(() => setEditor({ id: null }), []);
@@ -271,7 +281,7 @@ export default function App() {
 
   if (inFirstRun ?? !firstRunDone) {
     return (
-      <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: navBarInset }]}>
         <StatusBar style="auto" />
         <WelcomeScreen
           data={data}
@@ -286,7 +296,7 @@ export default function App() {
   }
   if (starter) {
     return (
-      <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: navBarInset }]}>
         <StatusBar style="auto" />
         <StarterScreen data={data} onDone={() => setStarter(false)} onClose={() => setStarter(false)} />
       </View>
@@ -374,10 +384,26 @@ export default function App() {
               reloadAsync().catch(() => {});
             }}
           />
+        ) : familyBoxItem !== null && cloud !== null ? (
+          <FamilyBoxRecipeScreen
+            data={data}
+            familyBox={cloud.familyBox}
+            item={familyBoxItem}
+            myUid={user?.uid ?? null}
+            isOwner={(() => {
+              const fid = cloud.familyBox.familyId;
+              return fid !== null && user !== null && FamilyOwners.ownerOf(familyDocs.value.get(fid) ?? null) === user.uid;
+            })()}
+            onBack={() => setFamilyBoxItem(null)}
+            onOpenOwn={(id) => {
+              setFamilyBoxItem(null);
+              setRecipeId(id);
+            }}
+          />
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} extra={(r) =>
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} addToFamily={cloud === null || !cloud.familyBox.active.value ? null : (r) => addOneToFamily(cloud.familyBox, r)} extra={(r) =>
               cloud === null ? null : (
                 <>
                   <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />
@@ -388,7 +414,7 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':
@@ -404,20 +430,26 @@ export default function App() {
     }
   };
 
+  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null;
   return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
+    // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
+    // bar), otherwise by the root's.
+    <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: tabsShown ? 0 : navBarInset }]}>
       <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} safety={cloud?.safety ?? null} />
       <RateLaterPrompt data={data} />
+      {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
+      <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null} onSeePacks={() => setPacks(true)} />
+      <BackupReminder data={data} paused={packs || cooking !== null} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
-        {krogerCart !== null && kroger !== null && <KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} />}
+        {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
-        {scan !== null && <BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} />}
+        {scan !== null && <AboveNavBar><BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
-        {packs && cloud !== null && <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} />}
+        {packs && cloud !== null && <AboveNavBar><PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} /></AboveNavBar>}
       </Modal>
       <View style={styles.fill}>
         {/* The tabs, kept alive under whatever is shown over them. */}
@@ -433,8 +465,8 @@ export default function App() {
         </View>
         {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
-      {recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && (
-        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer }]} accessibilityRole="tablist">
+      {tabsShown && (
+        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + space.sm : space.lg }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (

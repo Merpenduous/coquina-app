@@ -48,6 +48,13 @@ try {
         # Switching between the .dev and the store app changes the package: the store app starts the native project over.
         if ($Variant -eq 'development') { npx expo prebuild --platform android --no-install | Out-Null }
         else { npx expo prebuild --platform android --no-install --clean | Out-Null }
+        # CMake 3.31's ninja (1.12) understands long paths; 3.22's does not, and react-native-safe-area-context's
+        # codegen objects pass 260 characters even from D:\cqb (314 measured). Use the newest SDK CMake when present.
+        $cmake = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Android\Sdk\cmake') -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+        if ($cmake -and [version]$cmake.Name -ge [version]'3.31.0') {
+            Set-Content -Path android\local.properties -Encoding ascii -Value ("cmake.dir=" + ($cmake.FullName -replace '\\', '/' -replace ':', '\:'))
+        }
     } finally {
         Pop-Location
     }

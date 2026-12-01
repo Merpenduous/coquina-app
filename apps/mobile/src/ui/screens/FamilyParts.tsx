@@ -9,17 +9,20 @@ import {
   LocalDate,
   MealWishes,
   type DataContainer,
+  type FamilyBox,
+  type FamilyBoxItem,
   type FamilyService,
   type MealWish,
   type Recipe,
 } from '@coquina/core';
-import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { planDayLabel } from './AddToDay';
+import { planDayLabel } from './AddToDay';
+
 import { Icon } from '../icons';
 
 /** Me | family: one tap moves between your own plan and list and the family's (several families: pick which). */
@@ -158,6 +161,101 @@ export function FamilyRecipeScreen({ data, family, recipeId, onBack, onOpenOwn }
           }}
         />
       </ScrollView>
+    </View>
+  );
+}
+
+/** Todd's change (2026-12-01): "Add to family recipes" for one recipe, from its + menu. Returns what to tell the person. */
+export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Promise<string> {
+  try {
+    const s = await familyBox.add([recipe.id]);
+    if (s.added > 0) return 'Added to family recipes.';
+    if (s.updated > 0) return "Updated the family's copy.";
+    if (s.pending > 0) return "Sent to the family's owner for approval.";
+    if (s.duplicates.length > 0) return 'The family box already has this recipe from someone else.';
+    return "That didn't work. Try again.";
+  } catch (e) {
+    return e instanceof Error ? e.message : "That didn't work. Try again.";
+  }
+}
+
+/** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
+ * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
+ * The person who added it, or the family's owner, can remove it from the family box. */
+export function FamilyBoxRecipeScreen({ data, familyBox, item, myUid, isOwner, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void }) {
+  const t = useTheme();
+  const canRemove = isOwner || (myUid !== null && item.entry.by === myUid);
+  const remove = (): void =>
+    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () =>
+          familyBox.remove(item).then(onBack, (e: unknown) => Alert.alert("Couldn't remove it", e instanceof Error ? e.message : "That didn't work. Try again.")),
+      },
+    ]);
+  const units = useStateFlow(data.settings.unitSystem);
+  const [r, setR] = useState<Recipe | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setR(null);
+    setError(null);
+    familyBox.open(item).then(
+      (x) => live && setR(x),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : "That didn't work. Try again."),
+    );
+    return () => {
+      live = false;
+    };
+  }, [familyBox, item]);
+  // A recipe with the same name already in your box (pulled before, or your own): said, not stopped.
+  // Read once per recipe opened, not on every render.
+  const same = useMemo(() => data.recipes.all().some((x) => x.title.trim().toLowerCase() === item.entry.t.trim().toLowerCase()), [data, item]);
+  const pull = (): void => {
+    if (pulling) return;
+    setPulling(true);
+    familyBox.pull(item).then(
+      (saved) => onOpenOwn(saved.id),
+      (e: unknown) => {
+        setPulling(false);
+        Alert.alert("Couldn't pull it", e instanceof Error ? e.message : "That didn't work. Try again.");
+      },
+    );
+  };
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Family recipe" onBack={onBack} />
+      {error !== null ? (
+        <Empty title="This recipe is not available." body={error} />
+      ) : r === null ? (
+        <View style={{ padding: space.xl, alignItems: 'center' }}>
+          <ActivityIndicator color={t.primary} />
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
+          {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
+          <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
+          {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
+          <Text style={{ color: t.onSurfaceVariant }}>Added by {item.addedByName}.{item.entry.ph ? ' Its photo comes along.' : ''}</Text>
+          {canRemove && <Button label="Remove from family recipes" kind="outlined" onPress={remove} />}
+          <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
+          {r.ingredients.map((ing, i) => (
+            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+              • {displayFull(IngredientFormatter.display(ing, 1, units))}
+            </Text>
+          ))}
+          <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
+          {r.steps.map((x, i) => (
+            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+              {i + 1}. {x.text}
+            </Text>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }
