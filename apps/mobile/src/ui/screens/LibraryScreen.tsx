@@ -204,6 +204,9 @@ export function LibraryScreen({
     [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
   );
   const [sortMenu, setSortMenu] = useState(false);
+  // Todd (2026-12-01): "long press the group button in the top should pull up a list of groups". A tap still
+  // switches Me <-> Group; a long press lists My box, the family box and every group's box to jump straight to one.
+  const [boxMenu, setBoxMenu] = useState(false);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -220,8 +223,12 @@ export function LibraryScreen({
             {sharedBoxes.length > 0 && (
               <Pressable
                 onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
+                onLongPress={() => setBoxMenu(true)}
                 accessibilityRole="button"
                 accessibilityLabel={onShared ? 'Showing group recipes. Tap to show your own.' : 'Showing your recipes. Tap to show group recipes.'}
+                accessibilityHint="Long press to pick a group"
+                accessibilityActions={[{ name: 'longpress', label: 'Pick a group' }]}
+                onAccessibilityAction={(e) => e.nativeEvent.actionName === 'longpress' && setBoxMenu(true)}
                 hitSlop={8}
                 style={[styles.mePill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
               >
@@ -326,6 +333,14 @@ export function LibraryScreen({
         selected={sort}
         onPick={(s) => data.settings.setLibrarySort(s)}
         onClose={() => setSortMenu(false)}
+      />
+      <PickMenu
+        visible={boxMenu}
+        title="Show recipes from"
+        options={boxes.map((b) => ({ value: b.id, label: b.id === MY_BOX ? 'Me (my recipes)' : b.name }))}
+        selected={box.id}
+        onPick={(id) => setBoxId(id)}
+        onClose={() => setBoxMenu(false)}
       />
     </View>
   );
