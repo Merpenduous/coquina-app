@@ -48,24 +48,9 @@ import { BackBar, Button, Chip } from '../components';
 import { currentBox } from '../boxChoice';
 import { radius, space, useTheme } from '../theme';
 
-import { Checkbox } from '../faces';
+import { Checkbox, PickMenu } from '../faces';
 
 const GONE = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
-const READABLE: readonly string[] = [
-  'Recipe Keeper',
-  'Paprika',
-  'RecipeSage',
-  'Tandoor',
-  'Mealie',
-  'Plan to Eat (CSV)',
-  'Meal-Master',
-  'Copy Me That',
-  'MasterCook (MXP, MX2)',
-  'Living Cookbook (FDX)',
-  'Recipe web pages and data files',
-  'Plain text',
-  'Coquina exports',
-];
 
 const recipesText = (n: number): string => (n === 1 ? '1 recipe' : `${n} recipes`);
 const few = <T,>(list: readonly T[], n: number, text: (t: T) => string): string => list.slice(0, n).map(text).join('\n') + (list.length > n ? `\nand ${list.length - n} more` : '');
@@ -249,7 +234,7 @@ function previewOf(s: ImportSession, chosen: boolean, box: readonly Recipe[], le
 
 /** Learned formats read files up to this size (they read the whole text at once). */
 const LEARNED_MAX_BYTES = 8 << 20;
-const LEARN_FAILED = "Couldn't work out this file's layout. Try exporting it another way (JSON or CSV), or read it as plain text.";
+const LEARN_FAILED = "Couldn't work out this file's layout. Try exporting it another way, or read it as plain text.";
 
 /** The file's text, or null when it is too big or can't be read. */
 function textOf(path: string): string | null {
@@ -273,6 +258,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
   const sentBatch = useRef<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
   const [sentText, setSentText] = useState<string | null>(null);
+  const [boxMenu, setBoxMenu] = useState(false);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const canAsk = ai !== null && advancedOn;
   const t = useTheme();
@@ -643,16 +629,26 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
       body = (
         <ScrollView contentContainerStyle={styles.pad}>
           {state.kind === 'Start' && state.message !== null && <Note text={state.message} warn />}
-          {familyActive && (
-            <View style={{ gap: space.sm }}>
-              <Text style={{ color: t.onSurface, fontWeight: '700' }}>Import into</Text>
-              <View style={{ flexDirection: 'row', gap: space.sm }}>
-                <Chip label="My box" selected={dest === 'me'} onPress={() => setDest('me')} />
-                <Chip label="Family box" selected={dest === 'family'} onPress={() => setDest('family')} />
-              </View>
-              {dest === 'family' && <Small text="The recipes go into the family box (photos too), not into My box. If you're not the family's owner, they wait for the owner's approval." />}
-            </View>
-          )}
+          {/* Todd (2026-12-01): "at the top of import, give a button for 'select recipe box'". */}
+          <Pressable
+            onPress={() => setBoxMenu(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Recipe box: ${dest === 'family' ? 'Family box' : 'My box'}. Tap to choose.`}
+            style={[styles.boxButton, { borderColor: t.primary }]}
+          >
+            <Text style={{ color: t.onSurfaceVariant }}>Import into</Text>
+            <Text style={{ color: t.primary, fontWeight: '800', flex: 1 }}>{dest === 'family' ? 'Family box' : 'My box'}</Text>
+            <Text style={{ color: t.primary, fontWeight: '700' }}>Select recipe box</Text>
+          </Pressable>
+          {dest === 'family' && <Small text="The recipes go into the family box (photos too), not into My box. If you're not the family's owner, they wait for the owner's approval." />}
+          <PickMenu
+            visible={boxMenu}
+            title="Select recipe box"
+            options={familyActive ? [{ value: 'me', label: 'My box' }, { value: 'family', label: 'Family box' }] : [{ value: 'me', label: 'My box' }]}
+            selected={dest}
+            onPick={(v) => setDest(v as 'me' | 'family')}
+            onClose={() => setBoxMenu(false)}
+          />
           {history.interrupted !== null && (
             <Note bold="The last import didn't finish." text={`${history.interrupted}: Coquina was closed before it was saved, so nothing was added. You can import it again.`} warn />
           )}
@@ -677,12 +673,8 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
               ))}
             </>
           )}
-          <Heading text="What it can read" />
-          {READABLE.map((n) => (
-            <Text key={n} style={{ color: t.onSurface }}>
-              {n}
-            </Text>
-          ))}
+          {/* Todd (2026-12-01): no list of apps or formats here; people should try any file they have. */}
+          <Small text="Pick any file with recipes in it, from another recipe app or anywhere else. Coquina works out what is inside." />
           <Small text="Sharing a file to Coquina, or opening it with Coquina, works too. Nothing is sent anywhere while a file is read." />
         </ScrollView>
       );
@@ -994,6 +986,7 @@ function Note({ text, bold, warn }: { text: string; bold?: string; warn?: boolea
 }
 
 const styles = StyleSheet.create({
+  boxButton: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1.5, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 52 },
   thumb: { width: 56, height: 56, borderRadius: radius.sm },
   fill: { flex: 1 },
   pad: { padding: space.lg, gap: space.md },
