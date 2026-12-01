@@ -4,6 +4,7 @@
 // and back (start / stop).
 import {
   FamilyBox,
+  FamilyPhotos,
   PendingMoves,
   MutableStateFlow,
   AccountAgreements,
@@ -64,7 +65,7 @@ import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './meal
 import { firestoreCookTogetherRemote } from './cookTogetherRemote';
 import { firestoreSafetyRemote } from './safetyRemote';
 import { firestoreIdeasRemote } from './ideasRemote';
-import { setCloudPhotos } from '../ui/components';
+import { setCloudPhotos, setFamilyPhotos } from '../ui/components';
 import { audioOut } from '../../modules/coquina-voice';
 
 /** Cloud Functions region (FirebaseConfig.functionsRegion in the Flutter app). */
@@ -208,8 +209,9 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const signedInUid = new MutableStateFlow<string | null>(null);
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
   const familyPhotoEncoder = jpegPhotoEncoder(expoFiles);
+  const familyBoxRemote = firestoreFamilyBoxRemote();
   const familyBox = new FamilyBox({
-    remote: firestoreFamilyBoxRemote(),
+    remote: familyBoxRemote,
     family: family.family,
     uid: signedInUid,
     recipes: data.recipes,
@@ -220,6 +222,15 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     savePhoto: saveRecipePhotoBytes,
   });
   familyBox.start();
+  // Family box photos (Todd, 2026-12-01): fetched once through the server while shown, kept in the cache folder; a
+  // change of account (or signing out) empties that folder.
+  const familyPhotos = new FamilyPhotos(expoFiles, `${paths.cacheDir}/${FamilyPhotos.dirName}`, () => familyBoxRemote, () => familyBox.familyId);
+  setFamilyPhotos(familyPhotos);
+  let photosUid: string | null | undefined;
+  signedInUid.subscribe((u) => {
+    if (photosUid !== undefined && photosUid !== u) familyPhotos.clear();
+    photosUid = u;
+  });
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
   startAdvancedAccountSync(auth, data.settings);
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);

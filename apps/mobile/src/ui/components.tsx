@@ -1,5 +1,5 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
-import { FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type Recipe } from '@coquina/core';
+import { FamilyBoxLists, FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
@@ -29,6 +29,32 @@ export function setCloudPhotos(c: CloudPhotos | null): void {
   cloudPhotos = c;
 }
 
+/** Family box photos (set once the cloud exists): fetched once through the server, kept in the cache. */
+let familyPhotos: FamilyPhotos | null = null;
+export function setFamilyPhotos(f: FamilyPhotos | null): void {
+  familyPhotos = f;
+}
+
+/** A family box photo as an image source: a cached file, or a website photo's address. */
+const familySource = (p: string | null): ImageSourcePropType | null => (p === null ? null : { uri: /^https:\/\//i.test(p) ? p : `file://${p}` });
+
+/** A family box recipe's photo (FAMILY_PHOTO_REF): from the cache, else fetched while shown. */
+function useFamilyPhoto(id: string | null): ImageSourcePropType | null {
+  const [got, setGot] = useState<string | null>(() => (id === null || familyPhotos === null ? null : familyPhotos.cached(id)));
+  useEffect(() => {
+    if (id === null || familyPhotos === null) return setGot(null);
+    const here = familyPhotos.cached(id);
+    if (here !== null) return setGot(here);
+    setGot(null);
+    let live = true;
+    void familyPhotos.fetch(id).then((p) => live && setGot(p));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return familySource(got);
+}
+
 /** The local file of a backed-up photo for the backup zip: this phone's cached copy, else downloaded once (and kept in
  * the cache, so the screens and the next backup reuse it). null when signed out, offline or gone. */
 export function backedUpPhotoFile(ref: string): Promise<string | null> {
@@ -41,7 +67,9 @@ export function backedUpPhotoFile(ref: string): Promise<string | null> {
  * (CloudPhotos: downloaded while shown, kept in the cache), else null for the letter tile. */
 export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): ImageSourcePropType | null {
   const own = photoSource(recipe.photo);
-  const ref = own === null ? recipe.photoRef : null;
+  const familyId = own === null ? FamilyBoxLists.photoIdOf(recipe.photoRef) : null;
+  const family = useFamilyPhoto(familyId);
+  const ref = own === null && familyId === null ? recipe.photoRef : null;
   const [fetched, setFetched] = useState<string | null>(() => (ref === null || cloudPhotos === null ? null : cloudPhotos.cached(ref)));
   useEffect(() => {
     if (ref === null || cloudPhotos === null) return setFetched(null);
@@ -57,6 +85,7 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): Imag
     };
   }, [ref]);
   if (own !== null) return own;
+  if (familyId !== null) return family;
   return fetched === null ? null : { uri: `file://${fetched}` };
 }
 

@@ -1,7 +1,7 @@
 // Standalone family box on Firestore (core family/familyBox.ts): the titles at families/{fid}/familyBoxIndex, and the
 // callables in Merpenduous/coquina firebase/functions/familyRecipes.js for everything else (add, remove, one recipe,
 // copy all). The family's recipes themselves are never read straight from Firestore by a phone.
-import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type PendingFamilyRecipe } from '@coquina/core';
+import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
@@ -107,6 +107,25 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
         return typeof o?.id === 'string' && o.fields !== null && typeof o.fields === 'object' ? [{ id: o.id, fields: o.fields as Record<string, unknown> }] : [];
       });
       return { recipes, next: typeof d['next'] === 'string' ? d['next'] : null };
+    },
+
+    // Family box photos to show (familyBoxPhotos, up to 12 a call): {h, b} a stored JPEG, {u} a website photo.
+    async fetchPhotos(familyId, ids) {
+      const d = await call('familyBoxPhotos', { familyId, ids: [...ids] });
+      const raw = d['photos'] !== null && typeof d['photos'] === 'object' ? (d['photos'] as Record<string, unknown>) : {};
+      const out: Record<string, FamilyPhoto> = {};
+      for (const id of ids) {
+        const p = raw[id] as { h?: unknown; b?: unknown; u?: unknown } | undefined;
+        if (typeof p?.u === 'string') out[id] = { url: p.u };
+        else if (typeof p?.b === 'string') {
+          try {
+            out[id] = { jpeg: base64Bytes(p.b), hash: typeof p.h === 'string' ? p.h : '' };
+          } catch {
+            // not a photo
+          }
+        }
+      }
+      return out;
     },
 
     // The first version's list (families/{fid}/boxes/{uid}_{part}); a part that isn't there is refused, which is fine.
