@@ -23,6 +23,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
+import { GetActionsButton } from '../getActions';
 import { useObserved, useStateFlow } from '../hooks';
 import { ReportAnswerButton } from '../safetyUi';
 import { navBarInset, radius, space, useTheme } from '../theme';
@@ -300,6 +301,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
       <BackBar title={AdaptWords.title} onBack={() => !busy && onBack()} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {body}
+        <GetActionsButton />
       </ScrollView>
       <Modal visible={disclaimer !== null} transparent animationType="slide" onRequestClose={() => disclaimer?.(false)}>
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>

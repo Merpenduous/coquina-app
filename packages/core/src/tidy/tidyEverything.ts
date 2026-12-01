@@ -3,8 +3,9 @@
 // review at the end. Nothing changes until the review is applied; every change goes into Tidy up's undo list (one entry
 // per tool), and Undo here takes back all of them. The estimate (recipes and uses) shows before anything is sent.
 //
-// Order of the AI work: Clean up first, so Simplify reads the cleaned-up steps; then Organize; then Simplify (pass 1,
-// and for "Go further" passes 2 and 3 on the ones that are still changing). Order of the writes: Organize, then Clean
+// Order of the AI work: Clean up first, so Simplify reads the cleaned-up steps; then Organize; then Simplify, ONE pass
+// per recipe at the strength picked (Todd, 2026-11-30: "can't you simply be more aggressive in the first pass?").
+// Order of the writes: Organize, then Clean
 // up, then Simplify (simplified steps only: the recipe's own steps are never replaced). Each write checks the recipe
 // was not edited since it was sent, and Organize's check reads the title, which is why it goes before Clean up.
 //
@@ -25,12 +26,29 @@ import { CleanUpLogic, type CleanedText } from './cleanUp';
 import { OrganizeLogic, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
 
-/** The Simplify level: the same steps as on a recipe (Simplify, then up to two "Go further" passes). */
-export type SimplifyLevel = 'off' | 'light' | 'further';
+/**
+ * The Simplify strengths, the same three as the recipe page's Simplify menu (Todd, 2026-11-30: "Simplify should match
+ * the options when you are in the recipe itself"). Each is ONE answer from the original steps, so one use per recipe:
+ * Aggressive and Ruthless are the server's "pass" 2 and 3 (functions/lib/aiKinds.js), sent once instead of stacked.
+ */
+export type SimplifyStrength = 'simplify' | 'aggressive' | 'ruthless';
+export const SIMPLIFY_STRENGTHS: readonly { readonly strength: SimplifyStrength; readonly label: string; readonly note: string }[] = [
+  { strength: 'simplify', label: 'Simplify', note: 'About half as many steps, in plainer words. Every amount, time and temperature stays.' },
+  { strength: 'aggressive', label: 'Aggressive Simplify', note: 'Cuts harder: merges more steps and drops anything repeated or obvious.' },
+  { strength: 'ruthless', label: 'Ruthless Simplify', note: 'Only the actions, for a cook who knows the basics: no how-tos, pan sizes or tips.' },
+];
+/** A saved setting (or an older run's 'light' / 'further') back to a strength; anything else = null. */
+export const strengthOf = (saved: unknown): SimplifyStrength | null =>
+  saved === 'simplify' || saved === 'aggressive' || saved === 'ruthless' ? saved : saved === 'light' ? 'simplify' : saved === 'further' ? 'ruthless' : null;
+export const strengthLabel = (s: SimplifyStrength): string => SIMPLIFY_STRENGTHS.find((x) => x.strength === s)?.label ?? 'Simplify';
+/** The server's "pass" for a strength: 1 is the ordinary Simplify. */
+export const passFor = (s: SimplifyStrength): 1 | 2 | 3 => (s === 'aggressive' ? 2 : s === 'ruthless' ? 3 : 1);
+
+/** Tidy everything's Simplify choice: Off or one of the strengths. */
+export type SimplifyLevel = 'off' | SimplifyStrength;
 export const SIMPLIFY_LEVELS: readonly { readonly level: SimplifyLevel; readonly label: string; readonly note: string }[] = [
   { level: 'off', label: 'Off', note: 'Leaves the steps as they are.' },
-  { level: 'light', label: 'Simplify', note: 'Fewer, shorter steps. 1 use per recipe.' },
-  { level: 'further', label: 'Go further', note: 'As short as it can safely go, for cooks who know the basics. Up to 3 uses per recipe.' },
+  ...SIMPLIFY_STRENGTHS.map((x) => ({ level: x.strength, label: x.label, note: `${x.note} 1 use per recipe.` })),
 ];
 
 export type EverythingStage = 'PICK' | 'RUNNING' | 'REVIEW' | 'DONE';
@@ -50,19 +68,19 @@ export const isStaleSimplification = (simplified: number, original: number): boo
 export interface EverythingPlan {
   readonly cleanUp: readonly Recipe[];
   readonly organize: readonly Recipe[];
-  /** Recipes Simplify starts from scratch (pass 1). */
+  /** Recipes with no simplified steps yet. */
   readonly simplifyNew: readonly Recipe[];
-  /** "Go further" only: recipes already simplified on their own screen, which start at pass 2. */
+  /** Aggressive and Ruthless only: recipes already simplified on their own screen, redone from their own steps. */
   readonly simplifyHave: readonly Recipe[];
   readonly level: SimplifyLevel;
 }
 
 export const EverythingPlans = {
-  empty: (level: SimplifyLevel = 'light'): EverythingPlan => ({ cleanUp: [], organize: [], simplifyNew: [], simplifyHave: [], level }),
+  empty: (level: SimplifyLevel = 'simplify'): EverythingPlan => ({ cleanUp: [], organize: [], simplifyNew: [], simplifyHave: [], level }),
   recipes: (p: EverythingPlan): number => new Set([...p.cleanUp, ...p.organize, ...p.simplifyNew, ...p.simplifyHave].map((r) => r.id)).size,
   cleanUpUses: (p: EverythingPlan): number => p.cleanUp.filter((r) => TidyAi.canCleanUp(r)).length,
   organizeUses: (p: EverythingPlan): number => OrganizeLogic.usesFor(p.organize.length),
-  simplifyUses: (p: EverythingPlan): number => (p.level === 'off' ? 0 : p.level === 'light' ? p.simplifyNew.length : p.simplifyNew.length * 3 + p.simplifyHave.length * 2),
+  simplifyUses: (p: EverythingPlan): number => (p.level === 'off' ? 0 : p.simplifyNew.length + p.simplifyHave.length),
   /** The most it can cost. Uses that change nothing are given back by the server, so it is often less. */
   uses: (p: EverythingPlan): number => EverythingPlans.cleanUpUses(p) + EverythingPlans.organizeUses(p) + EverythingPlans.simplifyUses(p),
 };
@@ -83,7 +101,6 @@ export interface EverythingState {
   readonly plan: EverythingPlan;
   readonly readiness: AiReadiness | null;
   readonly phase: EverythingPhase;
-  readonly pass: number;
   readonly progress: readonly [number, number];
   readonly stopping: boolean;
   readonly cleanRows: readonly EvRow<CleanedText>[];
@@ -101,11 +118,10 @@ export interface EverythingState {
 const initialState = (o: Partial<EverythingState> = {}): EverythingState => ({
   stage: 'PICK',
   loaded: false,
-  level: 'light',
+  level: 'simplify',
   plan: EverythingPlans.empty(),
   readiness: null,
   phase: 'cleanUp',
-  pass: 1,
   progress: [0, 0],
   stopping: false,
   cleanRows: [],
@@ -145,8 +161,10 @@ export interface TidyEverythingDeps {
   /** Shared with the Clean up and Organize screens: a recipe this run looked at is done for those tools too. */
   readonly cleanUpDone?: TidyDoneStore;
   readonly organizeDone?: TidyDoneStore;
-  /** Simplify at each level ("Go further" done also counts as Simplify done). */
+  /** Simplify at each strength (a stronger one done also counts as the weaker ones done). furtherDone is Ruthless: it
+   * kept its old name and file from when "Go further" ended on the ruthless pass. */
   readonly simplifyDone?: TidyDoneStore;
+  readonly aggressiveDone?: TidyDoneStore;
   readonly furtherDone?: TidyDoneStore;
   /** A single Clean up or Organize run is going on (the two would send the same recipes twice). */
   readonly busyElsewhere?: () => boolean;
@@ -161,6 +179,7 @@ export class TidyEverythingController {
   readonly cleanUpDone: TidyDoneStore;
   readonly organizeDone: TidyDoneStore;
   readonly simplifyDone: TidyDoneStore;
+  readonly aggressiveDone: TidyDoneStore;
   readonly furtherDone: TidyDoneStore;
   private readonly data: DataContainer;
   private readonly tidyAi: TidyAi;
@@ -187,6 +206,7 @@ export class TidyEverythingController {
     this.cleanUpDone = deps.cleanUpDone ?? new TidyDoneStore(null, null, false);
     this.organizeDone = deps.organizeDone ?? new TidyDoneStore();
     this.simplifyDone = deps.simplifyDone ?? new TidyDoneStore(null, null, false);
+    this.aggressiveDone = deps.aggressiveDone ?? new TidyDoneStore(null, null, false);
     this.furtherDone = deps.furtherDone ?? new TidyDoneStore(null, null, false);
     this.busyElsewhere = deps.busyElsewhere ?? null;
     this.onMarked = deps.onMarked ?? null;
@@ -243,17 +263,29 @@ export class TidyEverythingController {
     const simplifyNew: Recipe[] = [];
     const simplifyHave: Recipe[] = [];
     if (level !== 'off') {
-      const store = level === 'further' ? this.furtherDone : this.simplifyDone;
+      const store = this.doneStore(level);
       for (const r of store.notDone(sorted)) {
         if (r.steps.length < 2) continue; // one step can't get any shorter
         const have = r.simplifiedSteps;
         const fresh = have !== null && have.length > 0 && !isStaleSimplification(have.length, r.steps.length);
         if (!fresh) simplifyNew.push(r);
-        else if (level === 'further') simplifyHave.push(r);
-        // light + already simplified on its own screen: nothing to do
+        else if (level !== 'simplify') simplifyHave.push(r);
+        // Simplify + already simplified on its own screen: nothing to do
       }
     }
     return { cleanUp: clean.filter((r) => TidyAi.canCleanUp(r)), organize, simplifyNew, simplifyHave, level };
+  }
+
+  private doneStore(s: SimplifyStrength): TidyDoneStore {
+    return s === 'ruthless' ? this.furtherDone : s === 'aggressive' ? this.aggressiveDone : this.simplifyDone;
+  }
+
+  /** Marks Simplify done at this strength and every weaker one. */
+  private markSimplified(s: SimplifyStrength, recipes: Iterable<Recipe>): void {
+    const list = [...recipes];
+    this.mark(this.simplifyDone, list);
+    if (s !== 'simplify') this.mark(this.aggressiveDone, list);
+    if (s === 'ruthless') this.mark(this.furtherDone, list);
   }
 
   setLevel(level: SimplifyLevel): void {
@@ -296,7 +328,6 @@ export class TidyEverythingController {
       ...s,
       stage: 'RUNNING',
       phase: 'cleanUp',
-      pass: 1,
       progress: [0, 0],
       stopping: false,
       error: null,
@@ -310,8 +341,8 @@ export class TidyEverythingController {
     return this.go(plan);
   }
 
-  private progressTo(phase: EverythingPhase, pass: number, done: number, total: number): void {
-    this.update((s) => ({ ...s, phase, pass, progress: [done, total] }));
+  private progressTo(phase: EverythingPhase, done: number, total: number): void {
+    this.update((s) => ({ ...s, phase, progress: [done, total] }));
   }
 
   /** Read again: the review compares against what was sent. */
@@ -336,7 +367,7 @@ export class TidyEverythingController {
       if (toClean.length > 0) {
         const run: AiRun<CleanedText> = await this.tidyAi.cleanUp(toClean, {
           keepGoing: this.keepGoing,
-          onProgress: (d, t) => this.progressTo('cleanUp', 1, d, t),
+          onProgress: (d, t) => this.progressTo('cleanUp', d, t),
           onStep: (soFar) => {
             this.cleaned = [...soFar.results];
             this.save(plan.level, false, this.usedSoFar + soFar.used);
@@ -352,7 +383,7 @@ export class TidyEverythingController {
       if (toOrganize.length > 0) {
         const run: AiRun<OrganizeSuggestion> = await this.tidyAi.organize(toOrganize, {
           keepGoing: this.keepGoing,
-          onProgress: (d, t) => this.progressTo('organize', 1, d, t),
+          onProgress: (d, t) => this.progressTo('organize', d, t),
           onStep: (soFar) => {
             this.organized = [...soFar.results];
             this.save(plan.level, false, this.usedSoFar + soFar.used);
@@ -379,48 +410,30 @@ export class TidyEverythingController {
   }
 
   private async simplifyAll(plan: EverythingPlan): Promise<string | null> {
+    if (plan.level === 'off') return null;
+    const level = plan.level;
     const originals = new Map(this.fresh([...plan.simplifyNew, ...plan.simplifyHave]).map((r) => [r.id, r] as const));
-    // The steps each recipe would show now: pass 1's answer, or the simplification it already had.
-    const current = new Map<string, readonly Step[]>();
-    const passes = plan.level === 'further' ? 3 : 1;
-    const pass = async (n: number, recipes: readonly Recipe[]): Promise<[string | null, Set<string>]> => {
-      if (recipes.length === 0) return [null, new Set()];
-      const run = await this.tidyAi.simplify(recipes, n, {
+    // One answer per recipe, from its own (cleaned-up) steps, at the strength picked: one use each.
+    const sent = [...plan.simplifyNew, ...plan.simplifyHave].flatMap((r) => {
+      const o = originals.get(r.id);
+      return o === undefined ? [] : [this.base(o)];
+    });
+    let stopped: string | null = null;
+    if (sent.length > 0) {
+      const run = await this.tidyAi.simplify(sent, passFor(level), {
         keepGoing: this.keepGoing,
-        onProgress: (d, t) => this.progressTo('simplify', n, d, t),
+        onProgress: (d, t) => this.progressTo('simplify', d, t),
         onStep: (soFar) => {
           this.take(originals, soFar.results);
           this.save(plan.level, false, this.usedSoFar + soFar.used);
         },
       });
       this.take(originals, run.results);
-      for (const [r, steps] of run.results) current.set(r.id, steps);
       this.skippedSoFar.push(...run.skipped);
       this.usedSoFar += run.used;
-      return [run.stopped, new Set(run.results.map(([r]) => r.id))];
-    };
-    const first = plan.simplifyNew.flatMap((r) => {
-      const o = originals.get(r.id);
-      return o === undefined ? [] : [this.base(o)];
-    });
-    let [stopped, moving] = await pass(1, first);
-    for (const r of plan.simplifyHave) {
-      const have = originals.get(r.id)?.simplifiedSteps ?? null;
-      if (have !== null) {
-        current.set(r.id, have);
-        moving.add(r.id);
-      }
+      stopped = run.stopped;
     }
-    // Only the ones a pass changed go on to the next (the recipe screen stops the same way).
-    for (let n = 2; n <= passes && stopped === null && moving.size > 0; n++) {
-      const next = [...moving].flatMap((id) => {
-        const o = originals.get(id);
-        return o === undefined ? [] : [copyRecipe(this.base(o), { steps: [...(current.get(id) ?? [])] })];
-      });
-      [stopped, moving] = await pass(n, next);
-    }
-    this.mark(this.simplifyDone, originals.values());
-    if (plan.level === 'further') this.mark(this.furtherDone, originals.values());
+    this.markSimplified(level, originals.values());
     return stopped;
   }
 
@@ -474,7 +487,7 @@ export class TidyEverythingController {
     };
     const steps = (j: unknown): Step[] | null => (Array.isArray(j) ? j.filter((s) => s !== null && typeof s === 'object').map((s) => stepFromJson(s)) : null);
     const lv = saved['level'];
-    const level: SimplifyLevel = lv === 'off' || lv === 'light' || lv === 'further' ? lv : 'light';
+    const level: SimplifyLevel = lv === 'off' ? 'off' : strengthOf(lv) ?? 'simplify';
     const used = saved['used'];
     const skipped: (readonly [string, string])[] = [];
     for (const it of Array.isArray(saved['skipped']) ? (saved['skipped'] as unknown[]) : []) {
@@ -547,6 +560,13 @@ export class TidyEverythingController {
     );
   }
 
+  /** Todd (2026-11-30): "Accept all": every suggestion in all three parts ticked, then applied, in one tap. */
+  acceptAllAndApply(): void {
+    if (this.flow.value.stage !== 'REVIEW' || this.flow.value.busy) return;
+    for (const part of ['cleanUp', 'organize', 'simplify'] as const) this.setAll(part, true);
+    this.applyAccepted();
+  }
+
   applyAccepted(): void {
     const s = this.flow.value;
     if (s.busy || s.stage !== 'REVIEW' || EverythingStates.accepted(s) === 0) return;
@@ -588,8 +608,7 @@ export class TidyEverythingController {
       this.mark(this.organizeDone, reviewed);
       if (s.level !== 'off') {
         const simpReviewed = reviewed.filter((r) => s.simplifyRows.some((it) => it.recipe.id === r.id));
-        this.mark(this.simplifyDone, simpReviewed);
-        if (s.level === 'further') this.mark(this.furtherDone, simpReviewed);
+        this.markSimplified(s.level, simpReviewed);
       }
       this.update((it) => ({ ...it, busy: false, stage: 'DONE', applied: { cleaned, organized, simplified, stale: [...new Set(stale)], batchIds: batches } }));
     } catch {
@@ -626,7 +645,7 @@ export class TidyEverythingController {
 
   /** "Start over": every recipe counts as new again for all three tools. */
   forgetDone(): void {
-    for (const d of [this.cleanUpDone, this.organizeDone, this.simplifyDone, this.furtherDone]) d.forgetAll();
+    for (const d of [this.cleanUpDone, this.organizeDone, this.simplifyDone, this.aggressiveDone, this.furtherDone]) d.forgetAll();
     this.onMarked?.();
     this.replan();
   }

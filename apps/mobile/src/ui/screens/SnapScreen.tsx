@@ -14,6 +14,7 @@ import { Intake } from '../../../modules/coquina-intake';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
 import { BackBar, Button } from '../components';
+import { GetActionsButton } from '../getActions';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
@@ -206,6 +207,7 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
           </View>
         )}
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>You check everything before it's saved. Amounts are never guessed: hard-to-read lines are marked [?].</Text>
+        <GetActionsButton />
       </ScrollView>
       <View style={{ padding: space.lg }}>
         <Button label={busy ? 'Reading…' : 'Read it'} onPress={() => void read()} kind={photos.length === 0 || busy ? 'outlined' : 'filled'} />
