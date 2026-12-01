@@ -389,6 +389,9 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     const made = { box, runs, opening };
     boxTidies.set(key, made);
     void box.start().then(() => {
+      // The box filled after the runs were made: read it again for the pick lists, not only the counts.
+      runs.organize.reloadRecipes();
+      runs.cleanUp.reloadRecipes();
       runs.organize.recount();
       runs.cleanUp.recount();
       runs.everything.replan();

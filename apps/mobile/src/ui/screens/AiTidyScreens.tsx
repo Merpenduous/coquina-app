@@ -477,7 +477,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
     children = (
       <>
         <Text style={{ color: t.onSurface }}>
-          Cleans up, organizes and simplifies every recipe that is new or edited since it was last tidied. It runs in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
+          <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe that is new or edited since it was last tidied, in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
         </Text>
         {simplifyOn && (
           <>
