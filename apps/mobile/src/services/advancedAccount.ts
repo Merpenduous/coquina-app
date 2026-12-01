@@ -25,11 +25,13 @@ export function startAdvancedAccountSync(auth: AuthService, settings: SettingsSt
   /** True while the account's switches are being copied onto this phone (those changes are not sent back up). */
   let applying = false;
 
-  const local = (): AdvancedAccount => ({ enabled: settings.advancedFeaturesChosen.value, off: settings.advancedOff.value });
+  const local = (): AdvancedAccount => ({ enabled: settings.advancedFeaturesChosen.value, off: settings.advancedOff.value, experience: settings.experienceHidden.value });
   const write = (a: AdvancedAccount): void => {
     if (uid === null) return;
     remote = a;
-    void setDoc(doc(db, `users/${uid}/settings/advanced`), { enabled: a.enabled, off: a.off, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {
+    // Experience (2026-12-01): the hidden list rides in the same doc; never chosen = no field written.
+    const fields = { enabled: a.enabled, off: a.off, ...(a.experience !== null ? { experience: a.experience } : {}), updatedAt: serverTimestamp() };
+    void setDoc(doc(db, `users/${uid}/settings/advanced`), fields, { merge: true }).catch(() => {
       remote = undefined; // offline or refused: the next change tries again
     });
   };
@@ -62,6 +64,7 @@ export function startAdvancedAccountSync(auth: AuthService, settings: SettingsSt
           try {
             if (settings.advancedFeaturesChosen.value !== a.enabled) settings.setAdvancedFeaturesEnabled(a.enabled);
             if (settings.advancedOff.value !== a.off) settings.setAdvancedOff(a.off);
+            if (a.experience !== null && settings.experienceHidden.value !== a.experience) settings.setExperienceHidden(a.experience);
           } finally {
             applying = false;
           }
@@ -73,11 +76,14 @@ export function startAdvancedAccountSync(auth: AuthService, settings: SettingsSt
     const up = (): void => {
       if (remote === undefined || applying) return;
       const now = local();
+      // An account that has an Experience choice and a phone that has none yet: the account's wins (applied above).
+      if (remote !== null && now.experience === null && remote.experience !== null) return;
       if (!AdvancedAccounts.same(remote, now)) write(now);
     };
     const a = settings.advancedFeaturesChosen.subscribe(up);
     const b = settings.advancedOff.subscribe(up);
-    stops.push(() => a.close(), () => b.close());
+    const c = settings.experienceHidden.subscribe(up);
+    stops.push(() => a.close(), () => b.close(), () => c.close());
 
     const familyStops = new Map<string, () => void>();
     stops.push(() => {

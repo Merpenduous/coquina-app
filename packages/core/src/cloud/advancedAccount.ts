@@ -5,11 +5,14 @@
 // family-wide switch (families/{fid}.advancedOff). These are the pure rules; apps/mobile/src/services/advancedAccount.ts
 // does the listening and writing.
 import { AdvancedFeatures } from './advancedFeature';
+import { Experience } from '../settings/experience';
 
 export interface AdvancedAccount {
   readonly enabled: boolean;
   /** The features switched off one by one, in the settings' stored form ('cleanUp,snap'; '' = none). */
   readonly off: string;
+  /** Experience (2026-12-01): the free features hidden, stored form; null = never chosen (the doc has no field). */
+  readonly experience: string | null;
 }
 
 export const AdvancedAccounts = {
@@ -17,10 +20,11 @@ export const AdvancedAccounts = {
   fromDoc(d: Record<string, unknown> | null | undefined): AdvancedAccount | null {
     if (d === null || d === undefined) return null;
     const off = typeof d['off'] === 'string' ? AdvancedFeatures.encode(AdvancedFeatures.parse(d['off'])) : '';
-    return { enabled: d['enabled'] !== false, off };
+    const experience = typeof d['experience'] === 'string' ? Experience.encodeHidden(Experience.parseHidden(d['experience'])) : null;
+    return { enabled: d['enabled'] !== false, off, experience };
   },
   same: (a: AdvancedAccount | null, b: AdvancedAccount | null): boolean =>
-    a === b || (a !== null && b !== null && a.enabled === b.enabled && a.off === b.off),
+    a === b || (a !== null && b !== null && a.enabled === b.enabled && a.off === b.off && a.experience === b.experience),
 };
 
 const joinedMs = (m: unknown): number => {

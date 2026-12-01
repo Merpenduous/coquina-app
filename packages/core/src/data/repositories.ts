@@ -41,8 +41,9 @@ import { PantryDraw, reconciled, withFraction, type PantryUse } from '../pantry/
 import { PhotoRefs } from '../photo/photoBackup';
 import { RecipePhotos } from '../tidy/duplicates';
 import { kx } from '../kotlin/jsonElement';
-import type { GroceryEntity, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
-import { PhotoNoteKinds } from './recipeDatabase';
+import type { CookLogEntity, GroceryEntity, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
+import { CookLogTable, PhotoNoteKinds } from './recipeDatabase';
+import { CookLabs, type CookLab } from '../cooking/cookLab';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
 
 // ---------------------------------------------------------------------------------------------- RecipeJson
@@ -56,6 +57,20 @@ export const RecipeJson = {
   decodeGrocery: (json: string): GroceryItem => groceryItemFromJson(JSON.parse(json)),
 };
 
+/** A cook_log row as a CookLog, with its lab notes when it has some (otherwise no lab key at all). */
+function withLab(e: CookLogEntity, labs: ReadonlyMap<string, string>): CookLog {
+  const c = cookLog(e.id, e.recipeId, e.cookedAt, { rating: e.rating, note: e.note, photo: e.photo });
+  const raw = labs.get(e.id);
+  if (raw === undefined) return c;
+  let lab: CookLab;
+  try {
+    lab = CookLabs.fromJson(JSON.parse(raw));
+  } catch {
+    return c;
+  }
+  return CookLabs.isEmpty(lab) ? c : { ...c, lab };
+}
+
 /** Kotlin CookLog: one cook of a recipe on this phone. */
 export interface CookLog {
   readonly id: string;
@@ -65,6 +80,8 @@ export interface CookLog {
   readonly rating: number | null;
   readonly note: string | null;
   readonly photo: string | null;
+  /** Cooking lab (2026-12-01): set only when this cook has notes (cook_lab table; the backup's `lab`). */
+  readonly lab?: CookLab | null;
 }
 
 export const cookLog = (id: string, recipeId: string, cookedAt: number, f: Partial<Pick<CookLog, 'rating' | 'note' | 'photo'>> = {}): CookLog => ({
@@ -487,10 +504,11 @@ export class RecipeRepository {
   }
 
   /** ease (1.0.5): kept on the recipe like the stars. makeSeconds (1.0.29): this cook's time, added to the average. */
-  logCook(log: CookLog, o: { ease?: number | null; makeSeconds?: number | null } = {}): void {
+  logCook(log: CookLog, o: { ease?: number | null; makeSeconds?: number | null } = {}): string {
+    const id = kotlinIsBlank(log.id) ? newId() : log.id;
     this.db.transaction(() => {
       this.db.cookLog.upsert({
-        id: kotlinIsBlank(log.id) ? newId() : log.id, recipeId: log.recipeId, cookedAt: log.cookedAt, rating: log.rating, note: log.note,
+        id, recipeId: log.recipeId, cookedAt: log.cookedAt, rating: log.rating, note: log.note,
         photo: log.photo, photoRef: null, ownerUid: this.outbox.owner,
       });
       this.update(log.recipeId, (it) =>
@@ -499,14 +517,32 @@ export class RecipeRepository {
           o.makeSeconds ?? null,
         ),
       );
+      if (!CookLabs.isEmpty(log.lab)) this.db.cookLab.put(id, JSON.stringify(CookLabs.toJson(log.lab!)));
     });
+    return id;
   }
 
-  /** Todd's change (1.0.15): every cook on this phone (Export my recipes), oldest first. */
+  /** Todd's change (1.0.15): every cook on this phone (Export my recipes), oldest first. Cooking lab notes ride along. */
   allCooks(): CookLog[] {
-    return [...this.db.cookLog.all()]
-      .sort((a, b) => a.cookedAt - b.cookedAt)
-      .map((e) => cookLog(e.id, e.recipeId, e.cookedAt, { rating: e.rating, note: e.note, photo: e.photo }));
+    const labs = this.db.cookLab.all();
+    return [...this.db.cookLog.all()].sort((a, b) => a.cookedAt - b.cookedAt).map((e) => withLab(e, labs));
+  }
+
+  /** Cooking lab (2026-12-01): a recipe's cooks, newest first, with their notes; again after every change. */
+  observeCooks(recipeId: string, onValue: (cooks: CookLog[]) => void): Closeable {
+    return this.db.watch(
+      ['cook_log', 'cook_lab'],
+      () => {
+        const labs = this.db.cookLab.all();
+        return this.db.select(CookLogTable, 'SELECT * FROM cook_log WHERE recipeId = ? ORDER BY cookedAt DESC', [recipeId]).map((e) => withLab(e, labs));
+      },
+      onValue,
+    );
+  }
+
+  /** Cooking lab: one cook's notes; empty notes remove them. */
+  setCookLab(cookId: string, lab: CookLab): void {
+    this.db.cookLab.put(cookId, CookLabs.isEmpty(lab) ? null : JSON.stringify(CookLabs.toJson(lab)));
   }
 
   /** Todd's change (1.0.15): cooks brought in by an import, as they were. One whose id is taken gets a new id. */
@@ -519,6 +555,7 @@ export class RecipeRepository {
         const id = kotlinIsBlank(c.id) || here.has(c.id) ? newId() : c.id;
         here.add(id);
         this.db.cookLog.upsert({ id, recipeId: c.recipeId, cookedAt: c.cookedAt, rating: c.rating, note: c.note, photo: c.photo, photoRef: null, ownerUid: this.outbox.owner });
+        if (!CookLabs.isEmpty(c.lab)) this.db.cookLab.put(id, JSON.stringify(CookLabs.toJson(c.lab!)));
         added++;
       }
     });

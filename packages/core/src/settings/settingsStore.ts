@@ -120,6 +120,8 @@ export const SettingsKeys = {
   backupNudgedAt: 'backup_nudged_at',
   defaultBox: 'default_box',
   simplifiedBy: 'simplified_by',
+  experienceHidden: 'experience_hidden',
+  featureUsage: 'feature_usage',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -363,6 +365,15 @@ export class SettingsStore {
   setLastBackupAt = (epochMillis: number): void => this.put(SettingsKeys.lastBackupAt, pref.long(epochMillis));
   readonly backupNudgedAt = this.view((p) => PrefRead.long(p, SettingsKeys.backupNudgedAt));
   setBackupNudgedAt = (epochMillis: number): void => this.put(SettingsKeys.backupNudgedAt, pref.long(epochMillis));
+
+  /** Todd (2026-12-01, Experience): the free features hidden (settings/experience.ts stored form). Null = never chosen
+   * (nothing hidden, and first start may ask "How do you use Coquina?"); '' = chosen, nothing hidden. */
+  readonly experienceHidden = this.view((p) => PrefRead.string(p, SettingsKeys.experienceHidden));
+  setExperienceHidden = (names: string | null): void => this.put(SettingsKeys.experienceHidden, names === null ? null : pref.string(names));
+
+  /** The tidy-up suggestion's counts, per phone and never sent (settings/experience.ts FeatureUsage). */
+  featureUsage = (): string | null => PrefRead.string(this.p, SettingsKeys.featureUsage);
+  setFeatureUsage = (json: string): void => this.put(SettingsKeys.featureUsage, pref.string(json));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

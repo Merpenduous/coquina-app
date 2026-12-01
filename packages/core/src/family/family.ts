@@ -349,6 +349,27 @@ export interface FamilyChoice {
 export const familyChoice = (id: string, name: string): FamilyChoice => ({ id, name });
 
 /** Firestore + the callables (FirestoreFamilyRemote), or FakeFamilyRemote in tests. */
+/**
+ * Friend Group (Todd, 2026-12-01: "functionally a family group, but no one can limit or use each other's advanced
+ * features", then "Friend Group doesn't share meal plan or grocery list (only recipe box)"): a families/{fid} doc with
+ * kind 'friends'. It shares only its recipe box (the same family box callables, named by its id), sits beside the
+ * person's family in familyMembers/{uid}.friendGroupIds, and is never the current family. Joining one with a code goes
+ * through joinFamily like a family, which answers with kind 'friends'.
+ */
+export interface JoinedFriendGroup {
+  readonly friends: true;
+  readonly familyId: string;
+  readonly name: string;
+}
+
+export const FriendGroups = {
+  KIND: 'friends',
+  /** Is a families/{fid} doc a friend group? */
+  isFriends: (d: Readonly<Record<string, unknown>> | null | undefined): boolean => !!d && d['kind'] === 'friends',
+  /** What a join answered, as a name (a family's or a friend group's). */
+  nameOf: (j: string | JoinedFriendGroup): string => (typeof j === 'string' ? j : j.name),
+} as const;
+
 export interface FamilyRemote {
   /** uid's family (null = in none), called again on every change. Close to stop. */
   listenFamily(uid: string, onFamily: (f: Family | null) => void, onError: (e: Error) => void): Closeable;
@@ -366,8 +387,8 @@ export interface FamilyRemote {
   inviteByEmail(familyId: string, email: string): Promise<void>;
   /** Deletes an invite addressed to you (joined, or "No thanks"). */
   dismissInvite(inviteId: string): Promise<void>;
-  /** Returns the family's name. */
-  join(code: string): Promise<string>;
+  /** Returns the family's name, or the friend group joined (a friend group's code, 2026-12-01). */
+  join(code: string): Promise<string | JoinedFriendGroup>;
   /** uid omitted = leave yourself. Todd's change (1.0.41): familyId = which family (default the current one). */
   leave(f?: { uid?: string | null; familyId?: string | null }): Promise<void>;
   /** Todd's change (1.0.41): every family uid is in (familyMembers/{uid}.familyIds), with names, on every change. */

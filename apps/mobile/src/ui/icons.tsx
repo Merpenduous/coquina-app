@@ -17,6 +17,7 @@ const GLYPHS = {
   flag_outlined: 61563,
   groups_rounded: 63432,
   home_rounded: 63477,
+  insights_rounded: 63520,
   lightbulb_outline_rounded: 63572,
   local_shipping_rounded: 63615,
   more_vert_rounded: 63708,

@@ -1,7 +1,7 @@
 // Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
 import { AuthMessages, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
-import { MutableStateFlow } from '@coquina/core';
+import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow } from '@coquina/core';
 
 /** No cloud: nobody blocked. */
 const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
@@ -25,6 +25,7 @@ import { strengthLabel, strengthOf } from './SimplifyMenu';
 import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
 import { DefaultBoxRow } from './DefaultBoxRow';
+import { EXPERIENCE_TITLE, ExperienceScreen, useHidden } from './ExperienceScreen';
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
  * It used to say "2.0.0 (1000)" whatever was installed, which hid whether a phone was on a build that takes updates.
@@ -81,6 +82,11 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   /** Settings > Family; opened at once by a family invite link. */
+  const [experienceOpen, setExperienceOpen] = useState(false);
+  const experienceHidden = useHidden(data);
+  const experienceOff = useStateFlow(data.settings.advancedOff);
+  const experienceAdvanced = useStateFlow(data.settings.advancedFeaturesChosen);
+  const experiencePreset = Experience.presetOf({ hidden: experienceHidden, advanced: experienceAdvanced, advancedOff: AdvancedFeatures.parse(experienceOff) });
   const [familyOpen, setFamilyOpen] = useState(() => familyOnly || cloud?.family.pendingCode.value != null);
   /** Todd's change (1.0.15): Settings > Export my recipes. */
   const [exportOpen, setExportOpen] = useState(false);
@@ -102,6 +108,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   };
 
   if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
+  if (experienceOpen) return <ExperienceScreen data={data} onBack={() => setExperienceOpen(false)} />;
   if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} groups={cloud.groups} startAtFamily={familyOnly} onBack={() => (familyOnly ? onBack() : setFamilyOpen(false))} />;
 
   return (
@@ -179,6 +186,16 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
             <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
+        {/* Experience (Todd, 2026-12-01): "How do you use Coquina?", and every switch it sets. */}
+        <Pressable onPress={() => setExperienceOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPERIENCE_TITLE}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+              {experiencePreset !== null ? EXPERIENCE_PRESETS.find((p) => p.id === experiencePreset)?.label : 'Custom'}: choose what the app shows, and hide the rest.
+            </Text>
+          </View>
+          <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
+        </Pressable>
         {cloud !== null && user !== null && <DefaultBoxRow data={data} cloud={cloud} />}
         <Pressable onPress={() => setExportOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>

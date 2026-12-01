@@ -219,7 +219,12 @@ export function firestoreFamilyRemote(now: () => number = () => Date.now()): Fam
 
     async join(code) {
       const d = await call('joinFamily', { code, keep: true });
-      const name = d !== null && typeof d === 'object' ? (d as Record<string, unknown>)['name'] : null;
+      const o = d !== null && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+      const name = o['name'];
+      // 2026-12-01: a friend group's code joins that group (it sits beside the family; services/friendGroups.ts).
+      if (o['kind'] === 'friends' && typeof o['familyId'] === 'string') {
+        return { friends: true as const, familyId: o['familyId'], name: typeof name === 'string' ? name : 'the group' };
+      }
       return typeof name === 'string' ? name : 'the family';
     },
 

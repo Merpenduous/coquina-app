@@ -148,3 +148,6 @@ export * from './billing/demoContent';
 export * from './account/accountDeleter';
 export * from './importer/learned/learnedFormat';
 export * from './importer/shareInbox';
+export * from './library/collectionStats';
+export * from './settings/experience';
+export * from './cooking/cookLab';
