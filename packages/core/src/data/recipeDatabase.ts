@@ -106,6 +106,8 @@ export const PhotoNoteKinds = {
   HOLD: 'HOLD',
   /** The account's cook docs were read at `at`. */
   COOKS_READ: 'COOKS_READ',
+  /** The clean-up last asked the server for the whole box at `at` (it does so at most once a week). */
+  SWEPT: 'SWEPT',
 } as const;
 
 export interface LastCooked {
