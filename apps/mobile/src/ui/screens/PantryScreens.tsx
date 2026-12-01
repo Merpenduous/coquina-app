@@ -38,6 +38,7 @@ import { Icon } from '../icons';
 import { useObserved, useScreenVisible, useStateFlow } from '../hooks';
 import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
+import { RowList } from '../rowList';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
 
@@ -389,9 +390,8 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
           />
         </View>
       )}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 96, gap: 2 }} keyboardShouldPersistTaps="handled">
-        {body()}
-      </ScrollView>
+      {/* Only the rows near the screen are built (rowList.tsx): a big pantry no longer lays out every item at once. */}
+      <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 96, gap: 2 }}>{body()}</RowList>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan into the pantry" style={[styles.fab, { backgroundColor: t.primary }]}>
           <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
