@@ -36,7 +36,7 @@ export class AiBackedRecipeAi implements RecipeAi {
     const answer = await this.gateway.ask('SIMPLIFY', payload);
     if (answer.kind !== 'Ok') return null;
     const steps = AiBackedRecipeAi.parseSteps(answer.text);
-    if (steps === null || steps.length === 0 || steps.length > current.length) return null;
+    if (steps === null || !AiBackedRecipeAi.acceptableStepCount(current.length, steps.length)) return null;
     if (norm(steps) === norm(current)) return null;
     return StepLinker.link(recipe.ingredients, steps);
   }
@@ -55,7 +55,9 @@ export class AiBackedRecipeAi implements RecipeAi {
 
   /** Same rule as the server's `sensibleStepCount` (functions/lib/model.js). */
   static acceptableStepCount(original: number, simplified: number): boolean {
-    return (original <= 0 && simplified >= 1) || (simplified >= 1 && simplified <= original && !(original >= 4 && simplified < 2));
+    // Todd 2026-12-01: 1 to 3 long steps may become up to 5 short ones (the server's stepRange).
+    const most = original <= 3 ? 5 : original;
+    return (original <= 0 && simplified >= 1) || (simplified >= 1 && simplified <= most && !(original >= 4 && simplified < 2));
   }
 
   /** {"title", "ingredients": [raw lines], "steps": [step text]} (kotlinx's compact text). */
