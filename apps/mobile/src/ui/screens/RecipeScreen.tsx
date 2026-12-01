@@ -3,6 +3,7 @@
 import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type MealSlot, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
+import { SimplifyPrep } from '@coquina/core';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
@@ -160,7 +161,10 @@ export function RecipeScreen({
       // On the flash above Start cooking, where it is seen: a note at the foot of the page went unnoticed.
       setFlash("Couldn't simplify this recipe right now. No AI help was used.");
     };
-    const job = pass === null ? ai.simplify(recipe) : ai.simplifyFurther(recipe, recipe.steps, pass);
+    // Todd 2026-12-01 (item 7): imported junk is taken out of the copy Simplify reads (free, on this phone).
+    const forAi = SimplifyPrep.forAi(recipe);
+    const job = (pass === null ? ai.simplify(forAi) : ai.simplifyFurther(forAi, forAi.steps, pass))
+      .then((st) => (st === null ? null : SimplifyPrep.relink(recipe, st)));
     void job
       .then((st) => {
         if (st === null) return failed();

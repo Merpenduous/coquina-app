@@ -6,10 +6,10 @@
 import type { AiGateway } from '../cloud/cloudContracts';
 import { kx, KxArray, KxLiteral, KxObject, type JsonElement } from '../kotlin/jsonElement';
 import { kotlinIsBlank, kotlinTrim } from '../kotlin/strings';
-import type { Recipe } from '../model/models';
+import { copyRecipe, type Recipe } from '../model/models';
 import { step, type Step } from '../model/units';
 import { StepLinker } from '../parse/parsing';
-import { fakeRecipeAi, type CleanUpResult, type RecipeAi } from './fakeRecipeAi';
+import { FakeRecipeAi, fakeRecipeAi, type CleanUpResult, type RecipeAi } from './fakeRecipeAi';
 
 const norm = (s: readonly Step[]): string => s.map((it) => it.text.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|');
 
@@ -100,3 +100,18 @@ export class AiBackedRecipeAi implements RecipeAi {
     return steps.length === 0 ? null : steps;
   }
 }
+
+/**
+ * Todd 2026-12-01 (item 7): Simplify on the recipe page first takes out imported junk ("Advertisement", "Jump to
+ * recipe", "Print", stray spacing), as Tidy everything cleans before it simplifies. It runs on this phone with the
+ * offline clean-up rules, so it is free, and only the copy sent to Simplify is cleaned: the recipe itself is not
+ * changed. The answer is linked back to the recipe's own ingredient list, since a junk ingredient line may be gone
+ * from the copy and the step-to-ingredient links count by position.
+ */
+export const SimplifyPrep = {
+  forAi(r: Recipe): Recipe {
+    const c = FakeRecipeAi.cleanUpSync(r).recipe;
+    return copyRecipe(r, { title: c.title, ingredients: c.ingredients, steps: c.steps.length > 0 ? c.steps : r.steps });
+  },
+  relink: (r: Recipe, steps: readonly Step[]): Step[] => StepLinker.link(r.ingredients, steps),
+};
