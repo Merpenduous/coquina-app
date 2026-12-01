@@ -69,6 +69,44 @@ public class CoquinaIntakeModule: Module {
         }
       }
     }
+
+    /// Snap, from 2.0.0 (1011): the text line by line with where each line sits (as the Android half). Vision answers
+    /// in lines, so each line is its own block. Boxes are 0..1 of the photo with a TOP-left origin (Vision's is bottom-left).
+    AsyncFunction("readTextLines") { (path: String, promise: Promise) in
+      guard let image = UIImage(contentsOfFile: CoquinaIntakeModule.plainPath(path)), let cg = image.cgImage else {
+        promise.reject("ocr", "no readable image")
+        return
+      }
+      let request = VNRecognizeTextRequest { req, error in
+        if let error = error {
+          promise.reject("ocr", "\(error)")
+          return
+        }
+        var lines: [[String: Any]] = []
+        for (i, o) in (req.results as? [VNRecognizedTextObservation] ?? []).enumerated() {
+          guard let text = o.topCandidates(1).first?.string else { continue }
+          let b = o.boundingBox
+          lines.append([
+            "text": text,
+            "block": i,
+            "left": Double(max(0, min(1, b.minX))),
+            "top": Double(max(0, min(1, 1 - b.maxY))),
+            "right": Double(max(0, min(1, b.maxX))),
+            "bottom": Double(max(0, min(1, 1 - b.minY))),
+          ])
+        }
+        promise.resolve(lines)
+      }
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = true
+      DispatchQueue.global(qos: .userInitiated).async {
+        do {
+          try VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:]).perform([request])
+        } catch {
+          promise.reject("ocr", "\(error)")
+        }
+      }
+    }
   }
 
   /// A path or a file: URL, as a plain path.

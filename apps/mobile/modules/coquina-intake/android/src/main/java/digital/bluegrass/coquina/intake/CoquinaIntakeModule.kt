@@ -98,6 +98,52 @@ class CoquinaIntakeModule : Module() {
       }
     }
 
+    /**
+     * Snap, from 2.0.0 (1011): the text in a photo line by line WITH where each line sits, so the app can keep the
+     * cookbook page's own column (a facing page, a shop background) and pair labels with values side by side.
+     * Each line: {text, block (ML Kit's block index), left, top, right, bottom (0..1 of the photo, top-left origin)}.
+     */
+    AsyncFunction("readTextLines") { path: String, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("ocr", "no context", null)
+        return@AsyncFunction
+      }
+      try {
+        val image = InputImage.fromFilePath(context, Uri.fromFile(File(path)))
+        val w = image.width.toDouble().coerceAtLeast(1.0)
+        val h = image.height.toDouble().coerceAtLeast(1.0)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(image)
+          .addOnSuccessListener { text ->
+            val lines = mutableListOf<Map<String, Any>>()
+            text.textBlocks.forEachIndexed { b, block ->
+              for (line in block.lines) {
+                val box = line.boundingBox ?: continue
+                lines.add(
+                  mapOf(
+                    "text" to line.text,
+                    "block" to b,
+                    "left" to (box.left / w).coerceIn(0.0, 1.0),
+                    "top" to (box.top / h).coerceIn(0.0, 1.0),
+                    "right" to (box.right / w).coerceIn(0.0, 1.0),
+                    "bottom" to (box.bottom / h).coerceIn(0.0, 1.0),
+                  ),
+                )
+              }
+            }
+            promise.resolve(lines)
+            recognizer.close()
+          }
+          .addOnFailureListener { e ->
+            promise.reject("ocr", e.javaClass.simpleName, null)
+            recognizer.close()
+          }
+      } catch (e: Exception) {
+        promise.reject("ocr", e.javaClass.simpleName, null)
+      }
+    }
+
     /** Cancels unique work by name and work by tag. False when there is no context yet. */
     Function("cancelLegacyWork") { names: List<String>, tags: List<String> ->
       val context = appContext.reactContext ?: return@Function false

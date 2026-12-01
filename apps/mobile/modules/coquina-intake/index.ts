@@ -10,6 +10,8 @@ interface NativeIntake {
   cancelLegacyWork(names: string[], tags: string[]): boolean;
   prepareJpeg(inPath: string, outPath: string, quarterTurns: number, crop: number[], maxSide: number, quality: number): Promise<boolean>;
   readText(path: string): Promise<string>;
+  /** From 2.0.0 (1011). */
+  readTextLines?(path: string): Promise<TextLine[]>;
   /** Android: writes under the app's data folder outside files/ and cache/, which expo-file-system refuses. */
   privateMkdirs?(path: string): void;
   privateCopy?(from: string, to: string): void;
@@ -25,6 +27,17 @@ interface NativeIntake {
 export interface SharedFile {
   readonly uri: string;
   readonly name: string;
+}
+
+/** One line of text read from a photo: its box is 0..1 of the photo, top-left origin. `block` groups lines that
+ * Android's ML Kit read as one block; on iPhone every line is its own block. */
+export interface TextLine {
+  readonly text: string;
+  readonly block: number;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
 }
 
 export type CopiedFile = { readonly kind: 'ok'; readonly path: string; readonly name: string } | { readonly kind: 'tooBig' } | { readonly kind: 'failed' };
@@ -102,6 +115,17 @@ export const Intake = {
     if (native === null) return null;
     try {
       return (await native.readText(path)) ?? '';
+    } catch {
+      return null;
+    }
+  },
+
+  /** Snap: the text in a photo line by line, with where each line sits; null when the phone can't (a build before
+   * 1011, or reading failed). Nothing uses it yet: the cookbook page column logic comes over the air. */
+  async readTextLines(path: string): Promise<readonly TextLine[] | null> {
+    if (native?.readTextLines === undefined) return null;
+    try {
+      return await native.readTextLines(path);
     } catch {
       return null;
     }
