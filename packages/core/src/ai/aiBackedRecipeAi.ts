@@ -10,6 +10,7 @@ import type { Recipe } from '../model/models';
 import { step, type Step } from '../model/units';
 import { StepLinker } from '../parse/parsing';
 import { fakeRecipeAi, type CleanUpResult, type RecipeAi } from './fakeRecipeAi';
+import { StandardizeIngredients, type StandardizeAnswer } from './standardizeIngredients';
 
 const norm = (s: readonly Step[]): string => s.map((it) => it.text.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|');
 
@@ -51,6 +52,12 @@ export class AiBackedRecipeAi implements RecipeAi {
 
   substitute(ingredientName: string): Promise<string | null> {
     return this.local.substitute(ingredientName);
+  }
+
+  /** Todd 2026-12-01 (item 8): one use on the server; nothing changes until the person saves the review. */
+  async standardizeIngredients(recipe: Recipe): Promise<StandardizeAnswer> {
+    const answer = await this.gateway.ask('STANDARDIZE', StandardizeIngredients.payload(recipe));
+    return StandardizeIngredients.answer(recipe, answer);
   }
 
   /** Same rule as the server's `sensibleStepCount` (functions/lib/model.js). */

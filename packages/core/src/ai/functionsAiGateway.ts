@@ -85,7 +85,7 @@ export interface AiServerStatus extends AiGateway {
 }
 
 /** 0.2.11's kinds: a server from before them refuses the kind (Todd's 1.0.21: adapt too). */
-const NEW_KINDS: ReadonlySet<AiKind> = new Set<AiKind>(['ORGANIZE', 'TIDY', 'TIDY_BATCH', 'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE']);
+const NEW_KINDS: ReadonlySet<AiKind> = new Set<AiKind>(['ORGANIZE', 'TIDY', 'TIDY_BATCH', 'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE', 'STANDARDIZE']);
 
 export class FunctionsAiGateway implements AiServerStatus {
   static readonly aiRequest = 'aiRequest';
@@ -231,6 +231,8 @@ export class FunctionsAiGateway implements AiServerStatus {
         return 'adapt';
       case 'ADAPT_SAVE':
         return 'adaptsave';
+      case 'STANDARDIZE':
+        return 'standardize';
     }
   }
 }

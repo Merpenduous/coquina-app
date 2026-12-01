@@ -5,6 +5,7 @@
 // Regex notes, as in the Dart port: Java `\s` is ASCII only (JavaRegex.whitespace), Java `.` is JavaRegexExt.dot, Java
 // `\b` is JavaRegexExt.wordBoundary (needs the `u` flag), and Kotlin IGNORE_CASE patterns spell every letter as a class
 // (ci / ignoreCaseLetter) and run case-sensitively. Kotlin's inline `(?-i:[a-z])` is then simply `[a-z]`.
+import type { StandardizeAnswer } from './standardizeIngredients';
 import { GroceryMerger } from '../grocery/merger';
 import {
   containsIgnoreCase,
@@ -55,6 +56,9 @@ export interface RecipeAi {
   suggestTags(r: Recipe): Promise<string[]>;
   /** One-line substitution for an ingredient the user is out of, or null. */
   substitute(ingredientName: string): Promise<string | null>;
+  /** Todd 2026-12-01 (item 8): the ingredient list in the house style and order of use (1 use, server only). Absent =
+   * not offered (the offline rules have no Standardize). */
+  standardizeIngredients?(r: Recipe): Promise<StandardizeAnswer>;
 }
 
 /** Recipe.effectiveTotalMinutes: prep + cook when total is missing (Kotlin Int). */
