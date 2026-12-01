@@ -6,6 +6,7 @@ import { CollectionStatsOf, TimeMachine, type DataContainer, type Recipe, type T
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BackBar, Chip, Empty, RecipeTile } from '../components';
+import { CollectionsPane } from './CollectionsPane';
 import { useObserved } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Text } from '../typography';
@@ -28,7 +29,7 @@ export function CollectionScreen({
 }) {
   const t = useTheme();
   const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
-  const [view, setView] = useState<'dashboard' | 'time'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'time' | 'folders'>('dashboard');
   // The log is read when the screen opens (and again when the recipes change), like Export my recipes does.
   const cooks = useMemo(() => (recipes === null ? [] : data.recipes.allCooks()), [data, recipes]);
   return (
@@ -37,11 +38,14 @@ export function CollectionScreen({
       <View style={styles.switcher}>
         <Chip label="Dashboard" selected={view === 'dashboard'} onPress={() => setView('dashboard')} />
         <Chip label="Time machine" selected={view === 'time'} onPress={() => setView('time')} />
+        <Chip label="Collections" selected={view === 'folders'} onPress={() => setView('folders')} />
       </View>
       {recipes === null ? null : recipes.length === 0 ? (
         <Empty title="Nothing to count yet" body="Recipes you add or import show up here." />
       ) : view === 'dashboard' ? (
         <Dashboard recipes={recipes} cooks={cooks} onSortUnsorted={onSortUnsorted} />
+      ) : view === 'folders' ? (
+        <CollectionsPane data={data} recipes={recipes} onOpen={onOpen} />
       ) : (
         <TimeMachinePane recipes={recipes} cooks={cooks} onOpen={onOpen} />
       )}
