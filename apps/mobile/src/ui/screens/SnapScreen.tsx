@@ -1,7 +1,7 @@
 // Snap a recipe (Flutter features/add/snap/snap_screen.dart + snap_photos.dart, Todd's change 1.0.10): a handwritten
-// card or a cookbook page. Up to three photos (front and back, two pages), each can be turned and cropped. A cookbook
-// page is read on the phone first (free) and, when the text is clean, laid out here with no advanced feature used; a
-// handwritten card, or messy text, goes to advanced features (counts as 2 uses). Always ends on the check screen before
+// card or a cookbook page. Up to three photos (front and back, two pages), each can be turned and cropped. With
+// advanced features on, Claude reads the photos themselves (Todd 2026-12-01, counts as 2 uses); off, a cookbook page is
+// read on the phone (free) and laid out here, and nothing is sent. Always ends on the check screen before
 // anything is saved; the first photo becomes the recipe's own photo, the original. The photo work and the reading are
 // in the intake module (Android: ML Kit's on-phone text recognizer, as Flutter's OcrChannel).
 import { AdvancedFeatures, copyRecipe, draftToRecipe, newId, SnapModes, SnapText, type AiGate, type AiResult, type DataContainer, type Recipe, type SnapMode, type SnapResult } from '@coquina/core';
@@ -41,6 +41,8 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [cropping, setCropping] = useState<number | null>(null);
+  /** The phone's own reading, offered when Claude couldn't read the photo this time. */
+  const [phoneReading, setPhoneReading] = useState<{ result: SnapResult; stamp: string } | null>(null);
 
   const add = async (camera: boolean): Promise<void> => {
     try {
@@ -58,6 +60,7 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
     if (photos.length === 0 || busy) return;
     setBusy(true);
     setMessage(null);
+    setPhoneReading(null);
     const fail = (m: string): void => setMessage(m);
     try {
       const work = `${phonePaths().cacheDir}/snap`;
@@ -76,56 +79,71 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
       if (ready.length === 0) return fail("Couldn't open those photos. Try taking them again.");
       const text = texts.join('\n\n');
       // Todd's change (1.0.15): Advanced features off = the phone's reading only (a cookbook page); nothing is sent.
-      const m: SnapMode = advanced ? mode : 'cookbook';
-      let result: SnapResult | null = m === 'cookbook' ? SnapText.local(text) : null;
-      if (result === null && (!advanced || ai === null)) return fail(OFFLINE_UNCLEAR);
-      if (result === null && ai !== null) {
-        // Handwriting, or text too messy to lay out here: advanced features read the photos (2 uses).
-        const images: string[] = [];
-        if (m === 'handwritten' || text === '') {
-          for (let i = 0; i < photos.length; i++) {
-            const p = photos[i]!;
-            const small = `${work}/${stamp}-${i}-scan.jpg`;
-            if (await Intake.prepareJpeg(plainPath(p.uri), small, p.quarterTurns, p.crop, 1280, 75)) {
-              try {
-                images.push(await new File(`file://${small}`).base64());
-              } catch {
-                // left out
-              }
-            }
+      if (!advanced || ai === null) {
+        const local = SnapText.local(text);
+        if (local === null) return fail(OFFLINE_UNCLEAR);
+        return finish(local, stamp);
+      }
+      // Todd 2026-12-01: "I need Claude to look at it and parse." With advanced features on, Claude reads the photos
+      // themselves (one call, 2 uses), with the phone's text alongside to help with small print. Seeing the page lets
+      // it skip what isn't the recipe: the facing page, book covers behind it, a hand. Photos are shrunk to Claude's
+      // native size (1568 px on the long side); a bigger one would only cost more.
+      const images: string[] = [];
+      for (let i = 0; i < photos.length; i++) {
+        const p = photos[i]!;
+        const small = `${work}/${stamp}-${i}-scan.jpg`;
+        if (await Intake.prepareJpeg(plainPath(p.uri), small, p.quarterTurns, p.crop, 1568, 80)) {
+          try {
+            images.push(await new File(`file://${small}`).base64());
+          } catch {
+            // left out
           }
         }
-        let r: AiResult;
-        try {
-          r = await ai.ask('SCAN', SnapText.payload(m, text, images));
-        } catch {
-          return fail("Couldn't make a recipe from that. Try a clearer photo.");
-        }
-        if (r.kind !== 'Ok') return fail(r.message);
-        try {
-          result = SnapText.fromAnswer(r.text);
-        } catch {
-          return fail("Couldn't make a recipe from that. Try a clearer photo.");
-        }
       }
-      const got = result!;
-      if (got.draft.ingredients.length === 0 && got.draft.steps.length === 0) return fail('No recipe found in the photo. Try a closer, brighter photo.');
-      // The first photo, as taken, becomes the recipe's own photo (the original).
-      let original: string | null = null;
+      // If Claude can't read it this time, a cookbook page the phone could lay out is offered instead, never silently.
+      const fallback = mode === 'cookbook' ? SnapText.local(text) : null;
+      const cannot = (why: string): void => {
+        setPhoneReading(fallback === null ? null : { result: fallback, stamp });
+        fail(fallback === null ? why : `${why} You can use your phone's own reading instead.`);
+      };
+      let r: AiResult;
       try {
-        const dir = `${phonePaths().filesDir}/snap-photos`;
-        expoFiles.mkdirs(dir);
-        const to = `${dir}/${stamp}.jpg`;
-        const bytes = new File(photos[0]!.uri).bytesSync();
-        expoFiles.write(to, bytes);
-        original = to;
+        r = await ai.ask('SCAN', SnapText.payload(mode, text, images));
       } catch {
-        original = null;
+        return cannot("Couldn't make a recipe from that. Try a clearer photo.");
       }
-      onDraft(copyRecipe(draftToRecipe(got.draft, { sourceName: got.sourceName, tags: got.tags }), { photo: original, notes: got.notes, courses: got.courses }));
+      if (r.kind !== 'Ok') return cannot(r.message);
+      let result: SnapResult;
+      try {
+        result = SnapText.fromAnswer(r.text);
+      } catch {
+        return cannot("Couldn't make a recipe from that. Try a clearer photo.");
+      }
+      return finish(result, stamp);
     } finally {
       setBusy(false);
     }
+  };
+
+  /** To the check screen: the first photo, as taken, becomes the recipe's own photo (the original). */
+  const finish = (got: SnapResult, stamp: string): void => {
+    if (got.draft.ingredients.length === 0 && got.draft.steps.length === 0) {
+      setMessage('No recipe found in the photo. Try a closer, brighter photo.');
+      return;
+    }
+    setPhoneReading(null);
+    let original: string | null = null;
+    try {
+      const dir = `${phonePaths().filesDir}/snap-photos`;
+      expoFiles.mkdirs(dir);
+      const to = `${dir}/${stamp}.jpg`;
+      const bytes = new File(photos[0]!.uri).bytesSync();
+      expoFiles.write(to, bytes);
+      original = to;
+    } catch {
+      original = null;
+    }
+    onDraft(copyRecipe(draftToRecipe(got.draft, { sourceName: got.sourceName, tags: got.tags }), { photo: original, notes: got.notes, courses: got.courses }));
   };
 
   return (
@@ -145,8 +163,8 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
           {!advanced
             ? OFFLINE_HINT
             : mode === 'handwritten'
-              ? 'Advanced features read the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
-              : 'Read on your phone first, free. If the print is hard to read, advanced features tidy it (counts as 2 uses). Up to 3 photos: two pages is fine.'}
+              ? 'Claude reads the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
+              : 'Claude reads the page and lays out the recipe (counts as 2 uses). Up to 3 photos: two pages is fine.'}
         </Text>
         <View style={[styles.row, { flexWrap: 'wrap', gap: space.sm }]}>
           {photos.map((p, i) => (
@@ -175,6 +193,11 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
         {message !== null && (
           <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: t.tertiaryContainer }}>
             <Text style={{ color: t.onSurface }}>{message}</Text>
+            {phoneReading !== null && (
+              <View style={{ marginTop: space.sm }}>
+                <Button label="Use my phone's reading" kind="outlined" onPress={() => finish(phoneReading.result, phoneReading.stamp)} />
+              </View>
+            )}
           </View>
         )}
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>You check everything before it's saved. Amounts are never guessed: hard-to-read lines are marked [?].</Text>
