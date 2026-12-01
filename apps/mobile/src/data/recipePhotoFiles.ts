@@ -4,6 +4,7 @@
 import { newId } from '@coquina/core';
 import { Directory, File } from 'expo-file-system';
 import { launchImageLibraryAsync } from 'expo-image-picker';
+import { expoFiles } from './expoFiles';
 import { phonePaths } from './phonePaths';
 
 /** Picks a photo and copies it into the app's recipe photos: its file:// uri, or null when cancelled or it failed. */
@@ -16,6 +17,26 @@ export async function pickRecipePhoto(): Promise<string | null> {
     if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
     const out = new File(dir, `${newId()}.jpg`);
     new File(picked).copy(out);
+    if (!out.exists || (out.size ?? 0) === 0) {
+      if (out.exists) out.delete();
+      return null;
+    }
+    return out.uri;
+  } catch {
+    return null;
+  }
+}
+
+/** A photo that came with a recipe pulled from the family box: written into the app's recipe photos. Its file:// uri, or
+ * null when it could not be written. */
+export async function saveRecipePhotoBytes(jpeg: Uint8Array): Promise<string | null> {
+  try {
+    const dir = new Directory(`file://${encodeURI(phonePaths().recipePhotosDir)}`);
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const path = `${phonePaths().recipePhotosDir}/${newId()}.jpg`;
+    // The same writer photo download uses (a plain path), then named by its file:// uri like a picked photo.
+    expoFiles.write(path, jpeg);
+    const out = new File(`file://${encodeURI(path)}`);
     if (!out.exists || (out.size ?? 0) === 0) {
       if (out.exists) out.delete();
       return null;

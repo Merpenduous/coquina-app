@@ -9,17 +9,20 @@ import {
   LocalDate,
   MealWishes,
   type DataContainer,
+  type FamilyBox,
+  type FamilyBoxItem,
   type FamilyService,
   type MealWish,
   type Recipe,
 } from '@coquina/core';
-import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { planDayLabel } from './AddToDay';
+import { planDayLabel } from './AddToDay';
+
 import { Icon } from '../icons';
 
 /** Me | family: one tap moves between your own plan and list and the family's (several families: pick which). */
@@ -158,6 +161,75 @@ export function FamilyRecipeScreen({ data, family, recipeId, onBack, onOpenOwn }
           }}
         />
       </ScrollView>
+    </View>
+  );
+}
+
+/** Todd's change (2026-12-01): a recipe from another member's box in the family box. Only this one recipe is fetched
+ * (the server checks you are both in the family), shown to look at, and "Pull into my box" saves your own copy, photo
+ * included: an independent recipe that does not change when theirs does. */
+export function FamilyBoxRecipeScreen({ data, familyBox, item, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; item: FamilyBoxItem; onBack: () => void; onOpenOwn: (id: string) => void }) {
+  const t = useTheme();
+  const units = useStateFlow(data.settings.unitSystem);
+  const [r, setR] = useState<Recipe | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setR(null);
+    setError(null);
+    familyBox.open(item).then(
+      (x) => live && setR(x),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : "That didn't work. Try again."),
+    );
+    return () => {
+      live = false;
+    };
+  }, [familyBox, item]);
+  // A recipe with the same name already in your box (pulled before, or your own): said, not stopped.
+  // Read once per recipe opened, not on every render.
+  const same = useMemo(() => data.recipes.all().some((x) => x.title.trim().toLowerCase() === item.entry.t.trim().toLowerCase()), [data, item]);
+  const pull = (): void => {
+    if (pulling) return;
+    setPulling(true);
+    familyBox.pull(item).then(
+      (saved) => onOpenOwn(saved.id),
+      (e: unknown) => {
+        setPulling(false);
+        Alert.alert("Couldn't pull it", e instanceof Error ? e.message : "That didn't work. Try again.");
+      },
+    );
+  };
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title={`From ${item.ownerName}'s box`} onBack={onBack} />
+      {error !== null ? (
+        <Empty title="This recipe is not available." body={error} />
+      ) : r === null ? (
+        <View style={{ padding: space.xl, alignItems: 'center' }}>
+          <ActivityIndicator color={t.primary} />
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
+          {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
+          <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
+          {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
+          {item.entry.ph && <Text style={{ color: t.onSurfaceVariant }}>Its photo comes along.</Text>}
+          <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
+          {r.ingredients.map((ing, i) => (
+            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+              • {displayFull(IngredientFormatter.display(ing, 1, units))}
+            </Text>
+          ))}
+          <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
+          {r.steps.map((x, i) => (
+            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
+              {i + 1}. {x.text}
+            </Text>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }

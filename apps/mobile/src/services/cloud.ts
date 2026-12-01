@@ -3,6 +3,8 @@
 // (aiRequest / getQuota behind the consent gate). Started once the data is open; sync follows the app to the front
 // and back (start / stop).
 import {
+  FamilyBox,
+  MutableStateFlow,
   AccountAgreements,
   AiCallErrors,
   AiCallException,
@@ -51,6 +53,8 @@ import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
 import { firestoreFamilyRemote } from './familyRemote';
+import { firestoreFamilyBoxRemote } from './familyBoxRemote';
+import { saveRecipePhotoBytes } from '../data/recipePhotoFiles';
 import { startAdvancedAccountSync } from './advancedAccount';
 import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
 import { firebasePhotoStore } from './photoStore';
@@ -80,6 +84,8 @@ export interface Cloud {
   readonly groups: GroupsRepository;
   /** Family: one plan and one grocery list for a household (follows the signed-in account). */
   readonly family: FamilyService;
+  /** Todd's change (2026-12-01): every member's recipes in one family box, each pulled into your own box on demand. */
+  readonly familyBox: FamilyBox;
   /** Todd's change (1.0.37): this phone's push address for family grocery notifications. */
   readonly familyNotify: FamilyNotifyDevices;
   /** Photo backup: this phone's own photos up to the person's private Storage folder. */
@@ -196,6 +202,18 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  // Family recipe box (2026-12-01): this person's list goes up while their own recipes sync; the others' lists are read.
+  const signedInUid = new MutableStateFlow<string | null>(null);
+  auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
+  const familyBox = new FamilyBox({
+    remote: firestoreFamilyBoxRemote(),
+    family: family.family,
+    uid: signedInUid,
+    personalSyncs: gate.personalAllowed,
+    recipes: data.recipes,
+    savePhoto: saveRecipePhotoBytes,
+  });
+  familyBox.start();
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
   startAdvancedAccountSync(auth, data.settings);
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
@@ -252,6 +270,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
           paths.cacheDir,
           paths.cacheDir,
         );
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }
