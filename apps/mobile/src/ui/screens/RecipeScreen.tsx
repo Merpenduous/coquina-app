@@ -20,6 +20,7 @@ import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { useHidden } from './ExperienceScreen';
+import { CookingLabSection } from './CookingLab';
 import { radius, space, useTheme } from '../theme';
 
 /** Flutter detail_screen.dart simplifiedStepsLine: "6 steps, down from 11" only when the count really went down. */
@@ -126,7 +127,9 @@ export function RecipeScreen({
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const units = useStateFlow(data.settings.unitSystem);
   // Experience (2026-12-01): "I made this" can be hidden.
-  const madeItHidden = useHidden(data).has('madeIt');
+  const hiddenFeatures = useHidden(data);
+  const madeItHidden = hiddenFeatures.has('madeIt');
+  const hiddenLab = hiddenFeatures.has('cookingLab') || madeItHidden;
   const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
   const [servings, setServings] = useState<number | null>(null);
@@ -566,6 +569,8 @@ export function RecipeScreen({
               </Pressable>
             )}
           </View>
+          {/* Cooking lab (Todd, 2026-12-01): your own recipes' attempts, each with its notes. */}
+          {family === null && !hiddenLab && <CookingLabSection data={data} recipe={recipe} />}
         </View>
       </ScrollView>
       {src !== null && collapsed && (

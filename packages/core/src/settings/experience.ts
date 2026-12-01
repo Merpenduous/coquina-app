@@ -10,7 +10,7 @@
 // A preset is not stored: it is whichever preset matches all the switches, else Custom.
 import { ADVANCED_FEATURES, AdvancedFeatures, type AdvancedFeature } from '../cloud/advancedFeature';
 
-export type ExperienceFeature = 'plan' | 'list' | 'pantry' | 'groups' | 'kroger' | 'rate' | 'collection' | 'madeIt' | 'prompts';
+export type ExperienceFeature = 'plan' | 'list' | 'pantry' | 'groups' | 'kroger' | 'rate' | 'collection' | 'madeIt' | 'cookingLab' | 'prompts';
 
 export const EXPERIENCE_FEATURES: readonly { readonly name: ExperienceFeature; readonly label: string; readonly note: string }[] = [
   { name: 'plan', label: 'Plan', note: 'The Plan tab: your meals for the week.' },
@@ -21,6 +21,7 @@ export const EXPERIENCE_FEATURES: readonly { readonly name: ExperienceFeature; r
   { name: 'rate', label: 'Rate', note: 'Swipe through recipes that have no stars yet.' },
   { name: 'collection', label: 'My collection', note: 'The dashboard and time machine of your box.' },
   { name: 'madeIt', label: '"I made this"', note: 'Logging each time you cook a recipe.' },
+  { name: 'cookingLab', label: 'Cooking lab', note: 'Notes on each time you cook: what worked, what failed, changes, time.' },
   { name: 'prompts', label: 'Occasional prompts', note: '"How was it?" and notes from the team.' },
 ];
 
@@ -58,12 +59,12 @@ export const EXPERIENCE_PRESETS: readonly {
     label: 'Home cook',
     blurb: 'Plan the week, shop the list, keep the pantry, cook with family.',
     ai: 'No advanced features until you turn them on',
-    switches: { hidden: set<ExperienceFeature>(['rate', 'collection']), advanced: false, advancedOff: set([]) },
+    switches: { hidden: set<ExperienceFeature>(['rate', 'collection', 'cookingLab']), advanced: false, advancedOff: set([]) },
   },
   {
     id: 'collector',
     label: 'Collector',
-    blurb: 'A big box, kept tidy: your collection dashboard, time machine and the tools to sort it.',
+    blurb: 'A big box, kept tidy: your collection dashboard, time machine, cooking lab and the tools to sort it.',
     ai: 'Clean up, Organize, Standardize and Snap (advanced features, from packs)',
     switches: { hidden: set<ExperienceFeature>(['rate']), advanced: true, advancedOff: set<AdvancedFeature>(['adapt', 'voice']) },
   },

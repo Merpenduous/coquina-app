@@ -313,6 +313,7 @@ export class RecipeDatabase {
   readonly plan: PlanDao;
   readonly grocery: GroceryDao;
   readonly cookLog: CookLogDao;
+  readonly cookLab: CookLabDao;
   readonly photoNotes: PhotoNoteDao;
   readonly mealTrains: MealTrainDao;
   readonly syncOutbox: SyncOutboxDao;
@@ -323,6 +324,7 @@ export class RecipeDatabase {
     this.plan = new PlanDao(this);
     this.grocery = new GroceryDao(this);
     this.cookLog = new CookLogDao(this);
+    this.cookLab = new CookLabDao(this);
     this.photoNotes = new PhotoNoteDao(this);
     this.mealTrains = new MealTrainDao(this);
     this.syncOutbox = new SyncOutboxDao(this);
@@ -408,6 +410,7 @@ export class RecipeDatabase {
     this.transaction(() => {
       for (const t of tables) this.write([t], `DELETE FROM ${q(t)}`);
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
+      if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
     this.sql.exec('VACUUM');
@@ -689,6 +692,32 @@ export class CookLogDao {
   move(ids: readonly string[], from: string, to: string): void {
     if (ids.length === 0) return;
     this.db.write(['cook_log'], `UPDATE cook_log SET recipeId = ? WHERE recipeId = ? AND id IN (${placeholders(ids.length)})`, [to, from, ...ids]);
+  }
+}
+
+/**
+ * Cooking lab (2026-12-01): each cook's notes (worked, failed, changes, minutes, occasion) as JSON in a table of its
+ * own, `cook_lab`, beside Room's `cook_log`, for the same reason as pantry_counts: a new column would lock an older
+ * build out of the file, while a table it doesn't know is ignored.
+ */
+export const COOK_LAB_TABLE = 'CREATE TABLE IF NOT EXISTS `cook_lab` (`id` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`id`))';
+
+export class CookLabDao {
+  constructor(private readonly db: RecipeDatabase) {
+    db.sql.exec(COOK_LAB_TABLE);
+  }
+
+  /** cook id -> its lab JSON. */
+  all(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const r of this.db.sql.all('SELECT id, `json` FROM cook_lab')) out.set(String(r['id']), String(r['json']));
+    return out;
+  }
+
+  /** json null deletes the row. */
+  put(id: string, json: string | null): void {
+    if (json === null) this.db.write(['cook_lab'], 'DELETE FROM cook_lab WHERE id = ?', [id]);
+    else this.db.write(['cook_lab'], 'INSERT INTO cook_lab (id, `json`) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET `json` = excluded.`json`', [id, json]);
   }
 }
 
