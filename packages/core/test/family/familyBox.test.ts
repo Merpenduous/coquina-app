@@ -73,7 +73,7 @@ class FakeRemote implements FamilyBoxRemote {
     this.pendingList = [];
     return { approved: o.approve ? n : 0, declined: o.approve ? 0 : n, duplicates: [], left: 0 };
   }
-  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null }[]) {
+  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string }[]) {
     this.calls.push(rs.length);
     if (this.failOnCall === this.calls.length) throw new Error('offline');
     return rs.map((r) => ({ outcome: this.outcomes(String(r.fields['title'])), id: 'x' }));
