@@ -164,6 +164,8 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    // Audit item 12 (2026-12-01): crash reports. A native module: needs a store build (src/services/crashReports.ts).
+    '@react-native-firebase/crashlytics',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
     ['@react-native-google-signin/google-signin', { iosUrlScheme: IOS_URL_SCHEME }],
     // Sign in with Apple's sheet (iPhone only; nothing on Android).

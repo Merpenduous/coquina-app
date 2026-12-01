@@ -2,6 +2,7 @@
 // sync service over the phone's database and its in-process drain scheduler, and the advanced features gateway
 // (aiRequest / getQuota behind the consent gate). Started once the data is open; sync follows the app to the front
 // and back (start / stop).
+import { reportCallFailure, startCrashReports } from './crashReports';
 import {
   SharedMarks,
   FoodCourt,
@@ -139,11 +140,14 @@ export interface Cloud {
 
 /** FirebaseAiCallable: a callable by name, its failures as AiCallException (never a raw Firebase error). */
 const callable: AiCallable = async (name, data, timeoutSeconds) => {
+  const started = Date.now();
   try {
     const call = httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), name, { timeout: timeoutSeconds * 1000 });
     return (await call(data)).data;
   } catch (e) {
     const err = e as { code?: unknown; details?: unknown };
+    // Audit item 12: name, code and time only (crashReports.ts); a no-op in a build without Crashlytics.
+    reportCallFailure(name, typeof err.code === 'string' ? err.code : 'unknown', Date.now() - started);
     if (typeof err.code === 'string') throw new AiCallException(AiCallErrors.withDetails(AiCallErrors.mapCode(err.code), err.details));
     throw new AiCallException('UNAVAILABLE');
   }
@@ -167,6 +171,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   } catch {
     return null; // no Firebase in this build: everything stays on the phone
   }
+  startCrashReports(); // audit item 12: release builds only, a no-op without the native module
   const gate = new CloudSyncGate(auth, data.settings, (uid) =>
     CloudSyncGate.ask({
       family: async () => familyFromQuota((await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'getQuota')(null)).data),
