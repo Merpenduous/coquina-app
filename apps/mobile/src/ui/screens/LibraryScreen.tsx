@@ -91,7 +91,10 @@ export function LibraryScreen({
   myUid = null,
   onGroupAdd,
   onFoodCourt,
+  onCollection,
 }: {
+  /** My collection (Todd, 2026-12-01): the dashboard and the time machine of My box. */
+  onCollection?: () => void;
   /** Rate (Todd 2026-12-01, first built as Food "Court"): beside the sort. Hands over the box showing, in the tab's
    * order, as cards; the Rate screen takes "the next 15 things that don't have a star rating". */
   onFoodCourt?: (cards: readonly CourtCard[], boxName: string) => void;
@@ -338,6 +341,11 @@ export function LibraryScreen({
         title="Recipes"
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginRight: space.sm }}>
+            {onCollection !== undefined && boxId === MY_BOX && (
+              <Pressable onPress={onCollection} accessibilityRole="button" accessibilityLabel="My collection: dashboard and time machine" hitSlop={8} style={styles.barIcon}>
+                <Icon name="insights_rounded" size={28} color={ON_BRAND} />
+              </Pressable>
+            )}
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
