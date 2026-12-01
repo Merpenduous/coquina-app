@@ -179,6 +179,39 @@ export class GroupsRepository {
     return uid === null ? [] : this.visibleRecipes(this.state, groupId, uid);
   }
 
+  /** A group's shared recipes as the server has them now, for Copy to's duplicate check on a group nobody has open:
+   * listens once and lets go. Falls back to what this phone already has after [ms] or on an error. */
+  recipesFresh(groupId: string, ms = 4000): Promise<GroupRecipe[]> {
+    const uid = this.loadedUidFlow.value;
+    const remote = uid === null ? null : this.remote();
+    if (uid === null || remote === null || remote === undefined) return Promise.resolve(this.recipesNow(groupId));
+    return new Promise((resolve) => {
+      let handle: Closeable | null = null;
+      let done = false;
+      const finish = (): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        handle?.close();
+        resolve(this.recipesNow(groupId));
+      };
+      const timer = setTimeout(finish, ms);
+      try {
+        handle = remote.listenRecipes(
+          groupId,
+          (list) => {
+            this.onRemoteRecipes(uid, groupId, list);
+            finish();
+          },
+          () => finish(),
+        );
+      } catch {
+        finish();
+      }
+      if (done) handle?.close();
+    });
+  }
+
   /** The same, live: attaches the group's remote listener while observed (and for the account then signed in). */
   observeRecipes(groupId: string, onValue: (r: GroupRecipe[]) => void): Closeable {
     let handle: Closeable | null = null;
