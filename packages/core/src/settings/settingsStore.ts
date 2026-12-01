@@ -119,6 +119,7 @@ export const SettingsKeys = {
   lastBackupAt: 'last_backup_at',
   backupNudgedAt: 'backup_nudged_at',
   defaultBox: 'default_box',
+  simplifiedBy: 'simplified_by',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -351,6 +352,10 @@ export class SettingsStore {
    * group id. Per phone; a family or group the person has left reads as My box. */
   readonly defaultBox = this.view((p) => PrefRead.string(p, SettingsKeys.defaultBox) ?? '');
   setDefaultBox = (box: string): void => this.put(SettingsKeys.defaultBox, box === '' ? null : pref.string(box));
+
+  /** Todd 2026-12-01 (item 6): which strength made each recipe's simplified steps, per phone (ai/simplifiedBy.ts); '' = none. */
+  readonly simplifiedBy = this.view((p) => PrefRead.string(p, SettingsKeys.simplifiedBy) ?? '');
+  setSimplifiedBy = (json: string): void => this.put(SettingsKeys.simplifiedBy, json === '' || json === '{}' ? null : pref.string(json));
 
   /** Todd (2026-12-01, "do option 1"): when the backup zip was last handed to the share sheet (epoch ms; null = never),
    * and when the gentle "back up your recipes" reminder last showed. */
