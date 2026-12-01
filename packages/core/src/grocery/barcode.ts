@@ -15,6 +15,8 @@ import { PantryPackage } from '../pantry/package';
 import type { GroceryItem } from '../model/models';
 import { itemFromText, pantryDuplicateOf, type StoreBookFile } from './groceryList';
 import { newId } from './merger';
+import { VoicePack } from '../cooking/voicePack';
+import { SCANNED_NAME_MAX } from './spokenName';
 
 /** A looked-up product: its list line, and the exact package amount when Open Food Facts gives one. */
 export interface BarcodeProduct {
@@ -39,6 +41,25 @@ export function productLine(name: string | null, brand: string | null): string {
   return `${b} ${n}`;
 }
 
+/**
+ * True when name can stand as a product's name for code. Todd (2026-12-01, testing the scanner): "it's getting numbers
+ * only, then it needs to go backup naming methods". Open Food Facts has crowd-sourced entries whose name or brand is
+ * just digits (often the barcode itself), so a name is not usable when it has fewer than 2 letters (any script), holds
+ * a run of 8+ digits or the scanned code (with or without its leading zeros), or is our own "Item <digits>" stand-in.
+ * "7UP" and "V8 Original" are usable; "0041196010", "Item 0041196010" and "041196010 Beans" are not.
+ */
+export function isUsableProductName(name: string | null | undefined, code: string | null = null): boolean {
+  const n = (name ?? '').replace(/\s+/g, ' ').trim();
+  if ((n.match(/\p{L}/gu) ?? []).length < 2) return false;
+  if (/^item\s*\d+$/i.test(n) || /\d{8,}/.test(n)) return false;
+  const c = (code ?? '').trim();
+  if (/^\d+$/.test(c)) {
+    const bare = c.replace(/^0+/, '');
+    if (bare.length >= 6 && (n.includes(c) || n.includes(bare))) return false;
+  }
+  return true;
+}
+
 type Fetch = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
 
 export class OpenFoodFactsLookup implements BarcodeLookup {
@@ -60,8 +81,12 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
       const p = (j as Record<string, unknown>)['product'];
       if (typeof p !== 'object' || p === null) return null;
       const q = p as Record<string, unknown>;
-      const line = productLine(typeof q['product_name'] === 'string' ? q['product_name'] : null, typeof q['brands'] === 'string' ? q['brands'] : null);
-      if (line === '') return null;
+      const brand = typeof q['brands'] === 'string' ? q['brands'] : null;
+      const full = productLine(typeof q['product_name'] === 'string' ? q['product_name'] : null, brand);
+      // Digits or junk for a name (often the barcode itself): the brand alone when it is a real name, else unknown,
+      // so the person names it.
+      const line = isUsableProductName(full, code) ? full : productLine(null, brand);
+      if (!isUsableProductName(line, code)) return null;
       return { name: line, package: PantryPackage.fromOpenFoodFacts(q['product_quantity'], q['product_quantity_unit']) };
     } catch {
       return null; // offline, timeout, bad JSON: the caller adds "Item <code>"
@@ -70,6 +95,10 @@ export class OpenFoodFactsLookup implements BarcodeLookup {
     }
   }
 }
+
+/** product, or null when its name is digits or junk (any lookup: Open Food Facts, a remembered name, a test double). */
+const usableProduct = (product: BarcodeProduct | null, code: string): BarcodeProduct | null =>
+  product !== null && isUsableProductName(product.name, code) ? product : null;
 
 export type ScanTarget = 'grocery' | 'pantry';
 
@@ -96,7 +125,7 @@ function addLine(data: DataContainer, name: string, stores: StoreBookFile | null
 
 /** Looks code up and adds the product to the grocery list ("Item 0123..." when unknown), saying how to undo it. */
 export async function scanIntoGrocery(data: DataContainer, lookup: BarcodeLookup, code: string, stores: StoreBookFile | null = null): Promise<GroceryScan> {
-  const product = await lookup.lookup(code);
+  const product = usableProduct(await lookup.lookup(code), code);
   return { ...addLine(data, product?.name ?? `Item ${code}`, stores), known: product !== null };
 }
 
@@ -135,8 +164,7 @@ export const scansCounted = (_category: PantryCategory): boolean => false;
 
 /** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
 export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<PantryScan> {
-  const product = await lookup.lookup(code);
-  const known = product !== null;
+  const product = usableProduct(await lookup.lookup(code), code);
   // The size in the person's units (Settings > units), as recipes show them.
   const system = data.settings?.unitSystem.value ?? null;
   const name = product?.name ?? `Item ${code}`;
@@ -144,6 +172,9 @@ export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup,
   const pack = scanned === null || system === null ? scanned : scanned.inSystem(system);
   const category = SpiceStarter.categoryOf(name);
   const same = pantryDuplicateOf(data.pantry.all(), name, category);
+  // An item already there under a number name (an earlier "Item 0123...") still asks for a name; naming it renames
+  // that item (scan.id is its id).
+  const known = product !== null && (same === null || isUsableProductName(same.name, code));
   if (same !== null) {
     const note = pack === null ? same.note : pack.noteWith(same.note);
     if (same.count !== null) {
@@ -178,26 +209,40 @@ export function renamePantryScan(data: DataContainer, scan: PantryScan, name: st
 }
 
 /**
- * Continuous scan: the camera reports the same code many times a second while a package is held up. A code is taken
- * again only after it has been out of view for `gapMs`; every sighting (taken or not) restarts that wait, so one hold
- * is one scan, while the second can of the same beans scans once the first is put down.
+ * One hold is one scan. The camera reports the codes in view many times a second while a package is held up. A code is
+ * taken again only after it has been out of view for `gapMs`, measured from the last time the camera reported it:
+ * every sighting (taken or not) restarts that wait. Todd (2026-12-01): "I'm getting some things scanning three times
+ * before I move the item off screen". So each code keeps its own last-seen time (two packages in the frame don't take
+ * turns being new), and the same package read as UPC-A ("041196010...") and as EAN-13 ("0041196010...") is one code
+ * (leading zeros don't count). 2 s: the camera drops a code for a frame or two (well under half a second) as the
+ * package turns, which is not leaving view; the second can of the same beans scans once the first is put down.
  */
 export class ScanDebounce {
-  private last: string | null = null;
-  private seenAt = 0;
+  private seen = new Map<string, number>();
 
   constructor(private readonly gapMs = 2000) {}
 
-  /** A sighting while the scanner is not taking codes (busy, or waiting for an amount): only the held code's wait restarts. */
+  private static key(code: string): string {
+    return code.trim().replace(/^0+/, '');
+  }
+
+  private forget(now: number): void {
+    for (const [k, at] of this.seen) if (now - at >= this.gapMs) this.seen.delete(k);
+  }
+
+  /** A sighting while the scanner is not taking codes (busy, or waiting on a step): only a taken code's wait restarts. */
   touch(code: string, now: number): void {
-    if (code === this.last) this.seenAt = now;
+    this.forget(now);
+    const k = ScanDebounce.key(code);
+    if (this.seen.has(k)) this.seen.set(k, now);
   }
 
   /** True when code should be taken now. */
   accept(code: string, now: number): boolean {
-    const repeat = code === this.last && now - this.seenAt < this.gapMs;
-    this.last = code;
-    this.seenAt = now;
+    this.forget(now);
+    const k = ScanDebounce.key(code);
+    const repeat = this.seen.has(k);
+    this.seen.set(k, now);
     return !repeat;
   }
 }
@@ -223,10 +268,10 @@ export const ScanWords = {
   toMasterOff: 'Off: an item goes to the store you last moved it to.',
   continuous: 'Continuous scan',
   continuousOn: (t: ScanTarget): string =>
-    t === 'pantry' ? 'Keeps scanning. Tap how much for the last one, or just scan the next; items on Cans / boxes count up.' : 'Keeps scanning: each one goes on the list.',
-  continuousOff: 'One scan at a time.',
-  markToGoOn: 'Mark how much to scan the next one.',
-  markOrScan: 'Tap how much is left, or just scan the next one (it stays full).',
+    t === 'pantry' ? 'After Done, the camera is ready for the next item.' : 'Keeps scanning: each one goes on the list.',
+  continuousOff: 'One scan at a time: tap Scan another for the next.',
+  markThenDone: 'Tap how much is left (it starts full), then Done.',
+  countedDone: 'Counted. Tap Done for the next item.',
   countInstead: (n: number): string => `Count as cans / boxes instead (×${n})`,
   ready: 'Ready: point at a barcode',
   readyNext: (n: number): string => `${n} scanned · ready for the next`,
@@ -234,11 +279,6 @@ export const ScanWords = {
   unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
   nameIt: 'Name it',
   namePlaceholder: 'What is it?',
-  photoLabel: 'Take a picture of the label',
-  photoHint: 'Turn the package so its name faces the camera, then tap.',
-  reading: 'Reading the label…',
-  nothingRead: "Couldn't read a name. Type it in.",
-  noReader: "This phone can't read labels. Type the name in.",
   suggestions: 'Or tap one:',
   done: 'Done',
   skip: 'Skip',
@@ -246,9 +286,16 @@ export const ScanWords = {
   sayIt: 'Say it',
   listening: 'Listening… say the name',
   stop: 'Stop',
+  photoLabel: 'Read the label',
+  photoNote: 'Photo of the label (uses advanced features)',
+  reading: 'Reading the label…',
+  nothingRead: "Couldn't read a name on the label. Type it in.",
   nothingHeard: "Didn't catch that. Say it again, or type it.",
   micDenied: 'Coquina needs the microphone to hear the name. Allow it in your phone\'s settings, or type it.',
-  cantListen: "This phone can't listen. Take a picture of the label, or type the name.",
+  cantListen: "This phone can't listen. Type the name.",
+  speechServiceFailed: `This phone's speech service didn't respond. Download the offline voice pack (${VoicePack.SIZE_LABEL}) to use Say it.`,
+  systemFailed: "The phone's speech service didn't work, and the offline voice pack can't run here. Type the name.",
+  offlineFailed: "The offline voice pack didn't start listening. Tap Say it again, or type the name.",
   needsPack: 'This phone has no speech recognizer. Download the offline voice pack (Settings > Hands-free) to say names.',
   packBroken: 'The offline voice pack is broken. Remove it in Settings > Hands-free and download it again.',
   downloadingPack: 'Downloading the offline voice pack…',
@@ -287,7 +334,7 @@ export class BarcodeNames {
       const j: unknown = JSON.parse(text);
       if (typeof j !== 'object' || j === null || Array.isArray(j)) return;
       for (const [code, name] of Object.entries(j as Record<string, unknown>)) {
-        if (isProductBarcode(code) && typeof name === 'string' && name.trim() !== '') this.names.set(code, name.trim());
+        if (isProductBarcode(code) && typeof name === 'string' && isUsableProductName(name, code)) this.names.set(code, name.trim());
       }
     } catch {
       // a broken file starts fresh
@@ -302,7 +349,8 @@ export class BarcodeNames {
   remember(code: string, name: string): void {
     const c = code.trim();
     const n = name.replace(/\s+/g, ' ').trim();
-    if (!isProductBarcode(c) || n === '') return;
+    // A number typed as the name is the person's choice for the item, but not remembered for the barcode.
+    if (!isProductBarcode(c) || !isUsableProductName(n, c)) return;
     this.load();
     this.names.delete(c); // newest last
     this.names.set(c, n);
@@ -325,6 +373,93 @@ export class RememberingLookup implements BarcodeLookup {
 
   async lookup(barcode: string): Promise<BarcodeProduct | null> {
     const mine = this.names.nameOf(barcode);
-    return mine !== null ? { name: mine, package: null } : this.inner.lookup(barcode);
+    return mine !== null && isUsableProductName(mine, barcode) ? { name: mine, package: null } : this.inner.lookup(barcode);
   }
 }
+
+/**
+ * "Say it" engine choice. Todd (2026-12-01, a Pixel on GrapheneOS, no Google speech service): "i'm getting the beep and
+ * see the 'say it' button, but it isn't working". A phone can report a speech recognizer that never really listens, so
+ * any failure of the phone's recognizer (but the microphone being refused), or an empty answer back sooner than a person
+ * could have spoken, counts as "the phone's recognizer doesn't work" for the rest of the run: the offline voice pack is
+ * used instead when it is downloaded, else the pack download is offered.
+ */
+export type SayEngine = 'system' | 'offline';
+
+/** What a Say it tap does first: listen with an engine, offer the pack download, or nothing can listen. */
+export type SayStart = SayEngine | 'offerPack' | 'none';
+
+export interface SayPhone {
+  /** The phone reports a speech recognizer. */
+  readonly systemAvailable: boolean;
+  /** The phone's recognizer already failed this run. */
+  readonly systemBroken: boolean;
+  /** The offline voice pack is downloaded and can run. */
+  readonly packReady: boolean;
+  /** The offline voice pack can be downloaded here (not downloaded yet, and the phone can run it). */
+  readonly packDownloadable: boolean;
+}
+
+export function sayStart(p: SayPhone): SayStart {
+  if (p.systemAvailable && !p.systemBroken) return 'system';
+  if (p.packReady) return 'offline';
+  return p.packDownloadable ? 'offerPack' : 'none';
+}
+
+/** One listen's outcome: what was heard and how long it took, or the voice module's error code. */
+export type SayAttempt = { readonly heard: readonly string[]; readonly ms: number } | { readonly error: string };
+
+/** Why Say it gave up, each with its own line in ScanWords. */
+export type SayTrouble = 'mic' | 'packBroken' | 'systemFailed' | 'offlineFailed' | 'nothingHeard' | 'noRecognizer';
+
+/** After a listen: the names heard, try the offline pack, offer its download, or a trouble line. */
+export type SayNext =
+  | { readonly next: 'heard'; readonly heard: readonly string[] }
+  | { readonly next: 'offline' }
+  | { readonly next: 'offerPack' }
+  | { readonly next: 'trouble'; readonly trouble: SayTrouble };
+
+/** An empty answer sooner than this never really listened (no-match or timeout from a recognizer that didn't start). */
+export const SAY_QUICK_MS = 1500;
+
+/** Whether the phone's recognizer counts as broken after this attempt with it. */
+export function systemFailed(attempt: SayAttempt): boolean {
+  if ('error' in attempt) return attempt.error !== 'mic';
+  return attempt.heard.length === 0 && attempt.ms < SAY_QUICK_MS;
+}
+
+export function sayNext(engine: SayEngine, attempt: SayAttempt, p: Pick<SayPhone, 'packReady' | 'packDownloadable'>): SayNext {
+  if ('error' in attempt && attempt.error === 'mic') return { next: 'trouble', trouble: 'mic' };
+  if (!('error' in attempt) && attempt.heard.length > 0) return { next: 'heard', heard: attempt.heard };
+  if (engine === 'offline') {
+    if ('error' in attempt) return { next: 'trouble', trouble: attempt.error === 'offline' ? 'packBroken' : 'offlineFailed' };
+    return { next: 'trouble', trouble: 'nothingHeard' };
+  }
+  if (!systemFailed(attempt)) return { next: 'trouble', trouble: 'nothingHeard' }; // it listened; nothing said
+  if (p.packReady) return { next: 'offline' };
+  return p.packDownloadable ? { next: 'offerPack' } : { next: 'trouble', trouble: 'systemFailed' };
+}
+
+/**
+ * "Read the label" (Todd 2026-12-01: "add that in place of the OCR we had"): one photo of the package front goes to the
+ * server's `label` kind (advanced features, 0 actions, under the Snap switch); the answer's text is the item's name, or
+ * "" when it couldn't read one. Only on the person's tap.
+ */
+export const LabelRead = {
+  /** The long side of the photo sent, and its JPEG quality. */
+  MAX_PX: 1024,
+  QUALITY: 80,
+  /** The `label` payload: one base64 JPEG, in the same shape as Snap's images. */
+  payload: (jpegBase64: string): string => JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: jpegBase64 }] }),
+  /** The answer as a name for the box: one line, no quotes, at most SCANNED_NAME_MAX (50) characters; "" when it isn't a usable name. */
+  name(text: string, code: string | null = null): string {
+    let n = (text.split('\n').find((l) => l.trim() !== '') ?? '').replace(/\s+/g, ' ').trim();
+    n = n.replace(/^["'“”‘’]+|["'“”‘’.]+$/g, '').trim();
+    if (n.length > SCANNED_NAME_MAX) {
+      const cut = n.slice(0, SCANNED_NAME_MAX + 1);
+      const at = cut.lastIndexOf(' ');
+      n = (at >= 12 ? cut.slice(0, at) : n.slice(0, SCANNED_NAME_MAX)).trim();
+    }
+    return isUsableProductName(n, code) ? n : '';
+  },
+};

@@ -6,7 +6,7 @@
 // - "Say it" (Todd: "add say it"): one free-form utterance for an unknown item's name, with the same engine choice as
 //   Cook mode's hands-free (the phone's recognizer, else the downloaded offline voice pack). On the phone; not an
 //   advanced feature, nothing sent to Coquina.
-import { BarcodeNames, VoiceProblem, beepWav } from '@coquina/core';
+import { BarcodeNames, VoiceProblem, beepWav, sayNext, sayStart, type SayAttempt, type SayEngine, type SayPhone, type SayTrouble } from '@coquina/core';
 import { audioOut, dictate, phoneVoice } from '../../modules/coquina-voice';
 import { voicePack } from './voice';
 import { expoFiles } from '../data/expoFiles';
@@ -59,23 +59,53 @@ async function offlineModel(): Promise<string | null> {
   return dir !== null && (await phoneVoice.canListenOffline()) ? dir : null;
 }
 
+// Todd (2026-12-01, a Pixel on GrapheneOS): "i'm getting the beep and see the 'say it' button, but it isn't working".
+// Once the phone's recognizer has failed (or answered empty before anyone could speak), it is not tried again this run:
+// Say it goes to the offline voice pack, or offers its download (core sayStart / sayNext).
+let systemBroken = false;
+
+async function phone(): Promise<SayPhone> {
+  const pack = voicePack();
+  const packReady = (await offlineModel()) !== null;
+  const canRunPack = await phoneVoice.canListenOffline();
+  return {
+    systemAvailable: systemBroken ? false : await phoneVoice.canListen(),
+    systemBroken,
+    packReady,
+    packDownloadable: pack !== null && pack.modelDir === null && canRunPack,
+  };
+}
+
 export async function sayReady(): Promise<SayReady> {
   try {
-    if ((await phoneVoice.canListen()) || (await offlineModel()) !== null) return 'ready';
-    const pack = voicePack();
-    return pack !== null && pack.modelDir === null && (await phoneVoice.canListenOffline()) ? 'pack' : 'none';
+    const start = sayStart(await phone());
+    return start === 'offerPack' ? 'pack' : start === 'none' ? 'none' : 'ready';
   } catch {
     return 'none';
   }
 }
 
-export type SayResult = { readonly heard: readonly string[] } | { readonly trouble: 'noRecognizer' | 'mic' | 'packBroken' | 'failed' };
+/** What Say it got: names heard, the pack download to offer (the phone's speech service didn't respond), or a trouble. */
+export type SayResult = { readonly heard: readonly string[] } | { readonly offerPack: true } | { readonly trouble: SayTrouble };
 
-/** Listens once for a name, as Cook mode picks the engine (falls back to the voice pack when the recognizer is gone). */
+async function listenOnce(engine: SayEngine): Promise<SayAttempt> {
+  const started = Date.now();
+  try {
+    const model = engine === 'offline' ? await offlineModel() : null;
+    if (engine === 'offline' && model === null) return { error: 'offline' };
+    const heard = await dictate(model);
+    return { heard, ms: Date.now() - started };
+  } catch (e) {
+    return { error: e instanceof VoiceProblem ? e.code : 'speech' };
+  }
+}
+
+/** Listens once for a name: the phone's recognizer, else (or when it fails) the offline voice pack. */
 export async function listenForName(): Promise<SayResult> {
-  const system = await phoneVoice.canListen();
-  let model = system ? null : await offlineModel();
-  if (!system && model === null) return { trouble: 'noRecognizer' };
+  const p = await phone();
+  const start = sayStart(p);
+  if (start === 'offerPack') return { offerPack: true };
+  if (start === 'none') return { trouble: 'noRecognizer' };
   if (!(await phoneVoice.requestMic())) return { trouble: 'mic' };
   // The checkout beep and the recognizer share the audio session on the iPhone: no beep left playing while it listens.
   try {
@@ -83,22 +113,17 @@ export async function listenForName(): Promise<SayResult> {
   } catch {
     // nothing playing
   }
+  let engine: SayEngine = start;
   for (let tries = 0; tries < 2; tries++) {
-    try {
-      return { heard: await dictate(model) };
-    } catch (e) {
-      const code = e instanceof VoiceProblem ? e.code : 'speech';
-      if (code === 'mic') return { trouble: 'mic' };
-      if (code === 'offline') return { trouble: 'packBroken' };
-      if (code === 'unavailable' && model === null) {
-        model = await offlineModel();
-        if (model !== null) continue;
-        return { trouble: 'noRecognizer' };
-      }
-      return { trouble: 'failed' };
-    }
+    const attempt = await listenOnce(engine);
+    const next = sayNext(engine, attempt, p);
+    if (engine === 'system' && (next.next === 'offline' || next.next === 'offerPack' || (next.next === 'trouble' && next.trouble === 'systemFailed'))) systemBroken = true;
+    if (next.next === 'heard') return { heard: next.heard };
+    if (next.next === 'offerPack') return { offerPack: true };
+    if (next.next === 'trouble') return { trouble: next.trouble };
+    engine = 'offline'; // the phone's recognizer failed; the pack is downloaded: once more with it
   }
-  return { trouble: 'failed' };
+  return { trouble: 'offlineFailed' };
 }
 
 export const stopListeningForName = (): Promise<void> => phoneVoice.stopListening();

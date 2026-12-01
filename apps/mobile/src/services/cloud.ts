@@ -169,6 +169,9 @@ let cloud: Cloud | null = null;
 /** Cook mode's natural voice, once the cloud is up (null before, or in a build without Firebase). */
 export const naturalVoiceNow = (): NaturalVoice | null => cloud?.naturalVoice ?? null;
 
+/** The advanced features gate, once the cloud is up (null before, or in a build without Firebase): the scanner's label read. */
+export const aiNow = (): AiGate | null => cloud?.ai ?? null;
+
 export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   if (cloud !== null) return cloud;
   try {

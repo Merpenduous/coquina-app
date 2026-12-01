@@ -496,7 +496,7 @@ describe('barcode scan', () => {
     expect(d.accept('111', 1900)).toBe(false);
     expect(d.accept('111', 3800)).toBe(false); // still held: every sighting restarts the wait
     expect(d.accept('222', 3900)).toBe(true);
-    expect(d.accept('111', 4000)).toBe(true); // a different code came between
+    expect(d.accept('111', 4000)).toBe(false); // a different code came between, but 111 never left view
     expect(d.accept('111', 6100)).toBe(true); // out of view for 2 s: the second can
     // Waiting for an amount: the held code keeps its wait going, so it is not taken the moment scanning goes on.
     d.touch('111', 7000);

@@ -17,7 +17,7 @@ export const ADVANCED_FEATURES: readonly {
   { name: 'organize', label: 'Organize', note: 'Suggests courses, tags, cuisine and collections.', kinds: new Set<AiKind>(['ORGANIZE', 'SUGGEST_TAGS', 'FILE_COLLECTIONS']) },
   { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.', kinds: new Set<AiKind>(['SIMPLIFY', 'STANDARDIZE']) },
   { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.', kinds: new Set<AiKind>(['ADAPT', 'ADAPT_SAVE']) },
-  { name: 'snap', label: 'Snap a recipe', note: 'Reads a handwritten card or a cookbook page from a photo.', kinds: new Set<AiKind>(['SCAN']) },
+  { name: 'snap', label: 'Snap a recipe', note: 'Reads a handwritten card or a cookbook page from a photo.', kinds: new Set<AiKind>(['SCAN', 'LABEL']) },
   { name: 'voice', label: 'Natural reading voice', note: "Cook mode reads in a natural voice instead of the phone's.", kinds: new Set<AiKind>() },
   // Todd 2026-12-01 (collector build plan): the comparison lab's AI explanation.
   { name: 'compare', label: 'Compare versions', note: 'Explains what makes versions of the same dish different.', kinds: new Set<AiKind>(['COMPARE']) },

@@ -8,6 +8,7 @@
 // Deviations: no swipes (React Native has no Dismissible without a gesture library; the chip and the hold menu do the
 // same two things), and a store's own order is fixed with Move up / Move down in the hold menu instead of a drag.
 import {
+  AdvancedFeatures,
   AISLE_LABELS,
   ALL_STORES,
   GroceryController,
@@ -23,7 +24,7 @@ import {
   StoreBook,
   isStepShopChain,
   isProductBarcode,
-  labelNameSuggestions,
+  LabelRead,
   spokenNameSuggestions,
   VoicePack,
   renameGroceryScan,
@@ -42,11 +43,13 @@ import {
   type GroceryScan,
   type GroceryUiState,
   type PantryScan,
+  type SayTrouble,
   type ScanTarget,
   type StepShopChain,
   type StoreBookFile,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { File } from 'expo-file-system';
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { RowList } from '../rowList';
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
@@ -54,6 +57,7 @@ import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
 import { barcodeNames, listenForName, playScanBeep, sayReady, stopListeningForName, type SayReady } from '../../services/scanner';
 import { voicePack } from '../../services/voice';
+import { aiNow } from '../../services/cloud';
 import { Intake } from '../../../modules/coquina-intake';
 import { expoFiles } from '../../data/expoFiles';
 import { phonePaths } from '../../data/phonePaths';
@@ -746,58 +750,97 @@ function ShopStoresScreen({ state, onBack, onOpen }: { state: GroceryUiState; on
 
 // ------------------------------------------------------------------------------------------------ barcode scanner
 
+/** Say it's trouble as one plain line (which step failed; no error codes). */
+function sayTroubleLine(t: SayTrouble): string {
+  switch (t) {
+    case 'mic':
+      return ScanWords.micDenied;
+    case 'packBroken':
+      return ScanWords.packBroken;
+    case 'noRecognizer':
+      return ScanWords.cantListen;
+    case 'systemFailed':
+      return ScanWords.systemFailed;
+    case 'offlineFailed':
+      return ScanWords.offlineFailed;
+    case 'nothingHeard':
+      return ScanWords.nothingHeard;
+  }
+}
+
 /**
  * The barcode scanner (List and Pantry, and the starter's "Stock your spice rack"). Todd's change (2026-11-30):
  * "Continuous scan", remembered on the phone. On, the camera keeps going: "scan scan scan" for the list (each one added,
  * with Undo for the last), and "scan, mark amount, scan" for the pantry (after each scan it waits for how much is
  * there, then takes the next). Off, it takes one code and waits for "Scan another". One hold is one scan (ScanDebounce).
  *
- * Todd's change (2026-12-01): "if a name doesn't show up, take a picture, OCR it, and suggest that name, otherwise allow
- * typing the name. Clicking done saves the name and moves to the next item." An unknown code still goes on as
- * "Item <code>", and the scanner stops taking codes (continuous too) until it is named or skipped. Three ways to name
- * it, in this order (Todd: "add say it"): "Say it" listens once (Cook mode's engine choice: the phone's recognizer,
- * else the offline voice pack; free-form, on the phone) and core spokenNameSuggestions fills the box; "Take a picture
- * of the label" photographs the package front with the same live camera, the phone reads it (Intake.readTextLines when
- * the build has it, else readText; free, nothing sent) and core labelNameSuggestions fills the box; or type. Other
- * guesses show as chips, and the box stays editable. "Done" (or the keyboard's done key) renames the item, remembers the
- * name for that barcode (files/barcode-names.json, so the next scan of it finds the item) and goes on to the next scan;
- * "Skip" leaves "Item <code>". Same flow on the List, the Pantry and the starter. The screen's own close button is
- * "Finish". Also Todd (2026-12-01): "when you scan a barcode, can you make a 'checkout' beep?": one beep per accepted
- * code (not per camera frame, not for the label photo), with a "Beep on scan" switch, on unless turned off.
+ * Todd's change (2026-12-01, Pantry): "scan once, then name, then tap amount, then done, then scan next... I'm getting
+ * some things scanning three times before I move the item off screen". On the Pantry each item is one step at a time:
+ * a scan stops the camera taking codes; an unknown code asks for its name; then how much is there (the bars, starting
+ * full, or "count instead"; a can that was just counted up needs no bars); one Done saves the name and the amount and
+ * goes on. "Continuous scan" on the Pantry now only means the camera is live again after Done (off: it also waits for
+ * "Scan another"). The List keeps "scan scan scan". A package held in view is never taken twice: its wait restarts on
+ * every sighting, so it scans again only after it has been out of view for 2 s.
+ *
+ * Todd's change (2026-12-01): "if a name doesn't show up ... allow typing the name. Clicking done saves the name and
+ * moves to the next item." An unknown code (or one whose name is only numbers) still goes on as "Item <code>", and the
+ * scanner stops taking codes (continuous too) until it is named or skipped. Two ways to name it (Todd: "add say it"):
+ * "Say it" listens once (the phone's recognizer, else the offline voice pack; free-form, on the phone; a recognizer
+ * that fails is not tried again this run, and the pack download is offered: services/scanner.ts) and core
+ * spokenNameSuggestions fills the box; or type. Other guesses show as chips, and the box stays editable. The phone's
+ * own reading of a label photo went (Todd 2026-12-01: "OCR is useless, dump it completely"); in its place (Todd: "add
+ * that in place of the OCR we had") "Read the label" takes one photo with the live camera on the person's tap and
+ * sends it to the server's `label` kind (advanced features, 0 actions, under the Snap switch; shown only when advanced
+ * features can be used here), which answers the name for the box. A late answer after the person typed, named or
+ * skipped is dropped. On the List, "Done" (or the keyboard's done key)
+ * renames the item, remembers the name for that barcode (files/barcode-names.json, so the next scan of it finds the
+ * item) and goes on to the next scan; on the Pantry the one Done under the amount does that. "Skip" leaves
+ * "Item <code>". The screen's own close button is "Finish". Also Todd (2026-12-01): "when you scan a barcode, can you
+ * make a 'checkout' beep?": one beep per accepted code (not per camera frame), with a "Beep on scan" switch, on unless
+ * turned off.
  */
 export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }: { data: DataContainer; target: ScanTarget; onBack: () => void; stores?: StoreBookFile }) {
   const t = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const debounce = useRef(new ScanDebounce(1500));
+  const debounce = useRef(new ScanDebounce());
   const [added, setAdded] = useState<string[]>([]);
   // The last scan, for Undo (and, on the Pantry, how much is there).
   const [last, setLast] = useState<{ pantry: PantryScan } | { grocery: GroceryScan } | null>(null);
   // An unknown code waiting for a name, and its code.
   const [toName, setToName] = useState<{ code: string; scan: { pantry: PantryScan } | { grocery: GroceryScan } } | null>(null);
   const [nameText, setNameText] = useState('');
-  const [readingLabel, setReadingLabel] = useState(false);
   const [listening, setListening] = useState(false);
+  const [readingLabel, setReadingLabel] = useState(false);
+  const camera = useRef<CameraView>(null);
+  const nameTextRef = useRef('');
   const [canSay, setCanSay] = useState<SayReady | null>(null);
   const [labelNote, setLabelNote] = useState<string | null>(null);
   const [moreNames, setMoreNames] = useState<string[]>([]);
-  const camera = useRef<CameraView>(null);
   const toNameRef = useRef(toName);
   toNameRef.current = toName;
+  nameTextRef.current = nameText;
+  // Read the label: as Snap decides whether a photo may go to advanced features.
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const advancedOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff));
+  const labelAi = advancedOn && !advancedOff.has('snap') ? aiNow() : null;
   const [bars, setBars] = useState(5);
   const [needsAmount, setNeedsAmount] = useState(false);
   const [held, setHeld] = useState(false); // one-at-a-time: a code was taken; waits for "Scan another"
+  // Pantry: the item just scanned is still being named / marked; the camera waits for its Done.
+  const [pending, setPending] = useState(false);
   const toMaster = useStateFlow(stores.scansToMaster);
   const continuous = useStateFlow(stores.continuousScan);
   const beep = useStateFlow(stores.scanBeep);
   const beepRef = useRef(beep);
   beepRef.current = beep;
-  // Todd (2026-11-30, iPhone): "continuous scan isn't continuous". With the switch on nothing waits: the camera takes
-  // the next code straight away, and "how much" for the last pantry item is optional (unmarked stays full).
-  // An unknown code waiting for its name (or the label being read) holds the camera in both modes, so scans don't
+  // Todd (2026-11-30, iPhone): "continuous scan isn't continuous". With the switch on the List takes the next code
+  // straight away; the Pantry waits for its item's Done (Todd 2026-12-01: "scan once, then name, then tap amount, then
+  // done, then scan next"), then the camera is live again without "Scan another".
+  // An unknown code waiting for its name (or being said) holds the camera in both modes, so scans don't
   // pile up behind the name box.
-  const waiting = (!continuous && held) || toName !== null || readingLabel || listening;
+  const waiting = (!continuous && held) || toName !== null || listening || readingLabel || pending;
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -851,8 +894,9 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         scan = { pantry: r };
         known = r.known;
         setBars(5);
-        // A counted item (a can, a box) was one more: nothing to ask.
+        // A counted item (a can, a box) was one more: no amount to ask, only Done.
         setNeedsAmount(!r.counted);
+        setPending(true);
       } else {
         const r = await scanIntoGrocery(data, lookup, code, stores);
         scan = { grocery: r };
@@ -894,39 +938,87 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     if (toName !== null && lineOf(toName.scan) === line) clearNaming();
     setLast(null);
     setNeedsAmount(false);
+    setPending(false);
     setHeld(false);
   };
 
-  /** The name box is finished with (named or skipped): on to the next scan. */
-  const clearNaming = (): void => {
+  /** Closes the name box (named or skipped). */
+  const dropNaming = (): void => {
     if (listening) void stopListeningForName();
     setToName(null);
     toNameRef.current = null;
     setNameText('');
     setLabelNote(null);
     setMoreNames([]);
+  };
+
+  /** The name box is finished with (named or skipped): on to the next scan. */
+  const clearNaming = (): void => {
+    dropNaming();
     if (!continuous) setHeld(false);
   };
 
-  /** "Done": renames the item, remembers the name for its barcode and goes on. Blank is the same as Skip. */
-  const saveName = (): void => {
+  /** Renames the item to the typed name and remembers it for its barcode. Blank leaves "Item <code>". */
+  const applyName = (): void => {
     if (toName === null) return;
-    const s = toName.scan;
     const typed = nameText.trim();
+    if (typed === '') return;
+    // The pantry item as it is now ("count instead" may have changed its line since the scan).
+    const s = 'pantry' in toName.scan && last !== null && 'pantry' in last && last.pantry.id === toName.scan.pantry.id ? last : toName.scan;
     const renamed: { pantry: PantryScan } | { grocery: GroceryScan } | null =
-      typed === ''
-        ? null
-        : 'pantry' in s
-          ? (() => { const r = renamePantryScan(data, s.pantry, typed); return r === null ? null : { pantry: r }; })()
-          : (() => { const r = renameGroceryScan(data, s.grocery, typed, stores); return r === null ? null : { grocery: r }; })();
+      'pantry' in s
+        ? (() => { const r = renamePantryScan(data, s.pantry, typed); return r === null ? null : { pantry: r }; })()
+        : (() => { const r = renameGroceryScan(data, s.grocery, typed, stores); return r === null ? null : { grocery: r }; })();
     if (renamed !== null) {
       barcodeNames().remember(toName.code, typed);
       const before = lineOf(s);
       setAdded((a) => a.map((l) => (l === before ? lineOf(renamed) : l)));
       if (last !== null && lineOf(last) === before) setLast(renamed);
     }
+  };
+
+  /** List: "Done" in the name box renames the item and goes on to the next scan. */
+  const saveName = (): void => {
+    applyName();
     Keyboard.dismiss();
     clearNaming();
+  };
+
+  /** Pantry: the one Done for the item. Saves the name (if typed; the amount was set as the bars were tapped) and goes on. */
+  const finishPantryItem = (): void => {
+    applyName();
+    Keyboard.dismiss();
+    dropNaming();
+    setPending(false);
+    setNeedsAmount(false);
+    // Continuous: the camera is live again; off: it waits for "Scan another".
+    setHeld(!continuous);
+  };
+
+  /** Pantry: the name box's Skip leaves "Item <code>" and goes on to how much is there. */
+  const skipPantryName = (): void => {
+    Keyboard.dismiss();
+    dropNaming();
+  };
+
+  /** The offline voice pack's download, offered with why (no recognizer, or the phone's one didn't respond). */
+  const offerPack = (why: string): void => {
+    Alert.alert(ScanWords.sayIt, why, [
+      { text: 'Not now', style: 'cancel' },
+      {
+        text: `Download (${VoicePack.SIZE_LABEL})`,
+        onPress: () => {
+          const pack = voicePack();
+          if (pack === null) return;
+          setLabelNote(ScanWords.downloadingPack);
+          void pack.download().then((ok) => {
+            const s = pack.state.value;
+            setLabelNote(ok ? ScanWords.packReady : s.kind === 'Failed' ? s.message : "Couldn't download the voice pack");
+            if (ok) setCanSay('ready');
+          });
+        },
+      },
+    ]);
   };
 
   /** "Say it": listens once and puts what was heard in the box (other guesses as chips). The person taps Done. */
@@ -938,22 +1030,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       return;
     }
     if (canSay === 'pack') {
-      Alert.alert(ScanWords.sayIt, ScanWords.needsPack, [
-        { text: 'Not now', style: 'cancel' },
-        {
-          text: `Download (${VoicePack.SIZE_LABEL})`,
-          onPress: () => {
-            const pack = voicePack();
-            if (pack === null) return;
-            setLabelNote(ScanWords.downloadingPack);
-            void pack.download().then((ok) => {
-              const s = pack.state.value;
-              setLabelNote(ok ? ScanWords.packReady : s.kind === 'Failed' ? s.message : "Couldn't download the voice pack");
-              if (ok) setCanSay('ready');
-            });
-          },
-        },
-      ]);
+      offerPack(ScanWords.needsPack);
       return;
     }
     Keyboard.dismiss();
@@ -962,9 +1039,16 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     try {
       const r = await listenForName();
       if (toNameRef.current?.code !== waitingFor.code) return; // undone or skipped meanwhile
+      if ('offerPack' in r) {
+        // The phone's speech service didn't respond (GrapheneOS and other phones without Google's): the pack instead.
+        setCanSay('pack');
+        setLabelNote(ScanWords.speechServiceFailed);
+        offerPack(ScanWords.speechServiceFailed);
+        return;
+      }
       if ('trouble' in r) {
-        if (r.trouble === 'noRecognizer') setCanSay(await sayReady());
-        setLabelNote(r.trouble === 'mic' ? ScanWords.micDenied : r.trouble === 'packBroken' ? ScanWords.packBroken : r.trouble === 'noRecognizer' ? ScanWords.cantListen : ScanWords.nothingHeard);
+        if (r.trouble === 'noRecognizer' || r.trouble === 'systemFailed') setCanSay(await sayReady());
+        setLabelNote(sayTroubleLine(r.trouble));
         return;
       }
       const names = spokenNameSuggestions(r.heard);
@@ -979,45 +1063,51 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     }
   };
 
-  /** Photographs the package front with the live camera and reads a name off it, on the phone. */
+  /** "Read the label": one photo with the live camera, sent to advanced features; the name it reads fills the box. */
   const readLabel = async (): Promise<void> => {
     const waitingFor = toName;
-    if (waitingFor === null || readingLabel || listening || camera.current === null) return;
+    const ai = labelAi;
+    if (waitingFor === null || ai === null || readingLabel || listening || camera.current === null) return;
+    const typedBefore = nameText;
+    Keyboard.dismiss();
     setReadingLabel(true);
     setLabelNote(null);
+    // Dropped when the item was named, skipped or undone meanwhile, or the person typed in the box.
+    const stale = (): boolean => toNameRef.current?.code !== waitingFor.code || nameTextRef.current !== typedBefore;
+    const small = `${phonePaths().cacheDir}/scan-label.jpg`;
+    let shotPath: string | null = null;
     try {
       const shot = await camera.current.takePictureAsync({ quality: 0.9 });
-      let path = plainPath(shot.uri);
-      try {
-        // The same preparation as Snap: upright (EXIF turned in), at most 2000 px.
-        const out = `${phonePaths().cacheDir}/scan-label.jpg`;
-        if (await Intake.prepareJpeg(path, out, 0, [0, 0, 1, 1], 2000, 90)) path = out;
-      } catch {
-        // read the photo as taken
-      }
-      // readTextLines came with build 1011; older builds read plain text.
-      const lines = await Intake.readTextLines(path);
-      const text = lines === null ? await Intake.readText(path) : null;
-      try {
-        expoFiles.delete(plainPath(shot.uri));
-      } catch {
-        // the cache folder is cleared by the phone anyway
-      }
-      if (toNameRef.current?.code !== waitingFor.code) return; // undone or skipped meanwhile
-      if (lines === null && text === null) {
-        setLabelNote(ScanWords.noReader);
+      shotPath = plainPath(shot.uri);
+      if (!(await Intake.prepareJpeg(shotPath, small, 0, [0, 0, 1, 1], LabelRead.MAX_PX, LabelRead.QUALITY))) {
+        if (!stale()) setLabelNote(ScanWords.nothingRead);
         return;
       }
-      const names = labelNameSuggestions(lines ?? text);
-      if (names.length === 0) {
+      const b64 = await new File(`file://${small}`).base64();
+      if (stale()) return;
+      const r = await ai.ask('LABEL', LabelRead.payload(b64));
+      if (stale()) return;
+      if (r.kind !== 'Ok') {
+        setLabelNote(r.message); // switched off, limit, paused, offline, not deployed: the gateway's own line
+        return;
+      }
+      const name = LabelRead.name(r.text, waitingFor.code);
+      if (name === '') {
         setLabelNote(ScanWords.nothingRead);
         return;
       }
-      setNameText(names[0]!);
-      setMoreNames(names.slice(1));
+      setNameText(name);
+      setMoreNames([]);
     } catch {
-      if (toNameRef.current?.code === waitingFor.code) setLabelNote(ScanWords.nothingRead);
+      if (!stale()) setLabelNote(ScanWords.nothingRead);
     } finally {
+      for (const f of [shotPath, small]) {
+        try {
+          if (f !== null) expoFiles.delete(f);
+        } catch {
+          // the cache folder is cleared by the phone anyway
+        }
+      }
       setReadingLabel(false);
     }
   };
@@ -1057,7 +1147,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
             <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', flex: 1 }} numberOfLines={2}>{flash}</Text>
           </View>
         )}
-        {continuous && permission?.granted && !busy && flash === null && toName === null && (
+        {continuous && permission?.granted && !busy && flash === null && toName === null && !pending && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: space.md, alignItems: 'center' }}>
             <Text style={{ color: '#FFFFFF', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' }}>
               {added.length === 0 ? ScanWords.ready : ScanWords.readyNext(added.length)}
@@ -1085,8 +1175,8 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                 disabled={readingLabel}
                 accessibilityRole="button"
                 accessibilityLabel={listening ? `${ScanWords.stop} listening` : ScanWords.sayIt}
-                accessibilityState={{ disabled: readingLabel, busy: listening }}
-                style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, backgroundColor: t.primary, opacity: readingLabel ? 0.5 : 1 }}
+                accessibilityState={{ busy: listening }}
+                style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, backgroundColor: t.primary }}
               >
                 <Icon name={listening ? 'mic_rounded' : 'mic_none_rounded'} size={22} color={t.onPrimary} />
                 <Text style={{ color: t.onPrimary, fontWeight: '700' }}>{listening ? ScanWords.stop : ScanWords.sayIt}</Text>
@@ -1099,41 +1189,48 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
               </View>
             )}
             {canSay === 'none' && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.cantListen}</Text>}
-            {permission?.granted && (
-              <>
-                <Pressable
-                  onPress={() => void readLabel()}
-                  disabled={readingLabel || listening}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: readingLabel || listening, busy: readingLabel }}
-                  style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: t.primary, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 8, opacity: listening ? 0.5 : 1 }}
-                >
-                  {readingLabel ? <ActivityIndicator size="small" color={t.primary} /> : <Icon name="camera_alt_rounded" size={20} color={t.primary} />}
+            {labelAi !== null && permission?.granted && (
+              <Pressable
+                onPress={() => void readLabel()}
+                disabled={readingLabel || listening}
+                accessibilityRole="button"
+                accessibilityLabel={ScanWords.photoNote}
+                accessibilityState={{ disabled: readingLabel || listening, busy: readingLabel }}
+                style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: t.primary, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 8, opacity: listening ? 0.5 : 1 }}
+              >
+                {readingLabel ? <ActivityIndicator size="small" color={t.primary} /> : <Icon name="camera_alt_rounded" size={20} color={t.primary} />}
+                <View>
                   <Text style={{ color: t.primary, fontWeight: '700' }}>{readingLabel ? ScanWords.reading : ScanWords.photoLabel}</Text>
-                </Pressable>
-                {!readingLabel && !listening && labelNote === null && moreNames.length === 0 && nameText === '' && (
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.photoHint}</Text>
-                )}
-              </>
+                  {!readingLabel && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{ScanWords.photoNote}</Text>}
+                </View>
+              </Pressable>
             )}
             {labelNote !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{labelNote}</Text>}
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
               <TextInput
                 value={nameText}
                 onChangeText={setNameText}
-                onSubmitEditing={saveName}
+                onSubmitEditing={target === 'pantry' ? () => Keyboard.dismiss() : saveName}
                 placeholder={ScanWords.namePlaceholder}
                 accessibilityLabel={ScanWords.nameIt}
                 returnKeyType="done"
                 placeholderTextColor={t.onSurfaceVariant}
                 style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
               />
-              <Pressable onPress={() => { Keyboard.dismiss(); clearNaming(); }} accessibilityRole="button" accessibilityLabel={`${ScanWords.skip}: leave it as Item ${toName.code}`} style={{ padding: space.sm }}>
+              <Pressable
+                onPress={target === 'pantry' ? skipPantryName : () => { Keyboard.dismiss(); clearNaming(); }}
+                accessibilityRole="button"
+                accessibilityLabel={`${ScanWords.skip}: leave it as Item ${toName.code}`}
+                style={{ padding: space.sm }}
+              >
                 <Text style={{ color: t.onSurfaceVariant }}>{ScanWords.skip}</Text>
               </Pressable>
-              <Pressable onPress={saveName} accessibilityRole="button" style={{ padding: space.sm }}>
-                <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.done}</Text>
-              </Pressable>
+              {/* The Pantry has one Done for the whole item, under the amount. */}
+              {target !== 'pantry' && (
+                <Pressable onPress={saveName} accessibilityRole="button" style={{ padding: space.sm }}>
+                  <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.done}</Text>
+                </Pressable>
+              )}
             </View>
             {moreNames.length > 0 && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
@@ -1147,7 +1244,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
             )}
           </View>
         )}
-        {lastPantry !== null && !lastPantry.counted && (
+        {lastPantry !== null && pending && !lastPantry.counted && (
           <>
             {/* Everything starts on bars; the same thing scanned again is when a count makes sense. */}
             <Pressable
@@ -1183,10 +1280,12 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                 </Pressable>
               ))}
             </View>
-            {continuous && needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markOrScan}</Text>}
+            {needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markThenDone}</Text>}
           </>
         )}
-        {!continuous && held && toName === null && <Button label={ScanWords.scanAnother} onPress={() => setHeld(false)} />}
+        {lastPantry !== null && pending && lastPantry.counted && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.countedDone}</Text>}
+        {pending && <Button label={ScanWords.done} onPress={finishPantryItem} />}
+        {!continuous && held && toName === null && !pending && <Button label={ScanWords.scanAnother} onPress={() => setHeld(false)} />}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{ScanWords.continuous}</Text>

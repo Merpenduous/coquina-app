@@ -75,7 +75,7 @@ export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';
 export * from './feedback/feedback';
 export * from './grocery/barcode';
-export * from './grocery/labelName';
+export * from './grocery/spokenName';
 export * from './grocery/scanBeep';
 export * from './grocery/groceryList';
 export * from './grocery/krogerApi';
