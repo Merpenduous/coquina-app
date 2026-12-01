@@ -188,6 +188,17 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const ai = new AiGate(functions, agreements, uid);
   ai.askConsent = askAiConsent;
   const tidyAi = new TidyAi(ai, () => uid() !== null, { offlineWaits: TidyAi.appOfflineWaits, batchCleanUp: true });
+  // Todd's change (2026-12-01, "if someone just wants to fix everything in one go, let them"): Tidy everything asks
+  // through its own gateway that marks each request and quota read bulk: 'everything', so a family account's run is
+  // not stopped by the daily cap or the month count (the server's spend ceiling still is). The single tools don't.
+  const everythingFunctions = new FunctionsAiGateway(callable, () => uid() !== null, {
+    retryDelays: FunctionsAiGateway.appRetryDelays,
+    store: Platform.OS === 'ios' ? 'the App Store' : 'Google Play',
+    bulk: 'everything',
+  });
+  const everythingGate = new AiGate(everythingFunctions, agreements, uid);
+  everythingGate.askConsent = askAiConsent;
+  const everythingAi = new TidyAi(everythingGate, () => uid() !== null, { offlineWaits: TidyAi.appOfflineWaits, batchCleanUp: true });
   const files = paths.filesDir;
   // Organize, Clean up and Tidy everything are made the first time one of their screens opens, then kept as long as
   // the app (a run keeps going when its screen is left). Made at app start, each read the whole recipe box, worked
@@ -207,7 +218,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     const cleanUp = new CleanUpController({ data: on, auth, tidyAi, runFile: runFile('cleanup'), done: cleanUpDone });
     const everything = new TidyEverythingController({
       data: on,
-      tidyAi,
+      tidyAi: everythingAi,
       auth,
       runFile: runFile('everything'),
       cleanUpDone,
