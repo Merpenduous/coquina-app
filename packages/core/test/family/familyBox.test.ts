@@ -162,3 +162,25 @@ test('pull saves an independent copy with the photo saved on this phone', async 
   s.box.close();
 });
 
+
+test("a family box that is one member's: only their recipes, for everyone (them too); others stop listing theirs", async () => {
+  const lists: BoxList[] = [
+    { owner: 'ann', part: 0, parts: 1, at: 0, entries: [{ i: 'a1', t: 'Mine', tg: [], m: null, s: null, ph: false }] },
+    { owner: 'bob', part: 0, parts: 1, at: 0, entries: [{ i: 'b1', t: 'Pie', tg: [], m: null, s: null, ph: false }] },
+  ];
+  const f = { ...fam('ann', 'bob'), boxOwnerUid: 'ann' };
+  expect(FamilyBoxLists.items(lists, f, 'ann').map((x) => x.key)).toEqual(['ann:a1']);
+  expect(FamilyBoxLists.items(lists, f, 'bob').map((x) => x.key)).toEqual(['ann:a1']);
+  expect(FamilyBoxLists.members(lists, f, 'bob')).toEqual([{ uid: 'ann', name: 'ANN', count: 1 }]);
+
+  // bob's phone, while the box is ann's: no list of his goes up, and his old one comes down
+  const s = setup();
+  s.uid.value = 'bob';
+  s.remote.lists.set('bob_0', lists[1]!);
+  s.familyFlow.value = f;
+  s.box.start();
+  await s.settle();
+  expect(s.remote.puts).toEqual([]);
+  expect(s.remote.deletes).toEqual(['bob_0']);
+  s.box.close();
+});

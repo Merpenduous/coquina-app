@@ -153,13 +153,15 @@ export const FamilyBoxLists = {
     return true;
   },
 
-  /** Every OTHER current member's entries, sorted by title; lists of people no longer in the family are left out. */
+  /** Every OTHER current member's entries, sorted by title; lists of people no longer in the family are left out.
+   * While the family box is one member's (family.boxOwnerUid), only theirs, for everyone, them included. */
   items(lists: readonly BoxList[], family: Family, me: string | null): FamilyBoxItem[] {
     const names = new Map(family.members.map((m) => [m.uid, m.name]));
+    const only = family.boxOwnerUid;
     const out: FamilyBoxItem[] = [];
     const seen = new Set<string>();
     for (const l of lists) {
-      if (l.owner === me) continue;
+      if (only !== null ? l.owner !== only : l.owner === me) continue;
       const ownerName = names.get(l.owner);
       if (ownerName === undefined) continue;
       for (const e of l.entries) {
@@ -175,7 +177,10 @@ export const FamilyBoxLists = {
   members(lists: readonly BoxList[], family: Family, me: string | null): FamilyBoxMember[] {
     const counts = new Map<string, number>();
     for (const l of lists) counts.set(l.owner, (counts.get(l.owner) ?? 0) + l.entries.length);
-    return family.members.filter((m) => m.uid !== me).map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
+    const only = family.boxOwnerUid;
+    return family.members
+      .filter((m) => (only !== null ? m.uid === only : m.uid !== me))
+      .map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
   },
 
   /** A minimal Recipe for the Recipes grid and its search (title, tags, time, servings; no photo). */
@@ -291,12 +296,19 @@ export class FamilyBox {
           this.loadedFlow.value = true;
           this.refresh();
           this.schedule();
+          const only = this.d.family.value?.boxOwnerUid ?? null;
+          if (only !== null && only !== this.d.uid.value) this.dropMine();
         });
       }
     }
     this.refresh();
-    if (fid !== null && this.d.personalSyncs.value) this.startPublishing();
-    else this.stopPublishing();
+    // While the family box is one member's, only that member lists their recipes.
+    const only = f?.boxOwnerUid ?? null;
+    if (fid !== null && this.d.personalSyncs.value && (only === null || only === uid)) this.startPublishing();
+    else {
+      this.stopPublishing();
+      if (fid !== null && only !== null && only !== uid) this.dropMine();
+    }
   }
 
   private refresh(): void {
@@ -382,6 +394,14 @@ export class FamilyBox {
         this.schedule();
       }
     }
+  }
+
+  /** The family box is someone else's now: this person's own lists come down (their recipes are untouched). */
+  private dropMine(): void {
+    const fid = this.listening;
+    const uid = this.d.uid.value;
+    if (fid === null || uid === null || !this.loadedFlow.value) return;
+    for (const l of this.lists) if (l.owner === uid) this.d.remote.deleteList(fid, uid, l.part).catch(() => {});
   }
 
   /** One recipe of another member, to look at before pulling it (id kept). */

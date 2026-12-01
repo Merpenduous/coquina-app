@@ -22,6 +22,7 @@ import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
+import { setFamilyBoxOnlyMine } from '../../services/familyBoxRemote';
 
 const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
@@ -172,6 +173,21 @@ export function FamilyScreen({ family, auth, notify, onBack }: { family: FamilyS
                         void notify.devices.setOn(on);
                       }}
                     />
+                  </View>
+                )}
+
+                {/* Todd (2026-12-01): the family box can be the owner's recipes alone, for everyone to pull from. */}
+                {(iOwn || f.boxOwnerUid !== null) && (
+                  <View style={styles.memberRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: t.onSurface, fontWeight: '600' }}>Family box is my recipes</Text>
+                      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                        {f.boxOwnerUid !== null
+                          ? `Everyone sees ${f.members.find((m) => m.uid === f.boxOwnerUid)?.name ?? 'the owner'}'s recipes in the family box and pulls copies into their own box.`
+                          : "Off: the family box shows everyone's recipes. Turn on to make it yours alone."}
+                      </Text>
+                    </View>
+                    {iOwn && <Switch value={f.boxOwnerUid === me} onValueChange={(on) => void act(() => setFamilyBoxOnlyMine(f.id, on))} />}
                   </View>
                 )}
 

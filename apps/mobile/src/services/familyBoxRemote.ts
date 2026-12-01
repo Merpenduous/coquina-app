@@ -68,3 +68,13 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
     },
   };
 }
+
+/** Todd's change (2026-12-01): the family's owner makes the family box only their own recipes (or everyone's again).
+ * Server setFamilyBox, owner only; throws the server's plain-English message. */
+export async function setFamilyBoxOnlyMine(familyId: string, onlyMine: boolean): Promise<void> {
+  try {
+    await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'setFamilyBox', { timeout: CALL_TIMEOUT_MS })({ familyId, onlyMine });
+  } catch (e) {
+    throw new Error(messageOf(e));
+  }
+}

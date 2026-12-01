@@ -132,11 +132,13 @@ export function LibraryScreen({
     (id: string) => {
       if (isFamily) {
         const item = familyByKey.get(id);
-        if (item !== undefined) onOpenFamilyBoxRecipe?.(item);
+        // One of your own (the family box is yours): your own recipe page, not a copy.
+        if (item !== undefined && data.recipes.get(item.entry.i) !== null) onOpen(item.entry.i);
+        else if (item !== undefined) onOpenFamilyBoxRecipe?.(item);
       } else if (groupId !== null) onOpenGroupRecipe(groupId, id);
       else onOpen(id);
     },
-    [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen],
+    [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen, data],
   );
   const renderItem = useCallback(
     ({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} byline={isFamily ? familyByKey.get(item.id)?.ownerName : undefined} />,

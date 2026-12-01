@@ -61,7 +61,13 @@ export function parseFamily(id: string, d: Readonly<Record<string, unknown>>): F
     return x < y ? -1 : x > y ? 1 : 0;
   });
   const name = d['name'];
-  return makeFamily(id, typeof name === 'string' && name !== '' ? name : 'Our family', list, { entitled: d['entitled'] === true, advancedOff: d['advancedOff'] === true });
+  const box = d['boxOwnerUid'];
+  return makeFamily(id, typeof name === 'string' && name !== '' ? name : 'Our family', list, {
+    entitled: d['entitled'] === true,
+    advancedOff: d['advancedOff'] === true,
+    // Only while that person is still in the family (the server reads it the same way).
+    boxOwnerUid: typeof box === 'string' && list.some((m) => m.uid === box) ? box : null,
+  });
 }
 
 /** The server's own sentences for the cases it explains; a fixed line for the rest. */

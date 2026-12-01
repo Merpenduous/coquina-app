@@ -39,14 +39,17 @@ export interface Family {
   readonly entitled: boolean;
   /** Todd's change (1.0.39): families/{fid}.advancedOff, advanced features off in every member's app. */
   readonly advancedOff: boolean;
+  /** Todd's change (2026-12-01): families/{fid}.boxOwnerUid, the member whose recipes ARE the family box (null =
+   * everyone's). Set only by the owner, through the setFamilyBox callable. */
+  readonly boxOwnerUid: string | null;
 }
 
 export const family = (
   id: string,
   name: string,
   members: readonly FamilyMember[],
-  f: { entitled?: boolean; advancedOff?: boolean } = {},
-): Family => ({ id, name, members, entitled: f.entitled ?? false, advancedOff: f.advancedOff ?? false });
+  f: { entitled?: boolean; advancedOff?: boolean; boxOwnerUid?: string | null } = {},
+): Family => ({ id, name, members, entitled: f.entitled ?? false, advancedOff: f.advancedOff ?? false, boxOwnerUid: f.boxOwnerUid ?? null });
 
 export const copyFamily = (fam: Family, f: Partial<Omit<Family, 'id'>>): Family => ({ ...fam, ...f });
 export const familySyncs = (f: Family): boolean => FamilySync.syncs(f.entitled);
@@ -61,6 +64,7 @@ export const familyEquals = (a: Family | null, b: Family | null): boolean =>
     a.name === b.name &&
     a.entitled === b.entitled &&
     a.advancedOff === b.advancedOff &&
+    a.boxOwnerUid === b.boxOwnerUid &&
     a.members.length === b.members.length &&
     a.members.every((m, i) => memberEquals(m, b.members[i]!)));
 
