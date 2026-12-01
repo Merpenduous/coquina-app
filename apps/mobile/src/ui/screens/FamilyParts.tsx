@@ -311,7 +311,7 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     remove,
     menu,
     // Todd (2026-12-01): "Pull into my box" became Copy to… (My box, your groups); a My box copy brings the photo.
-    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, toMine: () => familyBox.pull(item), onOpenOwn }) },
+    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, from: familyBox.familyId === null ? undefined : { familyId: familyBox.familyId, id: item.key }, toMine: () => familyBox.pull(item), onOpenOwn }) },
     overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
   return <>{page(host)}</>;
