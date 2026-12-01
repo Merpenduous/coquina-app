@@ -32,7 +32,8 @@ import { FoodCourtScreen } from './src/ui/screens/FoodCourtScreen';
 import type { CourtCard } from '@coquina/core';
 
 import { familyDocs } from './src/services/advancedAccount';
-import { addOneToFamily, FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
+import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
+import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
@@ -426,6 +427,7 @@ export default function App() {
             safety={cloud.safety}
             sharedMarks={cloud.sharedMarks}
             family={cloud.family}
+            familyBox={cloud.familyBox}
             groupId={groupView.id}
             recipeId={groupView.recipeId}
             onBack={() => setGroupView(groupView.fromLibrary === true ? null : { id: groupView.id, recipeId: null })}
@@ -487,6 +489,8 @@ export default function App() {
           />
         ) : familyBoxItem !== null && cloud !== null ? (
           <FamilyBoxRecipeScreen
+            data={data}
+            groups={cloud.groups}
             familyBox={cloud.familyBox}
             sharedMarks={cloud.sharedMarks}
             family={cloud.family}
@@ -521,7 +525,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} addToFamily={cloud === null || !cloud.familyBox.active.value ? null : (r) => addOneToFamily(cloud.familyBox, r)} extra={(r) =>
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, cloud.groups.groups.value), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} extra={(r) =>
               cloud === null ? null : (
                 <>
                   <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />

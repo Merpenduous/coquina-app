@@ -13,6 +13,8 @@ import { Text } from '../typography';
 import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
 import { RecipeTags } from './RecipeTags';
+import { PickMenu } from '../faces';
+import type { CopyTo } from './CopyTo';
 
 const FLASH_MS = 3500;
 /** The + and Start cooking at the bottom right: a little larger than the old 64. */
@@ -23,7 +25,7 @@ export const fabIcon = (full: number): number => (shortScreen ? Math.round(full 
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
 
-/** One more row in the + menu (a family recipe's Pull into my box, Remove, approvals). */
+/** One more row in the + menu (a family recipe's Remove, approvals). */
 export interface MenuItem {
   readonly icon: IconName;
   readonly label: string;
@@ -39,7 +41,7 @@ export function RecipeActions({
   share,
   onMessage,
   adapt = null,
-  addToFamily = null,
+  copyTo = null,
   shared = null,
 }: {
   /** A family box or group recipe (Todd 2026-12-01): Add to a day goes through plan when given (it shares the recipe
@@ -54,8 +56,9 @@ export function RecipeActions({
   onMessage: (m: string) => void;
   /** "Adapt to my preferences" (only while Advanced features has it on); null = not in the menu. */
   adapt?: (() => void) | null;
-  /** Todd's change (2026-12-01): "Add to family recipes" (in a family only); answers with what to tell the person. */
-  addToFamily?: ((r: Recipe) => Promise<string>) | null;
+  /** Todd (2026-12-01): "Copy to…" (was Pull into my box / Add to family recipes): picks a box, answers with what to
+   * tell the person. Null or no destinations = not in the menu. */
+  copyTo?: CopyTo | null;
 }) {
   const t = useTheme();
   const anchor = useRef<HostInstance>(null);
@@ -64,6 +67,8 @@ export function RecipeActions({
   const [modalH, setModalH] = useState<number | null>(null);
   const [day, setDay] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyBusy, setCopyBusy] = useState(false);
 
   const open = (): void => {
     const v = anchor.current;
@@ -109,10 +114,26 @@ export function RecipeActions({
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
           {shared === null && <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />}
           {shared?.menu.map((m) => <MenuRow key={m.label} icon={m.icon} label={m.label} onPress={pick(m.run)} />)}
-          {addToFamily !== null && <MenuRow icon="groups_rounded" label="Add to family recipes" onPress={pick(() => void addToFamily(recipe).then(onMessage))} />}
+          {copyTo !== null && copyTo.options.length > 0 && <MenuRow icon="menu_book_rounded" label={copyBusy ? 'Copying…' : 'Copy to…'} onPress={pick(() => !copyBusy && setCopying(true))} />}
           {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
       </Modal>
+
+      {copyTo !== null && (
+        <PickMenu
+          visible={copying}
+          title="Copy to"
+          options={copyTo.options}
+          onPick={(key) => {
+            setCopyBusy(true);
+            void copyTo
+              .run(key)
+              .then(onMessage)
+              .finally(() => setCopyBusy(false));
+          }}
+          onClose={() => setCopying(false)}
+        />
+      )}
 
       <Modal visible={tagging} transparent animationType="slide" onRequestClose={() => setTagging(false)}>
         <Pressable style={styles.scrim} onPress={() => setTagging(false)} accessibilityLabel="Close" />

@@ -15,6 +15,7 @@ import { CookScreen } from './CookScreen';
 import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
 import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
+import type { CopyTo } from './CopyTo';
 import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
@@ -37,7 +38,7 @@ const isStaleSimplification = (simplified: number, original: number): boolean =>
  *   the group vote), since the shared copy carries nobody's;
  * - Edit, Simplify and Remove go to the shared box (the family box: the owner's straight in, the adder's for approval;
  *   a group: the person who shared it, and the group's owner may take it out); anyone else's Simplify shows here only;
- * - the + menu also holds the box's own actions (Pull into my box, Remove, approvals, Report, Block).
+ * - the + menu also holds the box's own actions (Copy to…, Remove, approvals, Report, Block).
  */
 export interface SharedRecipeHost {
   /** The shared copy (nobody's marks), its photo pointing at the box's photo. */
@@ -64,6 +65,8 @@ export interface SharedRecipeHost {
   remove(): void;
   /** Rows for the + menu. */
   readonly menu: readonly MenuItem[];
+  /** Copy to… (My box, the family box, your groups, all but this box). */
+  readonly copyTo?: CopyTo | null;
   /** Anything the box shows over the page (the approvals sheet, a report form). */
   readonly overlay?: React.ReactNode;
   /** Todd (2026-12-01): "show everyone else's" at the bottom: the other members' stars, faces and hearts (null while
@@ -90,7 +93,7 @@ export function RecipeScreen({
   safety = null,
   onAdapt = null,
   soundsGood = null,
-  addToFamily = null,
+  copyTo = null,
   family = null,
 }: {
   /** A family box or group recipe (SharedRecipeHost); null = one of your own. */
@@ -111,8 +114,8 @@ export function RecipeScreen({
   onAdapt?: (() => void) | null;
   /** "Sounds good" in the add-to pop-up; null = signed out. */
   soundsGood?: SoundsGood;
-  /** "Add to family recipes" in the + menu (null = not in a family). */
-  addToFamily?: ((r: Recipe) => Promise<string>) | null;
+  /** Copy to… in the + menu for one of your own (the family box and your groups); null = signed out. */
+  copyTo?: CopyTo | null;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
@@ -584,7 +587,7 @@ export function RecipeScreen({
           share={share}
           onMessage={setFlash}
           adapt={advanced && !adaptOff && family === null ? onAdapt : null}
-          addToFamily={family === null ? addToFamily : null}
+          copyTo={family === null ? copyTo : (family.copyTo ?? null)}
           shared={family === null ? null : { plan: family.plan, menu: family.menu, toggleFavorite: () => family.setMarks({ favorite: !family.marks.favorite }) }}
         />
         {steps.length > 0 && (

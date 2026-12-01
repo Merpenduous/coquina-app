@@ -19,6 +19,7 @@ import {
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyService,
+  type GroupsRepository,
   type MealWish,
   type PendingFamilyRecipe,
   type Recipe,
@@ -28,6 +29,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } fro
 import { Text } from '../typography';
 import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
+import { copyRecipeTo, useCopyOptions } from './CopyTo';
 import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
 import { FamilyPendingSheet } from './LibraryScreen';
@@ -196,7 +198,10 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost). */
-export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks }: {
+export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks }: {
+  data: DataContainer;
+  /** Copy to… lists your groups too. */
+  groups: GroupsRepository | null;
   familyBox: FamilyBox;
   /** Your own stars, face, heart and notes on it. */
   sharedMarks: SharedMarks;
@@ -216,10 +221,10 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
   const [r, setR] = useState<Recipe | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pulling, setPulling] = useState(false);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
   const allMarks = useStateFlow(sharedMarks.marks);
+  const copyOptions = useCopyOptions('family', familyBox, groups);
   // Todd (2026-12-01): everyone else's stars, faces and hearts at the bottom of the recipe.
   const fidNow = familyBox.familyId ?? '';
   const [others, setOthers] = useState<readonly OthersMarks[] | null>(null);
@@ -257,19 +262,8 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
       </View>
     );
   }
-  const pull = (): void => {
-    if (pulling) return;
-    setPulling(true);
-    familyBox.pull(item).then(
-      (saved) => onOpenOwn(saved.id),
-      (e: unknown) => {
-        setPulling(false);
-        Alert.alert("Couldn't pull it", e instanceof Error ? e.message : "That didn't work. Try again.");
-      },
-    );
-  };
   const remove = (): void =>
-    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
+    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already made in their own boxes stay.", [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -281,7 +275,7 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
   const tile = FamilyBoxLists.tileRecipe(item);
   const shown = copyRecipe(r, { photoRef: tile.photoRef, photo: r.photo !== null && /^https?:\/\//.test(r.photo) ? r.photo : null });
   // Todd (2026-12-01): "add remove and owner approval to the plus sign".
-  const menu: MenuItem[] = [{ icon: 'menu_book_rounded', label: pulling ? 'Pulling…' : 'Pull into my box', run: pull }];
+  const menu: MenuItem[] = [];
   if (canChange) menu.push({ icon: 'delete_outline_rounded', label: 'Remove from family recipes', run: remove });
   if (isOwner) menu.push({ icon: 'check_circle_rounded', label: pending.length === 0 ? 'Waiting for approval (none)' : `Waiting for approval (${pending.length})`, run: () => setApprovals(true) });
   const markKey = SharedMarkKeys.family(familyBox.familyId ?? '', item.key);
@@ -310,6 +304,8 @@ export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner,
     edit: () => onEdit?.(r),
     remove,
     menu,
+    // Todd (2026-12-01): "Pull into my box" became Copy to… (My box, your groups); a My box copy brings the photo.
+    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox, groups, recipe: r, own: false, toMine: () => familyBox.pull(item), onOpenOwn }) },
     overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
   return <>{page(host)}</>;

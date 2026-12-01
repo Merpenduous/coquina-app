@@ -556,6 +556,17 @@ export class FamilyBox {
     return { added, updated, pending, duplicates, moved, failed, photoKept };
   }
 
+  /** Copy to > Family box from somewhere that isn't the person's own box (a group's recipe): the same addToFamilyBox
+   * call as Add, so the server's duplicate check and the owner's approval apply. Only a web photo comes along. */
+  async addCopy(r: Recipe): Promise<AddOutcome> {
+    const fid = this.fid();
+    const clean = { ...FamilyBoxLists.pulledCopy(r, null), id: r.id };
+    const res = await this.d.remote.add(fid, [{ fields: FamilyBoxLists.fieldsOf(clean), photoRef: null, move: false }]);
+    const out = res[0]?.outcome ?? 'invalid';
+    if (out === 'pending') void this.refreshPending();
+    return out;
+  }
+
   async remove(item: FamilyBoxItem): Promise<void> {
     await this.d.remote.remove(this.fid(), [item.entry.i]);
   }

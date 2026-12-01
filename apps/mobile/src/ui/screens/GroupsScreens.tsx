@@ -29,6 +29,7 @@ import {
   type AuthService,
   type Safety,
   type DataContainer,
+  type FamilyBox,
   type Group,
   type GroupInvite,
   type GroupRecipe,
@@ -37,6 +38,7 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { copyRecipeTo, useCopyOptions } from './CopyTo';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
@@ -562,10 +564,13 @@ export function GroupRecipeScreen({
   safety,
   sharedMarks,
   family = null,
+  familyBox = null,
   onEditOwn,
   page,
 }: {
   groups: GroupsRepository;
+  /** Copy to… lists the family box (in a family). */
+  familyBox?: FamilyBox | null;
   data: DataContainer;
   auth: AuthService;
   groupId: string;
@@ -586,6 +591,7 @@ export function GroupRecipeScreen({
   const recipes = useGroupRecipes(groups, groupId);
   const allMarks = useStateFlow(sharedMarks.marks);
   const [reporting, setReporting] = useState(false);
+  const copyOptions = useCopyOptions({ group: groupId }, familyBox, groups);
   // Todd (2026-12-01): everyone else's at the bottom: their group votes, and the faces and hearts they share.
   const [shared, setShared] = useState<readonly OthersMarks[] | null>(null);
   useEffect(() => {
@@ -620,9 +626,21 @@ export function GroupRecipeScreen({
   const say = (x: GroupResult): void => {
     if (x.kind !== 'Ok') Alert.alert(groupName, resultText(x) ?? "That didn't work. Try again.");
   };
-  const saveCopy = (): void => {
-    const copy = data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: own.favorite, rating: myVote, easeRating: own.easeRating, notes: own.notes, createdAt: 0, updatedAt: 0 }));
-    onOpenOwn(copy.id);
+  // Todd (2026-12-01): "Save a copy to My box" became Copy to… (My box, the family box, your other groups). A My box
+  // copy keeps your own marks on it; your own shared recipe goes on from the one in My box.
+  const ownCopy = mine ? data.recipes.get(recipeId) : null;
+  const copyTo = {
+    options: copyOptions,
+    run: (key: string) =>
+      copyRecipeTo(key, {
+        data,
+        familyBox,
+        groups,
+        recipe: ownCopy ?? r,
+        own: ownCopy !== null,
+        toMine: () => Promise.resolve(data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: own.favorite, rating: myVote, easeRating: own.easeRating, notes: own.notes, createdAt: 0, updatedAt: 0 }))),
+        onOpenOwn,
+      }),
   };
   const remove = (): void =>
     Alert.alert('Take it out of the group?', mine ? 'It leaves the group for everyone. Your own recipe stays in My box.' : 'It leaves the group for everyone.', [
@@ -638,7 +656,6 @@ export function GroupRecipeScreen({
       },
     ]);
   const menu: MenuItem[] = [];
-  if (!mine) menu.push({ icon: 'menu_book_rounded', label: 'Save a copy to My box', run: saveCopy });
   if (canTakeOut) menu.push({ icon: 'delete_outline_rounded', label: 'Take out of the group', run: remove });
   if (!mine && user !== null && safety !== undefined) {
     menu.push({ icon: 'flag_outlined', label: 'Report this recipe', run: () => setReporting(true) });
@@ -691,6 +708,7 @@ export function GroupRecipeScreen({
     edit: () => onEditOwn(recipeId),
     remove,
     menu,
+    copyTo,
     overlay:
       reporting && safety !== undefined ? (
         <ReportModal
