@@ -29,7 +29,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
-      - run: npm run lint
+      # Lint (audit item 13): its own folder and lock, so the app's package-lock never changes for it.
+      - run: npm ci --prefix tools/lint --no-audit --no-fund
+      - run: npx --prefix tools/lint eslint -c tools/lint/eslint.config.mjs .
 
   ios-project:
     # Expo will not generate the iOS project on Windows, where the app is written. This proves on every push that the
