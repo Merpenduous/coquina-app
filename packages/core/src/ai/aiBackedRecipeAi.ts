@@ -4,13 +4,13 @@
 // server's model is still the stub ("stub": true). Clean-up, tags and substitutions stay local. Answers are read with
 // kotlinx's strict parser (kx.parse), as Kotlin's non-lenient `Json`.
 import type { AiGateway } from '../cloud/cloudContracts';
+import { StandardizeIngredients, type StandardizeAnswer } from './standardizeIngredients';
 import { kx, KxArray, KxLiteral, KxObject, type JsonElement } from '../kotlin/jsonElement';
 import { kotlinIsBlank, kotlinTrim } from '../kotlin/strings';
 import type { Recipe } from '../model/models';
 import { step, type Step } from '../model/units';
 import { StepLinker } from '../parse/parsing';
 import { fakeRecipeAi, type CleanUpResult, type RecipeAi } from './fakeRecipeAi';
-import { StandardizeIngredients, type StandardizeAnswer } from './standardizeIngredients';
 
 const norm = (s: readonly Step[]): string => s.map((it) => it.text.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|');
 
