@@ -155,9 +155,10 @@ function Scaffold({ title, onBack, children, footer }: { title: string; onBack: 
   );
 }
 
-function Pick<T>({ vm, s, header, button, onSignIn }: { vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; button: string; onSignIn: () => void }) {
+/** The pick list. Its Run button is PickFooter, pinned under the list (Todd, 2026-12-01: "clean up 30 recipes needs to
+ * be pinned to the bottom (scrolling 900+ recipes is too much)"). */
+function Pick<T>({ vm, s, header, onSignIn }: { vm: AiTidyController<T>; s: AiTidyState<T>; header: ReactNode; onSignIn: () => void }) {
   const needed = vm.needed(s);
-  const can = s.readiness !== null && s.readiness.kind === 'Ready' && usesLeft(s.readiness.quota) > 0 && needed > 0;
   return (
     <>
       {header}
@@ -167,9 +168,19 @@ function Pick<T>({ vm, s, header, button, onSignIn }: { vm: AiTidyController<T>;
       {s.recipes.map((r) => (
         <Tick key={r.id} on={s.selected.has(r.id)} label={r.title} onPress={() => vm.toggle(r.id)} />
       ))}
+    </>
+  );
+}
+
+/** The pick stage's price line and Run button, always on screen below the scrolling list. */
+function PickFooter<T>({ vm, s, button }: { vm: AiTidyController<T>; s: AiTidyState<T>; button: string }) {
+  const needed = vm.needed(s);
+  const can = s.readiness !== null && s.readiness.kind === 'Ready' && usesLeft(s.readiness.quota) > 0 && needed > 0;
+  return (
+    <View style={{ gap: space.xs }}>
       {needed > 0 && <Text style={{ fontWeight: '600' }}>{priceOf(s.readiness, needed)}</Text>}
       <Button label={button} onPress={() => can && void vm.run()} kind={can ? 'filled' : 'outlined'} />
-    </>
+    </View>
   );
 }
 
@@ -267,13 +278,12 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
   const s = useStateFlow(vm.state);
   const missing = s.recipes.filter((r) => vm.startSelected(r));
   return (
-    <Scaffold title="Organize" onBack={onBack}>
+    <Scaffold title="Organize" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Suggest for ${recipeCount(s.selected.size)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
           vm={vm}
           s={s}
           onSignIn={onSignIn}
-          button={`Suggest for ${recipeCount(s.selected.size)}`}
           header={
             <>
               <OneTapRun vm={vm} verb="Organize" />
@@ -324,13 +334,12 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
   const t = useTheme();
   const s = useStateFlow(vm.state);
   return (
-    <Scaffold title="Clean up" onBack={onBack}>
+    <Scaffold title="Clean up" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Clean up ${recipeCount(s.selected.size)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
           vm={vm}
           s={s}
           onSignIn={onSignIn}
-          button={`Clean up ${recipeCount(s.selected.size)}`}
           header={
             <>
               <OneTapRun vm={vm} verb="Clean up" />
