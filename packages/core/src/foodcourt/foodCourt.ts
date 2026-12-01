@@ -50,7 +50,7 @@ export interface CourtDay {
 
 export class FoodCourtLimitError extends Error {
   constructor() {
-    super(`That's your ${FOOD_COURT_DAILY_VOTES} votes for today. The court opens again tomorrow.`);
+    super(`That's your ${FOOD_COURT_DAILY_VOTES} votes for today. Come back tomorrow for more.`);
     this.name = 'FoodCourtLimitError';
   }
 }
@@ -264,7 +264,7 @@ export class FoodCourt {
   /** Records a vote: shown at once, saved in the background. Throws FoodCourtLimitError past today's 15. */
   vote(key: string, verdict: Verdict): { day: string; saved: Promise<void> } {
     const uid = this.listening;
-    if (uid === null) throw new Error('Sign in to vote in the Food "Court".');
+    if (uid === null) throw new Error('Sign in to rate recipes.');
     const day = this.today();
     const id = CourtDays.idOf(day);
     const votes = this.daysFlow.value.find((d) => d.day === id)?.votes;

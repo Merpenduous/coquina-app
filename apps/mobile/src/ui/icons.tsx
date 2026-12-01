@@ -30,8 +30,6 @@ const GLYPHS = {
   sell_outlined: 62291,
   thumb_up_alt_outlined: 62526,
   thumb_down_alt_outlined: 62523,
-  // Food "Court" (2026-12-01): the scale of a court that judges food. Icons.balance_rounded = 0xf02e0.
-  balance_rounded: 984800,
   arrow_drop_down_rounded: 62839,
   auto_fix_high_rounded: 62872,
   calendar_month_outlined: 984351,
