@@ -21,6 +21,25 @@ export interface FilePort {
   modified?(path: string): number;
   /** Sets the last-modified time where the platform allows it (a no-op elsewhere). Optional, as size. */
   touch?(path: string, ms: number): void;
+  /** Opens a file to read pieces at any position, or null when there is no such file. Optional: a big zip (an export
+   * with every photo) is then read piece by piece instead of whole. */
+  openRead?(path: string): RandomReader | null;
+  /** Creates (or empties) a file to write from the start in pieces, creating its folders. Optional: the export then
+   * never holds the whole zip in memory. */
+  openWrite?(path: string): PieceWriter;
+}
+
+/** A file open for reading: readAt reads len bytes at pos into out at off (fewer at the end), the number read. */
+export interface RandomReader {
+  readonly length: number;
+  readAt(out: Uint8Array, off: number, len: number, pos: number): number;
+  close(): void;
+}
+
+/** A file open for writing, front to back. */
+export interface PieceWriter {
+  write(bytes: Uint8Array): void;
+  close(): void;
 }
 
 const utf8 = new TextEncoder();
