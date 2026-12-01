@@ -31,6 +31,8 @@ export function RecipeTags({ data, recipe, onDone }: { data: DataContainer; reci
   return (
     <View style={{ gap: space.md }}>
       <Text style={[styles.title, { color: t.onSurface }]}>Tags</Text>
+      {/* Nested collections (2026-12-01): a tag with slashes is a collection inside a collection. */}
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Use slashes for collections inside collections, like Italian/Pasta/Ravioli (My collection &gt; Collections).</Text>
       {tags.length === 0 ? (
         <Text style={{ color: t.onSurfaceVariant }}>No tags yet.</Text>
       ) : (

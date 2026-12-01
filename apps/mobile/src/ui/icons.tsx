@@ -40,6 +40,8 @@ const GLYPHS = {
   expand_less_rounded: 63263,
   expand_more_rounded: 63264,
   chevron_right_rounded: 63035,
+  folder_rounded: 63358,
+  auto_awesome_rounded: 62870,
   close_rounded: 63047,
   delete_sweep_rounded: 63128,
   favorite_border_rounded: 63287,
