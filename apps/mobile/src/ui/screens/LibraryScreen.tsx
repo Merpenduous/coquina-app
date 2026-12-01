@@ -8,6 +8,7 @@ import {
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyBoxMember,
+  type AddSummary,
   GroupsRepository,
   LIBRARY_SORTS,
   LibrarySorts,
@@ -35,7 +36,7 @@ import {
   type RecipeSearchResult,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
@@ -47,6 +48,7 @@ import { useGroupRecipes } from './GroupsScreens';
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
+const NOT_ACTIVE = new MutableStateFlow(false);
 /** The Family chip's box id: not a group id and not a recipe box id. */
 const FAMILY_BOX_ID = '__family_box__';
 const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
@@ -87,8 +89,9 @@ export function LibraryScreen({
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
   const familyMembers = useStateFlow(familyBox?.members ?? NO_FAMILY_MEMBERS);
-  // The Family chip sits right after My box whenever there is someone else in the family.
-  const boxes = useMemo((): readonly Box[] => (familyMembers.length === 0 ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyMembers.length]);
+  const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
+  // The Family chip (the family's own box) sits right after My box whenever the person is in a family.
+  const boxes = useMemo((): readonly Box[] => (!familyActive ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyActive]);
   const [boxId, setBoxId] = useState<string>(MY_BOX);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
   const isFamily = box.id === FAMILY_BOX_ID;
@@ -138,9 +141,62 @@ export function LibraryScreen({
     },
     [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen],
   );
+  // Todd (2026-12-01): Select on My box, then Select all / Add to family recipes / Move to family recipes.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState<string | null>(null);
+  const canSelect = familyActive && familyBox !== null && box.id === MY_BOX;
+  useEffect(() => {
+    if (!canSelect) {
+      setSelecting(false);
+      setPicked(new Set());
+    }
+  }, [canSelect]);
+  const toggle = useCallback((id: string) => setPicked((p) => {
+    const n = new Set(p);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    return n;
+  }), []);
+  const send = (move: boolean): void => {
+    if (familyBox === null || picked.size === 0 || sending !== null) return;
+    const ids = [...picked];
+    const go = (): void => {
+      setSending(`Sending 0 of ${ids.length}…`);
+      familyBox.add(ids, { move, onProgress: (done, total) => setSending(`Sending ${done} of ${total}…`) }).then(
+        (sum) => {
+          setSending(null);
+          setSelecting(false);
+          setPicked(new Set());
+          Alert.alert(move ? 'Moved to family recipes' : 'Added to family recipes', familySummary(sum, move));
+        },
+        (e: unknown) => {
+          setSending(null);
+          Alert.alert("Couldn't send them", e instanceof Error ? e.message : "That didn't work. Try again.");
+        },
+      );
+    };
+    if (!move) return go();
+    Alert.alert(
+      `Move ${ids.length} ${ids.length === 1 ? 'recipe' : 'recipes'} to family recipes?`,
+      "They go into the family box and leave your own box once the family's copy is saved. Any the family already has stay in your box. You can pull them back any time.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Move', onPress: go },
+      ],
+    );
+  };
   const renderItem = useCallback(
-    ({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} byline={isFamily ? familyByKey.get(item.id)?.ownerName : undefined} />,
-    [cardWidth, open, isFamily, familyByKey],
+    ({ item }: { item: Recipe }) => (
+      <RecipeCard
+        recipe={item}
+        width={cardWidth}
+        onOpen={selecting ? toggle : open}
+        byline={isFamily ? familyByKey.get(item.id)?.addedByName : undefined}
+        selected={selecting ? picked.has(item.id) : undefined}
+      />
+    ),
+    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
   );
   const [sortMenu, setSortMenu] = useState(false);
 
@@ -190,6 +246,14 @@ export function LibraryScreen({
             {SORT_SHORT[sort]}
           </Text>
         </Pressable>
+        {canSelect && !selecting && (
+          <Pressable onPress={() => setSelecting(true)} accessibilityRole="button" hitSlop={8}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Icon name="check_circle_rounded" size={18} color={t.primary} />
+              <Text style={{ color: t.primary, fontWeight: '700' }}>Select</Text>
+            </View>
+          </Pressable>
+        )}
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name="auto_fix_high_rounded" size={18} color={t.primary} />
@@ -200,7 +264,7 @@ export function LibraryScreen({
       {isFamily && <FamilyBoxNote members={familyMembers} />}
       {recipes !== null && recipes.length === 0 ? (
         isFamily ? (
-          <Empty title="Nothing in the family box yet" body="Each person's recipes show up here once Coquina has been opened on their phone with cloud backup on." />
+          <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
         ) : box.isGroup ? (
           <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
         ) : (
@@ -225,9 +289,30 @@ export function LibraryScreen({
           removeClippedSubviews
         />
       )}
-      <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
-        <Icon name="add_rounded" size={34} color={t.onPrimary} />
-      </Pressable>
+      {selecting ? (
+        <View style={[styles.selectBar, { backgroundColor: t.surfaceContainer, borderTopColor: t.outlineVariant, paddingBottom: navBarInset + space.sm }]}>
+          {sending !== null ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}>
+              <ActivityIndicator color={t.primary} />
+              <Text style={{ color: t.onSurface }}>{sending}</Text>
+            </View>
+          ) : (
+            <>
+              <Text style={{ color: t.onSurface, fontWeight: '700' }}>{picked.size} picked</Text>
+              <View style={styles.selectRow}>
+                <SelectButton label={picked.size === shown.length && shown.length > 0 ? 'Clear' : `Select all (${shown.length})`} onPress={() => setPicked(picked.size === shown.length ? new Set() : new Set(shown.map((r) => r.id)))} />
+                <SelectButton label="Add to family" primary disabled={picked.size === 0} onPress={() => send(false)} />
+                <SelectButton label="Move to family" disabled={picked.size === 0} onPress={() => send(true)} />
+                <SelectButton label="Done" onPress={() => { setSelecting(false); setPicked(new Set()); }} />
+              </View>
+            </>
+          )}
+        </View>
+      ) : (
+        <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a recipe" style={[styles.fab, { backgroundColor: t.primary }]}>
+          <Icon name="add_rounded" size={34} color={t.onPrimary} />
+        </Pressable>
+      )}
       <PickMenu
         visible={sortMenu}
         title="Sort by"
@@ -453,19 +538,49 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-/** Under the Family chip: whose recipes are in the box, and who keeps theirs on their phone (no list from them). */
+/** Under the Family chip: what the family box holds and who added it. */
 function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
   const t = useTheme();
-  const listed = members.filter((m) => m.count !== null);
-  const away = members.filter((m) => m.count === null);
-  const parts: string[] = [];
-  if (listed.length > 0) parts.push(`From ${listed.map((m) => `${m.name} (${m.count})`).join(', ')}.`);
-  if (away.length > 0) parts.push(`${away.map((m) => m.name).join(', ')}: recipes not shared yet (they need cloud backup on).`);
-  parts.push('Tap a recipe to look, then pull a copy into your box.');
-  return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{parts.join(' ')}</Text>;
+  const added = members.filter((m) => m.count !== null);
+  const text = added.length > 0
+    ? `Added by ${added.map((m) => `${m.name} (${m.count})`).join(', ')}. Tap a recipe to look, then pull a copy into your box.`
+    : 'The family\'s own recipe box. Add recipes from My box with Select.';
+  return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{text}</Text>;
 }
 
-const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined }) {
+/** What an add or move did, in a sentence or two. */
+function familySummary(sum: AddSummary, move: boolean): string {
+  const parts: string[] = [];
+  const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
+  if (sum.added > 0) parts.push(n(sum.added, 'added to the family box.'));
+  if (sum.updated > 0) parts.push(n(sum.updated, "updated in the family box (you'd added them before)."));
+  if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  if (sum.duplicates.length > 0) {
+    const shown = sum.duplicates.slice(0, 3).join(', ');
+    const more = sum.duplicates.length > 3 ? ` and ${sum.duplicates.length - 3} more` : '';
+    parts.push(`Already in the family box from someone else, so skipped${move ? ' and kept in your box' : ''}: ${shown}${more}.`);
+  }
+  if (sum.failed > 0) parts.push(`${sum.failed} didn't go. Try those again.`);
+  return parts.join(' ') || 'Nothing to send.';
+}
+
+function SelectButton({ label, onPress, primary = false, disabled = false }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={[styles.selectButton, { backgroundColor: primary ? t.primary : 'transparent', borderColor: primary ? t.primary : t.outline, opacity: disabled ? 0.45 : 1 }]}
+    >
+      <Text style={{ color: primary ? t.onPrimary : t.onSurface, fontWeight: '700' }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, selected }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined; selected?: boolean | undefined }) {
   const onPress = (): void => onOpen(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
@@ -475,6 +590,11 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline }: {
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
       <View>
         <RecipeTile recipe={recipe} size={width} />
+        {selected !== undefined && (
+          <View style={[styles.pick, { backgroundColor: selected ? t.primary : 'rgba(255,255,255,0.92)', borderColor: t.primary }]} accessibilityLabel={selected ? 'Picked' : 'Not picked'}>
+            {selected && <Icon name="check_rounded" size={22} color={t.onPrimary} />}
+          </View>
+        )}
         {recipe.favorite && (
           <View style={[styles.heart, { backgroundColor: 'rgba(255,255,255,0.92)' }]}>
             <Icon name="favorite_rounded" size={18} color={BRAND} />
@@ -510,6 +630,10 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline }: {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
+  selectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  selectButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  pick: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },

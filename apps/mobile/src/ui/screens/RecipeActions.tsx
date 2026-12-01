@@ -30,6 +30,7 @@ export function RecipeActions({
   share,
   onMessage,
   adapt = null,
+  addToFamily = null,
 }: {
   data: DataContainer;
   recipe: Recipe;
@@ -39,6 +40,8 @@ export function RecipeActions({
   onMessage: (m: string) => void;
   /** "Adapt to my preferences" (only while Advanced features has it on); null = not in the menu. */
   adapt?: (() => void) | null;
+  /** Todd's change (2026-12-01): "Add to family recipes" (in a family only); answers with what to tell the person. */
+  addToFamily?: ((r: Recipe) => Promise<string>) | null;
 }) {
   const t = useTheme();
   const anchor = useRef<HostInstance>(null);
@@ -90,6 +93,7 @@ export function RecipeActions({
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
           <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />
+          {addToFamily !== null && <MenuRow icon="groups_rounded" label="Add to family recipes" onPress={pick(() => void addToFamily(recipe).then(onMessage))} />}
           {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
       </Modal>

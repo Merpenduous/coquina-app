@@ -22,7 +22,8 @@ import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog'
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { VoiceSettings } from './VoiceSettings';
 import { strengthLabel, strengthOf } from './SimplifyMenu';
-import { BlockedPeopleSection } from '../safetyUi';
+import { BlockedPeopleSection } from '../safetyUi';
+
 import { Icon } from '../icons';
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
@@ -87,7 +88,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   };
 
   if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
-  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} onBack={() => setFamilyOpen(false)} />;
+  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} onBack={() => setFamilyOpen(false)} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>

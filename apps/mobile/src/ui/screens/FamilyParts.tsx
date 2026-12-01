@@ -165,11 +165,35 @@ export function FamilyRecipeScreen({ data, family, recipeId, onBack, onOpenOwn }
   );
 }
 
-/** Todd's change (2026-12-01): a recipe from another member's box in the family box. Only this one recipe is fetched
- * (the server checks you are both in the family), shown to look at, and "Pull into my box" saves your own copy, photo
- * included: an independent recipe that does not change when theirs does. */
-export function FamilyBoxRecipeScreen({ data, familyBox, item, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; item: FamilyBoxItem; onBack: () => void; onOpenOwn: (id: string) => void }) {
+/** Todd's change (2026-12-01): "Add to family recipes" for one recipe, from its + menu. Returns what to tell the person. */
+export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Promise<string> {
+  try {
+    const s = await familyBox.add([recipe.id]);
+    if (s.added > 0) return 'Added to family recipes.';
+    if (s.updated > 0) return "Updated the family's copy.";
+    if (s.duplicates.length > 0) return 'The family box already has this recipe from someone else.';
+    return "That didn't work. Try again.";
+  } catch (e) {
+    return e instanceof Error ? e.message : "That didn't work. Try again.";
+  }
+}
+
+/** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
+ * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
+ * The person who added it, or the family's owner, can remove it from the family box. */
+export function FamilyBoxRecipeScreen({ data, familyBox, item, myUid, isOwner, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void }) {
   const t = useTheme();
+  const canRemove = isOwner || (myUid !== null && item.entry.by === myUid);
+  const remove = (): void =>
+    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () =>
+          familyBox.remove(item).then(onBack, (e: unknown) => Alert.alert("Couldn't remove it", e instanceof Error ? e.message : "That didn't work. Try again.")),
+      },
+    ]);
   const units = useStateFlow(data.settings.unitSystem);
   const [r, setR] = useState<Recipe | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -202,7 +226,7 @@ export function FamilyBoxRecipeScreen({ data, familyBox, item, onBack, onOpenOwn
   };
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title={`From ${item.ownerName}'s box`} onBack={onBack} />
+      <BackBar title="Family recipe" onBack={onBack} />
       {error !== null ? (
         <Empty title="This recipe is not available." body={error} />
       ) : r === null ? (
@@ -215,7 +239,8 @@ export function FamilyBoxRecipeScreen({ data, familyBox, item, onBack, onOpenOwn
           {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
           <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
           {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
-          {item.entry.ph && <Text style={{ color: t.onSurfaceVariant }}>Its photo comes along.</Text>}
+          <Text style={{ color: t.onSurfaceVariant }}>Added by {item.addedByName}.{item.entry.ph ? ' Its photo comes along.' : ''}</Text>
+          {canRemove && <Button label="Remove from family recipes" kind="outlined" onPress={remove} />}
           <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
           {r.ingredients.map((ing, i) => (
             <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
