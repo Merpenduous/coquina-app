@@ -46,6 +46,9 @@ test('labels: recipe ranges, the run size and time left', () => {
   expect(batchProgressLabel(3, 4, 20, 79)).toBe('Recipes 61–79 of 79');
   expect(batchProgressLabel(0, 12, 1, 12)).toBe('Recipe 1 of 12');
   expect(batchProgressLabel(11, 12, 1, 15)).toBe('Recipe 12 of 12');
+  // Tidy everything's batched Clean up, 951 recipes in 159 calls of 6 (2026-12-01: it said "Recipe 2 of 159")
+  expect(batchProgressLabel(1, 159, 6, 951)).toBe('Recipes 7–12 of 951');
+  expect(batchProgressLabel(158, 159, 6, 951)).toBe('Recipes 949–951 of 951');
   expect(batchProgressLabel(0, 1, 20, 12)).toBeNull();
   expect(batchProgressLabel(0, 0, 20, 0)).toBeNull();
   expect(runSizeLabel(940, 47)).toBe('940 recipes, about 47 uses');
