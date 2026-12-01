@@ -206,6 +206,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // Family recipe box (Todd 2026-12-01): the family's own box; members add, move, pull and remove (familyRecipes.js).
   const signedInUid = new MutableStateFlow<string | null>(null);
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
+  const familyPhotoEncoder = jpegPhotoEncoder(expoFiles);
   const familyBox = new FamilyBox({
     remote: firestoreFamilyBoxRemote(),
     family: family.family,
@@ -213,6 +214,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     recipes: data.recipes,
     transaction: (block) => data.db.transaction(block),
     pendingMoves: new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir)),
+    // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
+    encodePhoto: (photo) => familyPhotoEncoder(photo),
     savePhoto: saveRecipePhotoBytes,
   });
   familyBox.start();
