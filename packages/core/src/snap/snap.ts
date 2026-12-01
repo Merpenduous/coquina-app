@@ -4,7 +4,8 @@
 // unclear lines keep their [?] and are named in the recipe's notes for the cook to check.
 //
 // Dart's RegExp is JavaScript's, so the patterns carry over unchanged; Dart's trim also drops U+0085, so dartTrim.
-import { PasteSplitter, type RecipeDraft } from '../parse/parsing';
+import { CourseLogic, type Course } from '../model/models';
+import { PasteSplitter, TimerDetector, type RecipeDraft } from '../parse/parsing';
 
 export type SnapMode = 'handwritten' | 'cookbook';
 
@@ -24,13 +25,25 @@ export interface SnapResult {
   readonly unsure: number;
   /** Structured on the phone (no advanced feature used). */
   readonly local: boolean;
+  /** Who the page credits ("Recipe by: ..."), or null. */
+  readonly sourceName: string | null;
+  /** Tags printed on the page: the cookbook chapter and diet marks (V = Vegetarian). */
+  readonly tags: readonly string[];
+  /** Courses the chapter names (Appetizers -> Snacks). */
+  readonly courses: readonly Course[];
 }
 
-export const snapResult = (draft: RecipeDraft, o: { notes?: string; unsure?: number; local?: boolean } = {}): SnapResult => ({
+export const snapResult = (
+  draft: RecipeDraft,
+  o: { notes?: string; unsure?: number; local?: boolean; sourceName?: string | null; tags?: readonly string[]; courses?: readonly Course[] } = {},
+): SnapResult => ({
   draft,
   notes: o.notes ?? '',
   unsure: o.unsure ?? 0,
   local: o.local ?? false,
+  sourceName: o.sourceName ?? null,
+  tags: o.tags ?? [],
+  courses: o.courses ?? [],
 });
 
 /** Dart's FormatException: the scan answer is not a draft. */
@@ -49,12 +62,184 @@ function wordy(line: string): number {
 }
 
 function servingsOf(s: string): number | null {
-  const m = /^\s*(\d{1,3})\s*$/.exec(s) ?? /(?:serves|servings?)\D{0,3}(\d{1,3})/i.exec(s);
+  const m =
+    /^\s*(\d{1,3})\s*$/.exec(s) ??
+    /(?:serves|servings?)\D{0,3}(\d{1,3})/i.exec(s) ??
+    // "Makes 4 servings", "Feeds 4 people", and a bare "Makes 4" (a cookbook's servings line). "Makes 12 cookies"
+    // stays a yield.
+    /(\d{1,3})\s*(?:servings?|people|persons|portions?)\b/i.exec(s) ??
+    /^\s*(?:makes|yields?)\s*:?\s*(\d{1,3})\s*$/i.exec(s);
   return m === null ? null : parseInt(m[1]!, 10);
+}
+
+/** "1 hour", "15 minutes", "1 hr 15 min" (or a bare number of minutes) as minutes; null when it isn't a time. */
+function minutesOf(s: string): number | null {
+  const t = dartTrim(s);
+  if (t === '') return null;
+  const secs = TimerDetector.parseDurationSeconds(t) ?? (/^\d{1,4}$/.test(t) ? parseInt(t, 10) * 60 : null);
+  return secs === null || secs <= 0 ? null : Math.round(secs / 60);
 }
 
 /** Dart String.trim: JavaScript's whitespace plus U+0085 (NEL). */
 const dartTrim = (s: string): string => s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, '');
+
+// ------------------------------------------------------------------------------------------- cookbook page hints
+// A photo of a printed page reads as its blocks in order: the title, a credit line, the times and servings (often
+// side by side, so on one line, or labels in one block and values in the next), the headnote, ingredients and
+// directions (often with no headings), the chapter name and page number in the footer, diet marks as lone letters,
+// and scraps of the facing page. These tidy that into what PasteSplitter reads, and pull out what it can't hold.
+
+/** Diet marks a cookbook prints as an icon or a short code, spelled as DietTags.builtIn spells them. */
+const DIET_CODES: ReadonlyMap<string, string> = new Map([
+  ['v', 'Vegetarian'], ['veg', 'Vegetarian'], ['vegetarian', 'Vegetarian'],
+  ['vg', 'Vegan'], ['ve', 'Vegan'], ['vegan', 'Vegan'],
+  ['gf', 'Gluten-free'], ['gluten-free', 'Gluten-free'], ['gluten free', 'Gluten-free'],
+  ['df', 'Dairy-free'], ['dairy-free', 'Dairy-free'], ['dairy free', 'Dairy-free'],
+]);
+
+/** Words a cookbook chapter name is made of; a line made only of these (and "and", "&", commas) is the chapter. */
+const SECTION_WORDS = new Set([
+  'appetizer', 'appetizers', 'starters', 'snack', 'snacks', 'side', 'sides', 'side dishes', 'dishes', 'dish', 'soups',
+  'soup', 'salads', 'salad', 'stews', 'breads', 'bread', 'desserts', 'dessert', 'sweets', 'treats', 'main', 'mains',
+  'entrees', 'entrées', 'breakfast', 'brunch', 'lunch', 'dinner', 'dinners', 'suppers', 'beverages', 'drinks',
+  'cookies', 'cakes', 'pies', 'bars', 'candy', 'sauces', 'dressings', 'condiments', 'vegetables', 'veggies', 'casseroles',
+  'meats', 'poultry', 'seafood', 'pasta', 'grains', 'baking', 'baked', 'goods', 'holiday', 'favorites', 'miscellaneous',
+  'and', '&', 'more', 'other',
+]);
+const NOT_A_SECTION_ALONE = new Set(['and', '&', 'more', 'other', 'dishes', 'dish', 'main', 'goods', 'baked', 'holiday', 'favorites']);
+
+/** The course a chapter name points to. */
+function courseOfSection(words: readonly string[]): Course[] {
+  const out: Course[] = [];
+  const has = (...w: string[]): boolean => w.some((x) => words.includes(x));
+  if (has('breakfast', 'brunch')) out.push('BREAKFAST');
+  if (has('lunch')) out.push('LUNCH');
+  if (has('dinner', 'dinners', 'suppers', 'entrees', 'entrées', 'mains') || (has('main') && has('dishes', 'dish'))) out.push('DINNER');
+  if (has('appetizer', 'appetizers', 'starters', 'snack', 'snacks')) out.push('SNACKS');
+  return out;
+}
+
+/** A diet-mark line ("V", "(GF)", "V GF") as its tags, or null. */
+function dietMarks(line: string): string[] | null {
+  const tokens = line.toLowerCase().replace(/[()[\]•·|,]/g, ' ').trim().split(/\s+/).filter((t) => t !== '');
+  if (tokens.length === 0 || tokens.length > 4) return null;
+  const whole = DIET_CODES.get(tokens.join(' '));
+  if (whole !== undefined) return [whole];
+  const tags = tokens.map((t) => DIET_CODES.get(t));
+  return tags.every((t) => t !== undefined) ? (tags as string[]) : null;
+}
+
+/** A chapter-name line (a page number either side is fine) as its words, or null. */
+function sectionWords(line: string): string[] | null {
+  if (line.endsWith(':') || line.length > 48) return null;
+  const t = line.replace(/^\s*(?:page\s*)?\d{1,3}\s*[|•·-]?\s*|\s*[|•·-]?\s*(?:page\s*)?\d{1,3}\s*$/gi, '').toLowerCase();
+  const words = t.replace(/,/g, ' ').trim().split(/\s+/).filter((w) => w !== '');
+  if (words.length === 0 || !words.every((w) => SECTION_WORDS.has(w))) return null;
+  if (words.every((w) => NOT_A_SECTION_ALONE.has(w))) return null;
+  return words;
+}
+
+/** The chapter name as tags: "Appetizers, Snacks, and Sides" -> Appetizers, Snacks, Sides. */
+function sectionTags(line: string): string[] {
+  const t = line.replace(/^\s*(?:page\s*)?\d{1,3}\s*[|•·-]?\s*|\s*[|•·-]?\s*(?:page\s*)?\d{1,3}\s*$/gi, '');
+  return t
+    .split(/,|&|\band\b/i)
+    .map((p) => p.trim())
+    .filter((p) => p !== '' && !NOT_A_SECTION_ALONE.has(p.toLowerCase()))
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
+}
+
+/** Where a header fact starts: "Prep time:", "Cook time 15", "Makes 4", "Serves: 6". */
+const FACT =
+  '(?:(?:prep(?:aration)?(?:\\s+time)?|cook(?:ing)?\\s+time|bake\\s+time|baking\\s+time|total\\s+time)\\s*:' +
+  '|(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total)\\s+time\\s+\\d|(?:makes|serves|servings|yields?)\\s*:?\\s*\\d)';
+const FACT_HEAD = new RegExp(`^${FACT}`, 'i');
+const FACT_SPLIT = new RegExp(`[\\s|•·]+(?=${FACT})`, 'gi');
+/** A label with its value in the next block: "Prep time", "COOK TIME:", "Servings". */
+const FACT_LABEL = /^(?:prep(?:aration)?|cook(?:ing)?|bake|baking|total)(?:\s+time)?\s*:?$|^(?:serves|servings|makes|yields?)\s*:?$/i;
+/** "Recipe by: Sara Lundberg", "Submitted by ...", "From the kitchen of ...", "By ...". */
+const CREDIT = /^(?:recipe\s+(?:by|from|courtesy\s+of)|submitted\s+by|contributed\s+by|courtesy\s+of|from\s+the\s+kitchen\s+of|by)\s*[:\-–]?\s*(.{2,80})$/i;
+const ING_HEADING = /^(?:ingredients|ingredient list|you will need|you'll need|what you'll need|what you need)\s*:?$/i;
+const STEP_HEADING = /^(?:directions|instructions|method|steps|preparation|how to make it|how to make)\s*:?$/i;
+const QUANTITY_START = /^(?:\d|[½⅓⅔¼¾⅛⅜⅝⅞])/;
+const NUMBERED = /^(?:step\s*\d+|\d+\s*[.)](?!\d))/i;
+const isFact = (l: string): boolean => FACT_HEAD.test(l);
+
+interface CookbookPage {
+  readonly lines: string[];
+  readonly sourceName: string | null;
+  readonly tags: string[];
+  readonly courses: Course[];
+}
+
+/** A cookbook page's lines tidied for PasteSplitter, plus the credit, tags and courses it carried. */
+function cookbookPage(input: readonly string[]): CookbookPage {
+  // 1. Side-by-side facts read as one line: "Prep time: 1 hour Cook time: 15 minutes Makes 4 servings".
+  let lines: string[] = [];
+  for (const l of input) {
+    if (isFact(l)) lines.push(...l.split(FACT_SPLIT).map((p) => p.replace(/^[\s|•·]+|[\s|•·]+$/g, '')).filter((p) => p !== ''));
+    else lines.push(l);
+  }
+  // 2. Labels in one block, values in the next: "Prep time / Cook time / Makes" then "1 hour / 15 minutes / 4 servings".
+  const paired: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    let k = 0;
+    while (i + k < lines.length && FACT_LABEL.test(lines[i + k]!)) k++;
+    const values = lines.slice(i + k, i + 2 * k);
+    if (k > 0 && values.length === k && values.every((v) => /^\d/.test(v))) {
+      for (let j = 0; j < k; j++) paired.push(`${lines[i + j]!.replace(/\s*:$/, '')}: ${values[j]!}`);
+      i += 2 * k;
+    } else {
+      paired.push(lines[i]!);
+      i++;
+    }
+  }
+  lines = paired;
+  // 3. The credit, diet marks, chapter name, page numbers and scraps come out.
+  let sourceName: string | null = null;
+  const tags: string[] = [];
+  const courses: Course[] = [];
+  const kept: string[] = [];
+  let ingredientsStarted = false;
+  for (const l of lines) {
+    if (ING_HEADING.test(l) || (kept.length > 0 && QUANTITY_START.test(l) && !isFact(l))) ingredientsStarted = true;
+    const credit = ingredientsStarted || sourceName !== null ? null : CREDIT.exec(l);
+    if (credit !== null && kept.length > 0) {
+      sourceName = dartTrim(credit[1]!);
+      continue;
+    }
+    const diet = dietMarks(l);
+    if (diet !== null) {
+      tags.push(...diet);
+      continue;
+    }
+    const section = sectionWords(l);
+    if (section !== null) {
+      tags.push(...sectionTags(l));
+      courses.push(...courseOfSection(section));
+      continue;
+    }
+    if (/^(?:page\s*)?\d{1,3}$/i.test(l)) continue; // a page number
+    if ((l.match(/\p{L}/gu)?.length ?? 0) < 3 && !QUANTITY_START.test(l)) continue; // a scrap of the facing page
+    kept.push(l);
+  }
+  // 4. No headings on the page: put them where the ingredients and directions start, so the headnote stays the
+  // description instead of becoming a step.
+  if (!kept.some((l) => ING_HEADING.test(l))) {
+    const at = kept.findIndex((l, i) => i > 0 && QUANTITY_START.test(l) && !NUMBERED.test(l) && !isFact(l));
+    if (at > 0) kept.splice(at, 0, 'Ingredients');
+  }
+  if (!kept.some((l) => STEP_HEADING.test(l))) {
+    const from = kept.findIndex((l) => ING_HEADING.test(l));
+    if (from >= 0) {
+      let at = kept.findIndex((l, i) => i > from && NUMBERED.test(l));
+      if (at < 0) at = kept.findIndex((l, i) => i > from + 1 && !QUANTITY_START.test(l) && /^\p{Lu}/u.test(l) && (l.length > 50 || /[.!]$/.test(l)));
+      if (at > 0) kept.splice(at, 0, 'Directions');
+    }
+  }
+  const uniq = [...new Map(tags.map((t) => [t.toLowerCase(), t])).values()].slice(0, 4);
+  return { lines: kept, sourceName, tags: uniq, courses: CourseLogic.normalize(courses) };
+}
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -66,14 +251,20 @@ export const SnapText = {
     if (lines.length < 4) return null;
     const garbled = lines.filter((l) => l.length > 3 && wordy(l) < 0.6).length;
     if (garbled / lines.length > 0.15) return null;
+    const page = cookbookPage(lines);
     let d: RecipeDraft;
     try {
-      d = PasteSplitter.split(lines.join('\n'));
+      d = PasteSplitter.split(page.lines.join('\n'));
     } catch {
       return null;
     }
     if (dartTrim(d.title).length === 0 || d.ingredients.length < 2 || d.steps.length === 0) return null;
-    return snapResult(d, { local: true });
+    // "Makes 4 servings" is the servings, not a yield.
+    if (d.servings === null && d.yieldText !== null) {
+      const n = servingsOf(d.yieldText);
+      if (n !== null) d = { ...d, servings: n, yieldText: null };
+    }
+    return snapResult(d, { local: true, sourceName: page.sourceName, tags: page.tags, courses: page.courses });
   },
 
   /** The scan payload: mode, the phone's text, and (base64 JPEG) photos. */
@@ -113,19 +304,40 @@ export const SnapText = {
     const n = servingsOf(servings);
     const check = [...unclear, ...(unsure > 0 ? [`${unsure === 1 ? 'the line' : `the ${unsure} lines`} marked [?]`] : [])];
     const notes = [...(cardNotes.length > 0 ? [cardNotes] : []), ...(check.length > 0 ? [`Check: ${check.join('; ')}.`] : [])].join('\n\n');
+    // The page's own header facts (fields a server before 2026-12 doesn't send come back empty).
+    const tagLines = Array.isArray(j['tags']) ? (j['tags'] as unknown[]).filter((t): t is string => typeof t === 'string').map((t) => dartTrim(t)) : [];
+    const tags: string[] = [];
+    const courses: Course[] = [];
+    for (const t of tagLines) {
+      if (t === '' || t.length > 40) continue;
+      const diet = dietMarks(t);
+      const words = sectionWords(t);
+      if (diet !== null) tags.push(...diet);
+      else if (words !== null) {
+        tags.push(...sectionTags(t));
+        courses.push(...courseOfSection(words));
+      } else tags.push(t);
+    }
+    const source = str(j['source']).replace(/^(?:recipe\s+)?by\s*:?\s*/i, '');
     return snapResult(
       {
         title: title.length === 0 ? 'Scanned recipe' : title,
-        description: '',
+        description: str(j['description']),
         servings: n,
         yieldText: n === null && servings.length > 0 ? servings : null,
-        prepMinutes: null,
-        cookMinutes: null,
-        totalMinutes: null,
+        prepMinutes: minutesOf(str(j['prepTime'])),
+        cookMinutes: minutesOf(str(j['cookTime'])),
+        totalMinutes: minutesOf(str(j['totalTime'])),
         ingredients: ing.map(mark),
         steps: steps.map(mark),
       },
-      { notes, unsure },
+      {
+        notes,
+        unsure,
+        sourceName: source === '' ? null : source.substring(0, 120),
+        tags: [...new Map(tags.map((t) => [t.toLowerCase(), t])).values()].slice(0, 4),
+        courses: CourseLogic.normalize(courses),
+      },
     );
   },
 };
