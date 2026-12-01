@@ -111,7 +111,8 @@ export interface FetchedFamilyRecipe {
 
 export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  /** fromBox (2026-12-01): a copy from another family or friend group box the person is in; its photo comes along. */
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string } }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
@@ -558,10 +559,11 @@ export class FamilyBox {
 
   /** Copy to > Family box from somewhere that isn't the person's own box (a group's recipe): the same addToFamilyBox
    * call as Add, so the server's duplicate check and the owner's approval apply. Only a web photo comes along. */
-  async addCopy(r: Recipe): Promise<AddOutcome> {
+  /** [from]: the box recipe it is copied from (another family or friend group box), so the server copies its photo. */
+  async addCopy(r: Recipe, from: { familyId: string; id: string } | null = null): Promise<AddOutcome> {
     const fid = this.fid();
     const clean = { ...FamilyBoxLists.pulledCopy(r, null), id: r.id };
-    const res = await this.d.remote.add(fid, [{ fields: FamilyBoxLists.fieldsOf(clean), photoRef: null, move: false }]);
+    const res = await this.d.remote.add(fid, [{ fields: FamilyBoxLists.fieldsOf(clean), photoRef: null, move: false, ...(from !== null && from.familyId !== fid ? { fromBox: from } : {}) }]);
     const out = res[0]?.outcome ?? 'invalid';
     if (out === 'pending') void this.refreshPending();
     return out;

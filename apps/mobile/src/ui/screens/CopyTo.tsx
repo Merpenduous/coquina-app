@@ -72,6 +72,8 @@ export async function copyRecipeTo(
     groups: GroupsRepository | null;
     recipe: Recipe;
     own: boolean;
+    /** A family or friend group box recipe being copied: where it is, so its photo comes along to another box. */
+    from?: { familyId: string; id: string };
     toMine?: () => Promise<Recipe>;
     onOpenOwn?: (id: string) => void;
   },
@@ -95,7 +97,7 @@ export async function copyRecipeTo(
         const s = await box.add([o.recipe.id]);
         return familyOutcomeText(s.added > 0 ? 'added' : s.updated > 0 ? 'updated' : s.pending > 0 ? 'pending' : s.duplicates.length > 0 ? 'duplicate' : 'invalid', where);
       }
-      return familyOutcomeText(await box.addCopy(o.recipe), where);
+      return familyOutcomeText(await box.addCopy(o.recipe, o.from ?? null), where);
     }
     if (key.startsWith(GROUP) && o.groups !== null) {
       const gid = key.slice(GROUP.length);
