@@ -112,7 +112,18 @@ export interface FamilyBoxRemote {
   exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown> }[]; next: string | null }>;
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
   deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
+  /** Up to FAMILY_PHOTOS_BATCH family recipes' photos to show (familyBoxPhotos): a stored JPEG or a website photo.
+   * A recipe left out has no photo the server can give. */
+  fetchPhotos?(familyId: string, ids: readonly string[]): Promise<Record<string, FamilyPhoto>>;
 }
+
+/** One family recipe's photo, as familyBoxPhotos hands it out. */
+export type FamilyPhoto = { readonly jpeg: Uint8Array; readonly hash: string } | { readonly url: string };
+/** The server hands out at most this many photos a call. */
+export const FAMILY_PHOTOS_BATCH = 12;
+/** A family recipe's list tile carries this, plus its key, as photoRef: the photo comes through FamilyPhotos, never
+ * Storage (Todd, 2026-12-01: the family box showed no photos). Never a real photoRef, so nothing uploads or syncs it. */
+export const FAMILY_PHOTO_REF = 'familybox:';
 
 /** The server takes at most 40 a call. */
 export const FAMILY_ADD_BATCH = 40;
@@ -172,10 +183,19 @@ export const FamilyBoxLists = {
     return family.members.map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
   },
 
-  /** A minimal Recipe for the Recipes grid and its search. */
+  /** A minimal Recipe for the Recipes grid and its search; one with a photo points at it (FAMILY_PHOTO_REF). */
   tileRecipe(item: FamilyBoxItem): Recipe {
-    return makeRecipe(item.key, item.entry.t, { tags: item.entry.tg, totalMinutes: item.entry.m, servings: item.entry.s });
+    return makeRecipe(item.key, item.entry.t, {
+      tags: item.entry.tg, totalMinutes: item.entry.m, servings: item.entry.s,
+      photoRef: item.entry.ph ? FamilyBoxLists.photoRefOf(item.entry.i) : null,
+    });
   },
+
+  photoRefOf: (id: string): string => `${FAMILY_PHOTO_REF}${id}`,
+
+  /** The family recipe id in a FAMILY_PHOTO_REF, or null for any other ref. */
+  photoIdOf: (ref: string | null | undefined): string | null =>
+    ref != null && ref.startsWith(FAMILY_PHOTO_REF) && /^[0-9a-f]{24}$/.test(ref.slice(FAMILY_PHOTO_REF.length)) ? ref.slice(FAMILY_PHOTO_REF.length) : null,
 
   /** The person's own recipe as Firestore data for the family box (the server drops their own marks again). */
   fieldsOf(r: Recipe): Record<string, unknown> {

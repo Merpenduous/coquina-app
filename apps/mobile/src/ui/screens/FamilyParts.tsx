@@ -3,6 +3,7 @@
 // "Sounds good" wishes to put on a day, "Sounds good" on a recipe of your own, and a family recipe you don't have.
 import {
   displayFull,
+  FamilyBoxLists,
   FamilyException,
   FamilyRecipes,
   IngredientFormatter,
@@ -17,9 +18,9 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
-import { BackBar, Button, Chip, Empty } from '../components';
+import { BackBar, Button, Chip, Empty, useRecipePhoto } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
@@ -192,6 +193,8 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
   const [flash, setFlash] = useState<string | null>(null);
   const [dayPick, setDayPick] = useState(false);
   const today = LocalDate.now().toEpochDay();
+  // The same photo as its tile in the list (FamilyPhotos: already in the cache once the list showed it).
+  const photo = useRecipePhoto(FamilyBoxLists.tileRecipe(item));
   const canRemove = isOwner || (myUid !== null && item.entry.by === myUid);
   const remove = (): void =>
     Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
@@ -244,6 +247,7 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
+          {photo !== null && <Image source={photo} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md }} resizeMode="cover" accessibilityIgnoresInvertColors />}
           <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
           {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
           <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
