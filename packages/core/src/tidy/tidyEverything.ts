@@ -228,6 +228,12 @@ export class TidyEverythingController {
     return this.flow;
   }
 
+  /** Recipes per Clean up call (6 when batched): the running screen counts recipes, not calls (Todd, 2026-12-01:
+   * "why so few recipes?" when "Recipe 2 of 159" was call 2 of 159 for 951 recipes). */
+  get cleanUpPerCall(): number {
+    return this.tidyAi.cleanUpPerCall;
+  }
+
   get runElapsed(): number {
     return this.runStarted === null ? 0 : this.clock() - this.runStarted;
   }

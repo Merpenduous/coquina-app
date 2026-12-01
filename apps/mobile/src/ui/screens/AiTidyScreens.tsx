@@ -516,8 +516,10 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
     const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
-    const perCall = s.phase === 'organize' ? 20 : 1;
-    const range = batchProgressLabel(done, total, perCall, total * perCall);
+    // Counts recipes, not calls: Clean up sends 6 a call, Organize 20 (Todd, 2026-12-01: "why so few recipes?").
+    const perCall = s.phase === 'organize' ? 20 : s.phase === 'cleanUp' ? vm.cleanUpPerCall : 1;
+    const inPhase = s.phase === 'cleanUp' ? EverythingPlans.cleanUpUses(p) : s.phase === 'organize' ? p.organize.length : EverythingPlans.simplifyUses(p);
+    const range = batchProgressLabel(done, total, perCall, inPhase);
     children = (
       <View style={{ gap: space.md }} accessibilityLiveRegion="polite">
         <Text style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{step}</Text>
