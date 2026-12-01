@@ -41,7 +41,7 @@ import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
-import { BRAND, navBarInset, ON_BRAND, space, useTheme } from './src/ui/theme';
+import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './src/ui/theme';
 import { AboveNavBar } from './src/ui/components';
 
 /** The data could not open: no advanced features to offer. */
@@ -514,7 +514,7 @@ export default function App() {
         {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
       {tabsShown && (
-        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + space.sm : space.lg }]} accessibilityRole="tablist">
+        <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + (shortScreen ? space.xs : space.sm) : shortScreen ? space.sm : space.lg }]} accessibilityRole="tablist">
           {TABS.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (
@@ -538,8 +538,9 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm },
   errorTitle: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  tabs: { flexDirection: 'row', paddingTop: space.md, paddingBottom: space.lg },
-  tab: { flex: 1, alignItems: 'center', gap: 4 },
+  // A short phone (theme shortScreen) gets a tighter bar, about 14 dp lower; every other phone keeps these sizes.
+  tabs: { flexDirection: 'row', paddingTop: shortScreen ? space.xs + 2 : space.md, paddingBottom: space.lg },
+  tab: { flex: 1, alignItems: 'center', gap: shortScreen ? 2 : 4 },
   hidden: { display: 'none' },
-  pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: 36, alignItems: 'center', justifyContent: 'center' },
+  pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: shortScreen ? 32 : 36, alignItems: 'center', justifyContent: 'center' },
 });

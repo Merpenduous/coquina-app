@@ -43,7 +43,7 @@ import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
-import { BRAND, navBarInset, ON_BRAND, space, useTheme } from '../theme';
+import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 import { currentBox } from '../boxChoice';
 
@@ -350,7 +350,7 @@ export function LibraryScreen({
         </View>
       ) : (
         <Pressable onPress={() => onAdd(isFamily)} accessibilityRole="button" accessibilityLabel={isFamily ? 'Add a recipe to the family box' : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
-          <Icon name="add_rounded" size={34} color={t.onPrimary} />
+          <Icon name="add_rounded" size={shortScreen ? 30 : 34} color={t.onPrimary} />
         </Pressable>
       )}
       <PickMenu
@@ -808,7 +808,8 @@ const styles = StyleSheet.create({
   selectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   selectButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   pick: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
+  // 56 on a short phone (theme shortScreen), 64 everywhere else.
+  fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: shortScreen ? 56 : 64, height: shortScreen ? 56 : 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
   searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },

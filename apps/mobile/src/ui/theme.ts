@@ -1,6 +1,6 @@
 // Colour, spacing and type tokens, from coquina_flutter lib/design (colors.dart copied Color.kt, which copied the
 // approved mockup). Screens go through useTheme(), so light and dark stay in step.
-import { Platform, useColorScheme } from 'react-native';
+import { Dimensions, Platform, useColorScheme } from 'react-native';
 
 /** Tomato red: top bars on tab screens and big fills. Same in both themes; text on it is white. */
 export const BRAND = '#F0493E';
@@ -69,6 +69,11 @@ const dark: Palette = {
 export function useTheme(): Palette {
   return useColorScheme() === 'dark' ? dark : light;
 }
+
+/** A short phone (under 720 dp tall: 16:9 Androids, iPhone SE / 6 to 8). Its tab bar and big round buttons are a little
+ * smaller so they don't cover a third of the screen; every taller phone, which is every current one, keeps the full
+ * sizes. Read once at start (the app is portrait only). */
+export const shortScreen = Dimensions.get('window').height < 720;
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;

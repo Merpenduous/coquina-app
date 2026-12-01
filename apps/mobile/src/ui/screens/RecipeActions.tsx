@@ -10,13 +10,15 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
-import { navBarInset, radius, space, useTheme } from '../theme';
+import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
 import { AddToDay } from './AddToDay';
 import { RecipeTags } from './RecipeTags';
 
 const FLASH_MS = 3500;
 /** The + and Start cooking at the bottom right: a little larger than the old 64. */
-export const FAB_SIZE = 72;
+export const FAB_SIZE = shortScreen ? 56 : 72;
+/** The icons inside the two round buttons, kept in proportion on a short phone. */
+export const fabIcon = (full: number): number => (shortScreen ? Math.round(full * 0.78) : full);
 
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
@@ -82,7 +84,7 @@ export function RecipeActions({
         accessibilityLabel="Recipe actions: add to a day, Sounds good, favorite, share, tags"
         style={({ pressed }) => [styles.button, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
-        <Icon name="add_rounded" size={48} color={t.onPrimary} />
+        <Icon name="add_rounded" size={fabIcon(48)} color={t.onPrimary} />
       </Pressable>
 
       <Modal visible={anchorY !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
