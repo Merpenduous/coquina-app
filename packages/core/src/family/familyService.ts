@@ -19,6 +19,8 @@ import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { GroceryItem, MealSlot, Recipe } from '../model/models';
 import { planEntry, type PlanEntry } from '../model/plan';
 import {
+  EmailInviteText,
+  FamilyException,
   FamilyLinks,
   FamilyRecipes,
   familyEquals,
@@ -27,6 +29,7 @@ import {
   type Family,
   type FamilyChoice,
   type FamilyInvite,
+  type FamilyInviteTo,
   type FamilyRecipe,
   type FamilyRemote,
   type MealWish,
@@ -42,6 +45,8 @@ export class FamilyService {
   private readonly mergeOfferFlow = new MutableStateFlow(false);
   private readonly pendingCodeFlow = new MutableStateFlow<string | null>(null);
   private readonly choicesFlow = new MutableStateFlow<readonly FamilyChoice[]>([]);
+  private readonly invitesFlow = new MutableStateFlow<readonly FamilyInviteTo[]>([]);
+  private invitesSub: Closeable | null = null;
   private authSub: Closeable | null = null;
   private familySub: Closeable | null = null;
   private choicesSub: Closeable | null = null;
@@ -79,6 +84,11 @@ export class FamilyService {
     return this.familyFlow;
   }
   /** Todd's change (1.0.41): every family this account is in (the picker on Plan and List). */
+  /** 2026-12-01: in-app invites to a family, addressed to the signed-in person. */
+  get invites(): StateFlow<readonly FamilyInviteTo[]> {
+    return this.invitesFlow;
+  }
+
   get choices(): StateFlow<readonly FamilyChoice[]> {
     return this.choicesFlow;
   }
@@ -130,6 +140,9 @@ export class FamilyService {
     this.choicesSub?.close();
     this.choicesSub = null;
     this.choicesFlow.value = [];
+    this.invitesSub?.close();
+    this.invitesSub = null;
+    this.invitesFlow.value = [];
     this.closeData();
     this.familyFlow.value = null;
     this.lastFamily = null;
@@ -145,6 +158,9 @@ export class FamilyService {
     );
     this.choicesSub = this.remote.listenChoices(uid, (c) => {
       if (this.uid === uid) this.choicesFlow.value = c;
+    });
+    this.invitesSub = this.remote.listenInvites(uid, (i) => {
+      if (this.uid === uid) this.invitesFlow.value = i;
     });
   }
 
@@ -239,6 +255,32 @@ export class FamilyService {
 
   invite(): Promise<FamilyInvite> {
     return this.remote.invite();
+  }
+
+  /** 2026-12-01: the owner invites someone they share a group or family with; it shows inside their app. */
+  inviteTo(toUid: string): Promise<void> {
+    const f = this.familyFlow.value;
+    if (f === null) return Promise.reject(new FamilyException("You're not in a family yet.", 'failed-precondition'));
+    return this.remote.inviteTo(f.id, toUid);
+  }
+
+  /** 2026-12-01: the owner invites by email; the answer never says whether that person has an account. */
+  inviteByEmail(email: string): Promise<void> {
+    const f = this.familyFlow.value;
+    if (f === null) return Promise.reject(new FamilyException("You're not in a family yet.", 'failed-precondition'));
+    if (!EmailInviteText.looksLikeEmail(email)) return Promise.reject(new FamilyException(EmailInviteText.BAD_EMAIL, 'invalid-argument'));
+    return this.remote.inviteByEmail(f.id, email.trim());
+  }
+
+  /** Joins with the invite's code (the family then shows), then clears the invite. Returns the family's name. */
+  async acceptInvite(invite: FamilyInviteTo): Promise<string> {
+    const name = await this.join(invite.code);
+    await this.remote.dismissInvite(invite.id).catch(() => {});
+    return name;
+  }
+
+  async dismissInvite(invite: FamilyInviteTo): Promise<void> {
+    await this.remote.dismissInvite(invite.id).catch(() => {});
   }
 
   leave(familyId: string | null = null): Promise<void> {
@@ -399,6 +441,7 @@ export class FamilyService {
     this.authSub = null;
     this.familySub?.close();
     this.choicesSub?.close();
+    this.invitesSub?.close();
     this.closeData();
     this.stopPlanWatch();
   }

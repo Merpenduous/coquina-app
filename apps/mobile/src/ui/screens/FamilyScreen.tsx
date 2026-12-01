@@ -5,16 +5,21 @@
 // for each other member (services/advancedAccount.ts), and only the owner can remove the owner.
 import {
   formatCodeInput,
+  EmailInviteText,
   FamilyException,
+  Groups,
   FamilyOwners,
   familyInviteShareText,
   familySyncs,
   InviteCodes,
+  MutableStateFlow,
   type AuthService,
+  type Group,
   type FamilyBox,
   type FamilyInvite,
   type FamilyNotifyDevices,
   type FamilyService,
+  type GroupsRepository,
   type SettingsStore,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
@@ -30,7 +35,12 @@ const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 
 const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
-export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox; onBack: () => void }) {
+export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }: {
+  family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox;
+  /** People in your groups can be invited to the family from inside the app (2026-12-01). */
+  groups?: GroupsRepository;
+  onBack: () => void;
+}) {
   const [notifyOn, setNotifyOn] = useState(() => notify?.settings.familyNotifyOn() ?? true);
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
@@ -46,6 +56,9 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
+  const groupList = useStateFlow(groups?.groups ?? NO_GROUPS);
 
   useEffect(() => {
     if (pendingCode !== null && user !== null) setCode(family.consumeCode() ?? '');
@@ -131,6 +144,45 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                     <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Send this link, or have them enter the code in Coquina (Settings {'>'} Family). It works for 14 days.</Text>
                     <Button label="Share invite" kind="outlined" onPress={() => void Share.share({ message: familyInviteShareText(invite, f.name) })} />
                   </View>
+                )}
+
+                {/* 2026-12-01 (tester feedback "Friend invite should come through the app"): the owner invites inside
+                    Coquina, from people in their groups or by email; the server never says whether an email has an
+                    account. The invitee gets Join / No thanks on their Groups tab. The code above stays the fallback. */}
+                {iOwn ? (
+                  <View style={{ gap: space.sm }}>
+                    <Text style={{ color: t.onSurface, fontWeight: '600' }}>Invite someone in Coquina</Text>
+                    {invitablePeople(groupList, f.members.map((m) => m.uid), me).map(([uid, name]) => (
+                      <View key={uid} style={styles.memberRow}>
+                        <Text style={{ color: t.onSurface, flex: 1 }}>{name}</Text>
+                        <Pressable
+                          onPress={() => void family.inviteTo(uid).then(() => setInviteNote(`Invited ${name}. They will see it in Groups.`), (e: unknown) => setInviteNote(e instanceof Error ? e.message : "That didn't work. Try again."))}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Invite ${name}`}
+                          hitSlop={8}
+                        >
+                          <Text style={{ color: t.primary, fontWeight: '600' }}>Invite</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                    <Field label="Their email" value={email} onChange={setEmail} placeholder="name@example.com" />
+                    <Button
+                      label="Invite by email"
+                      kind="outlined"
+                      onPress={() => {
+                        if (!EmailInviteText.looksLikeEmail(email)) return setInviteNote(EmailInviteText.BAD_EMAIL);
+                        const sent = email.trim();
+                        void act(async () => {
+                          await family.inviteByEmail(sent);
+                          setEmail('');
+                          setInviteNote(EmailInviteText.sent(sent));
+                        });
+                      }}
+                    />
+                    {inviteNote !== null && <Note text={inviteNote} />}
+                  </View>
+                ) : (
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Only the family&apos;s owner can invite people inside the app. You can still share the code.</Text>
                 )}
 
                 <Text style={[styles.h2, { color: t.onSurface }]}>People</Text>
@@ -275,6 +327,15 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
   );
 }
 
+const NO_GROUPS = new MutableStateFlow<readonly Group[]>([]);
+
+/** People in your groups who aren't in the family yet (and not you): [uid, name], by name. */
+function invitablePeople(groups: readonly Group[], inFamily: readonly string[], me: string | null): [string, string][] {
+  const people = new Map<string, string>();
+  for (const g of groups) for (const m of Groups.sortedMembers(g)) if (m.uid !== me && !inFamily.includes(m.uid)) people.set(m.uid, m.name);
+  return [...people].sort((a, b) => a[1].toLowerCase().localeCompare(b[1].toLowerCase()));
+}
+
 function Note({ text }: { text: string }) {
   const t = useTheme();
   return (
@@ -295,7 +356,9 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
         placeholder={placeholder}
         placeholderTextColor={t.onSurfaceVariant}
         accessibilityLabel={label}
-        autoCapitalize={label === 'Invite code' ? 'characters' : 'words'}
+        autoCapitalize={label === 'Invite code' ? 'characters' : label === 'Their email' ? 'none' : 'words'}
+        keyboardType={label === 'Their email' ? 'email-address' : 'default'}
+        autoCorrect={label !== 'Their email'}
         style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
       />
     </View>

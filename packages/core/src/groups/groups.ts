@@ -435,6 +435,8 @@ export interface GroupsRemote {
   listenInvites(uid: string, onInvites: (i: GroupInvite[]) => void, onError: (e: Error) => void): Closeable;
   /** The callable inviteToGroup. Throws GroupsException. */
   invite(groupId: string, toUid: string): Promise<void>;
+  /** 2026-12-01: the callable inviteByEmail. Never says whether that person has an account. Throws GroupsException. */
+  inviteByEmail(groupId: string, email: string): Promise<void>;
   /** Deletes an invite addressed to you (joined, or "No thanks"). */
   dismissInvite(inviteId: string): Promise<void>;
 }
