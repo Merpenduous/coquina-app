@@ -204,13 +204,14 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         </View>
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features</Text>
+            {/* Todd (2026-12-01): say whose advanced features this switch turns off: yours only. */}
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features for me</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
               {familyBlock
-                ? 'Your family has advanced features turned off for you.'
+                ? 'Your family has turned advanced features off for you (Settings > Family). They can only be turned back on there.'
                 : user !== null
-                  ? 'Off: no AI help is offered and nothing is sent for it. Follows your account to every phone and the website.'
-                  : 'Off: no AI help is offered and nothing is sent for it.'}
+                  ? "Turns advanced features off for you only: no AI help is offered and nothing is sent for it. Follows your account to every phone and the website. Your family's settings don't change."
+                  : 'Turns advanced features off on this phone: no AI help is offered and nothing is sent for it.'}
             </Text>
           </View>
           <Switch value={chosen && !familyBlock} disabled={familyBlock} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
