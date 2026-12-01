@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -88,7 +88,8 @@ export default function App() {
   /** Tidy up: its home, or one of its tools. */
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean } | null>(null);
+  // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean; familyEdit?: { item: FamilyBoxItem; recipe: Recipe } } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -320,16 +321,32 @@ export default function App() {
   /** The screen over the tabs, if any (each still opens fresh, as before). */
   const overlay: ReactNode = editor !== null ? (
           <EditRecipeScreen
-            key={`${editor.id ?? 'new'}|${editor.url ?? ''}|${editor.file?.uri ?? ''}`}
+            key={`${editor.id ?? 'new'}|${editor.url ?? ''}|${editor.file?.uri ?? ''}|${editor.familyEdit?.item.key ?? ''}`}
             data={data}
             editingId={editor.id}
             initialUrl={editor.url ?? null}
             initialFile={editor.file ?? null}
             ai={cloud?.ai ?? null}
             familyBox={cloud?.familyBox ?? null}
+            familyEdit={
+              editor.familyEdit === undefined || cloud === null
+                ? null
+                : {
+                    recipe: editor.familyEdit.recipe,
+                    save: (r) => {
+                      const item = editor.familyEdit!.item;
+                      return cloud.familyBox.update(item, r).then((o) =>
+                        o === 'updated' ? 'Saved to the family box.' : "Sent to the family's owner for approval. Everyone sees the old version until then.",
+                      );
+                    },
+                  }
+            }
             onDone={(saved) => {
               const toFamily = editor.toFamily === true;
+              const familyEdit = editor.familyEdit !== undefined;
               setEditor(null);
+              // Back on the family recipe, which reads it again.
+              if (familyEdit) return;
               if (saved === null) return;
               if (!toFamily || cloud === null) return setRecipeId(saved);
               cloud.familyBox.add([saved], { move: true }).then(
@@ -424,6 +441,7 @@ export default function App() {
               const fid = cloud.familyBox.familyId;
               return fid !== null && user !== null && FamilyOwners.ownerOf(familyDocs.value.get(fid) ?? null) === user.uid;
             })()}
+            onEdit={(r) => setEditor({ id: null, familyEdit: { item: familyBoxItem, recipe: r } })}
             onBack={() => setFamilyBoxItem(null)}
             onOpenOwn={(id) => {
               setFamilyBoxItem(null);

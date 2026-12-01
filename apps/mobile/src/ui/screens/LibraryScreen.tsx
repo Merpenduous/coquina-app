@@ -282,12 +282,15 @@ export function LibraryScreen({
             </View>
           </Pressable>
         )}
+        {/* Tidy up works on your own box, so it isn't offered on the family box. */}
+        {!isFamily && (
         <Pressable onPress={onTidyUp} accessibilityRole="button" hitSlop={8}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name="auto_fix_high_rounded" size={18} color={t.primary} />
             <Text style={{ color: t.primary, fontWeight: '700' }}>Tidy up</Text>
           </View>
         </Pressable>
+        )}
       </View>
       {isFamily && <FamilyBoxNote members={familyMembers} />}
       {isFamily && familyBox !== null && <FamilyPendingRow familyBox={familyBox} />}
@@ -678,7 +681,7 @@ function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { visible:
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: t.onSurface, fontWeight: '700' }}>{item.title}</Text>
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-                    From {item.submittedByName}{item.move ? ' (moving it out of their box)' : ''}{item.ph ? ' · with photo' : ''}
+                    {item.edit === true ? 'A change from ' : 'From '}{item.submittedByName}{item.move ? ' (moving it out of their box)' : ''}{item.ph ? ' · with photo' : ''}
                   </Text>
                 </View>
               </Pressable>

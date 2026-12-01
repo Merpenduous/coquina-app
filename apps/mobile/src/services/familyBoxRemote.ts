@@ -69,7 +69,7 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
       const pending: PendingFamilyRecipe[] = (Array.isArray(d['pending']) ? (d['pending'] as unknown[]) : []).flatMap((x) => {
         const o = (x ?? {}) as Record<string, unknown>;
         return typeof o['id'] === 'string' && typeof o['title'] === 'string'
-          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true }]
+          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true, edit: o['edit'] === true }]
           : [];
       });
       return { owner: d['owner'] === true, pending };
@@ -83,6 +83,11 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
 
     async remove(familyId, ids) {
       await call('removeFromFamilyBox', { familyId, ids: [...ids] });
+    },
+
+    async update(familyId, id, fields) {
+      const d = await call('updateFamilyBoxRecipe', { familyId, id, fields });
+      return d['outcome'] === 'pending' ? 'pending' : 'updated';
     },
 
     async fetchRecipe(familyId, id, photo) {
