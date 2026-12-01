@@ -123,7 +123,7 @@ test('an export written here reads back whole, photos and cooks too', async () =
   c.recipes.save(soup);
   c.recipes.logCook({ id: 'c9', recipeId: 'r-pie', cookedAt: 1650000000000, rating: 4, note: 'Good', photo: null });
   const job = CoquinaExport.gather(c, { files, cacheDir: '/cache', now: new Date(2026, 10, 26, 9, 30), app: '2.0.0 (1000)', options: { plan: false, pantry: true, grocery: false } });
-  expect(job.outPath).toBe('/cache/exports/Coquina-2026-11-26.coquina');
+  expect(job.outPath).toBe('/cache/exports/Coquina-2026-11-26.zip');
   const r = await CoquinaExport.write(files, job);
   expect([r.recipes, r.cooks, r.photos]).toEqual([2, 1, 1]);
 

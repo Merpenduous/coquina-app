@@ -29,6 +29,14 @@ export function setCloudPhotos(c: CloudPhotos | null): void {
   cloudPhotos = c;
 }
 
+/** The local file of a backed-up photo for the backup zip: this phone's cached copy, else downloaded once (and kept in
+ * the cache, so the screens and the next backup reuse it). null when signed out, offline or gone. */
+export function backedUpPhotoFile(ref: string): Promise<string | null> {
+  if (cloudPhotos === null) return Promise.resolve(null);
+  const here = cloudPhotos.cached(ref);
+  return here !== null ? Promise.resolve(here) : cloudPhotos.fetch(ref);
+}
+
 /** A recipe's photo: its own (file, web, sample), else the backed-up copy of a photo another phone took
  * (CloudPhotos: downloaded while shown, kept in the cache), else null for the letter tile. */
 export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): ImageSourcePropType | null {

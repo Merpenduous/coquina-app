@@ -18,6 +18,7 @@ import { ScreenVisible, useStateFlow } from './src/ui/hooks';
 import { FeedbackHost } from './src/ui/feedback';
 import { RateLaterPrompt } from './src/ui/RateLaterPrompt';
 import { FreeNotePrompt } from './src/ui/FreeNotePrompt';
+import { BackupReminder } from './src/ui/BackupReminder';
 import { AccountScreen } from './src/ui/screens/AccountScreen';
 import { PacksScreen } from './src/ui/screens/PacksScreen';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
@@ -430,6 +431,7 @@ export default function App() {
       <RateLaterPrompt data={data} />
       {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
       <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null} onSeePacks={() => setPacks(true)} />
+      <BackupReminder data={data} paused={packs || cooking !== null} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
         {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}

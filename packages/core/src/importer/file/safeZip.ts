@@ -97,11 +97,31 @@ const zerror = (msg: string): never => {
   throw new ZipException(msg);
 };
 
+/** Where a zip's bytes come from: all of them in memory, or a file read piece by piece (a big export with photos is
+ * never loaded whole). readAt reads len bytes at pos into out at off (fewer at the end of the file): the number read. */
+export interface ZipSource {
+  readonly length: number;
+  readAt(out: Uint8Array, off: number, len: number, pos: number): number;
+  close?(): void;
+}
+
+export function bytesSource(b: Uint8Array): ZipSource {
+  return {
+    length: b.length,
+    readAt(out, off, len, pos) {
+      if (pos < 0 || pos >= b.length) return 0;
+      const n = Math.min(len, b.length - pos);
+      out.set(b.subarray(pos, pos + n), off);
+      return n;
+    },
+  };
+}
+
 /** java.util.zip.ZipFile (JDK 21) over the zip's bytes. */
 class ZipFile {
   closed = false;
   private constructor(
-    readonly b: Uint8Array,
+    readonly src: ZipSource,
     readonly entries: ZipEntry[],
     private readonly byName: Map<string, ZipEntry>,
   ) {}
@@ -112,27 +132,23 @@ class ZipFile {
 
   /** Reads len bytes at pos into out at off (fewer at the end of the file): the number read. */
   readFullyAt(out: Uint8Array, off: number, len: number, pos: number): number {
-    if (pos < 0 || pos >= this.b.length) return 0;
-    const n = Math.min(len, this.b.length - pos);
-    out.set(this.b.subarray(pos, pos + n), off);
-    return n;
+    if (pos < 0 || pos >= this.src.length) return 0;
+    return this.src.readAt(out, off, Math.min(len, this.src.length - pos), pos);
   }
 
-  static open(b: Uint8Array, utf8Names: boolean): ZipFile {
+  static open(b: ZipSource, utf8Names: boolean): ZipFile {
     const entries = ZipFile.readCen(b, utf8Names);
     const byName = new Map<string, ZipEntry>();
     for (const e of entries) byName.set(e.name, e); // the last of equal names wins
     return new ZipFile(b, entries, byName);
   }
 
-  private static readCen(b: Uint8Array, utf8Names: boolean): ZipEntry[] {
+  private static readCen(b: ZipSource, utf8Names: boolean): ZipEntry[] {
     const ziplen = b.length;
     if (ziplen <= 0) zerror('zip file is empty');
     const at = (out: Uint8Array, off: number, len: number, pos: number): number => {
       if (pos < 0 || pos >= ziplen) return 0;
-      const n = Math.min(len, ziplen - pos);
-      out.set(b.subarray(pos, pos + n), off);
-      return n;
+      return b.readAt(out, off, Math.min(len, ziplen - pos), pos);
     };
     // findEND
     const buf = new Uint8Array(128);
@@ -273,7 +289,13 @@ class ZipFile {
   }
 
   close(): void {
+    if (this.closed) return;
     this.closed = true;
+    try {
+      this.src.close?.();
+    } catch {
+      // nothing more
+    }
   }
 }
 
@@ -402,17 +424,31 @@ export class SafeZip implements SafeZipApi {
   }
 
   static openBytes(bytes: Uint8Array, budget: Budget, limits: ImportLimits): SafeZip {
-    SafeZip.preflight(bytes, limits);
+    return SafeZip.openSource(bytesSource(bytes), budget, limits);
+  }
+
+  /** The zip read piece by piece from src; src is closed with the SafeZip (or at once when it can't be opened). */
+  static openSource(src: ZipSource, budget: Budget, limits: ImportLimits): SafeZip {
     let zip: ZipFile;
     try {
-      zip = ZipFile.open(bytes, true);
-    } catch {
-      // Names that are not UTF-8.
+      SafeZip.preflight(src, limits);
       try {
-        zip = ZipFile.open(bytes, false);
+        zip = ZipFile.open(src, true);
       } catch {
-        throw new ImportRefused('DAMAGED');
+        // Names that are not UTF-8.
+        try {
+          zip = ZipFile.open(src, false);
+        } catch {
+          throw new ImportRefused('DAMAGED');
+        }
       }
+    } catch (e) {
+      try {
+        src.close?.();
+      } catch {
+        // nothing more
+      }
+      throw e;
     }
     try {
       if (zip.size > limits.maxEntries) throw new ImportRefused('LIMIT', 'number of files');
@@ -443,10 +479,13 @@ export class SafeZip implements SafeZipApi {
   }
 
   /** Looks at the end-of-directory record before anything loads the whole directory. */
-  private static preflight(b: Uint8Array, limits: ImportLimits): void {
-    const length = b.length;
+  private static preflight(src: ZipSource, limits: ImportLimits): void {
+    const length = src.length;
     const n = Math.min(length, 65557);
-    const tail = b.subarray(length - n);
+    const tail = new Uint8Array(n);
+    if (src.readAt(tail, 0, n, length - n) !== n) throw new ImportRefused('DAMAGED');
+    const b = new Uint8Array(Math.min(length, 8));
+    src.readAt(b, 0, b.length, 0);
     let found = false;
     for (let i = n - 22; i >= 0; i--) {
       if (u32(tail, i) !== 0x06054b50) continue;

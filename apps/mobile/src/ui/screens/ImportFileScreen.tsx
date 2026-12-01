@@ -149,20 +149,24 @@ const workDirOf = (path: string): string => {
   return `${dot > path.lastIndexOf('/') ? path.substring(0, dot) : path}-work`;
 };
 
-/** Copies a picked (or shared) file into cacheDir/file-import, as `<id>.<ext>`. */
+/** The biggest file copied in: a Coquina export with every photo can be far bigger than other files, and it is read
+ * piece by piece (the importer still refuses anything else over 250 MB). */
+const MAX_COPY_BYTES = 0xffffffff;
+
+/** Copies a picked (or shared) file into cacheDir/file-import, as `<id>.<ext>`, file to file (never through memory). */
 function copyIn(uri: string, displayName: string): Copy | 'TOO_BIG' | 'FAILED' {
   try {
     const src = new File(uri);
     const size = src.size ?? 0;
-    if (size > 250 * 2 ** 20) return 'TOO_BIG';
-    const bytes = src.bytesSync();
+    if (size > MAX_COPY_BYTES) return 'TOO_BIG';
     const dot = displayName.lastIndexOf('.');
     const raw = dot < 0 ? '' : displayName.substring(dot + 1).toLowerCase();
     const ext = /^[a-z0-9]{1,16}$/.test(raw) ? raw : 'bin';
     const id = newId();
     const dir = importCopiesDir();
     const c: Copy = { path: `${dir}/${id}.${ext}`, name: displayName.length > 200 ? displayName.substring(0, 200) : displayName, workDir: `${dir}/${id}-work` };
-    expoFiles.write(c.path, bytes);
+    expoFiles.mkdirs(dir);
+    src.copySync(new File(`file://${encodeURI(c.path)}`), { overwrite: true });
     try {
       if (uri.includes('/cache/')) src.delete(); // the picker's own cache copy
     } catch {
@@ -408,7 +412,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
     discard();
     setState({ kind: 'Reading' });
     const me = job.current;
-    const r = await Intake.copyFile(f.uri, importCopiesDir(), 250 * 2 ** 20);
+    const r = await Intake.copyFile(f.uri, importCopiesDir(), MAX_COPY_BYTES);
     if (job.current !== me) {
       if (r.kind === 'ok') release({ path: r.path, name: '', workDir: workDirOf(r.path) });
       return;
