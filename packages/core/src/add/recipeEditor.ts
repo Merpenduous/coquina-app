@@ -124,6 +124,10 @@ export function rebuildSteps(original: readonly Step[], lines: readonly string[]
 /** What the check screen shows and edits. */
 export interface CheckFields {
   readonly title: string;
+  /** Todd 2026-12-01: everything shown at the top of a recipe can be edited or cleared here. */
+  readonly source: string;
+  readonly description: string;
+  readonly notes: string;
   readonly servings: string;
   readonly prep: string;
   readonly cook: string;
@@ -138,6 +142,9 @@ export interface CheckFields {
 
 export const checkFieldsOf = (r: Recipe): CheckFields => ({
   title: r.title,
+  source: r.sourceName ?? '',
+  description: r.description,
+  notes: r.notes,
   servings: r.servings === null ? '' : String(r.servings),
   prep: r.prepMinutes === null ? '' : String(r.prepMinutes),
   cook: r.cookMinutes === null ? '' : String(r.cookMinutes),
@@ -159,6 +166,9 @@ export function checkedRecipe(base: Recipe, f: CheckFields, editingId: string | 
     id: editingId ?? '',
     boxId: editingId !== null ? base.boxId : MY_BOX,
     title: kotlinTrim(f.title),
+    sourceName: kotlinTrim(f.source) === '' ? null : kotlinTrim(f.source),
+    description: kotlinTrim(f.description),
+    notes: kotlinTrim(f.notes),
     servings: intOrNull(f.servings),
     prepMinutes: intOrNull(f.prep),
     cookMinutes: intOrNull(f.cook),

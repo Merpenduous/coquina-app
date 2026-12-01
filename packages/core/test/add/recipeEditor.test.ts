@@ -1,7 +1,7 @@
 // The add / edit rules (coquina_flutter features/add: drafts.dart, add_controllers.dart): paste and type become a
 // recipe, the check screen's save keeps what an edit should, and unchanged lines keep their parsed form.
 import { expect, test } from 'vitest';
-import { checkedRecipe, checkFieldsOf, digitsOnly, intOrNull, lineItems, rebuildIngredients, splitPaste, typedToRecipe } from '../../src/add/recipeEditor';
+import { checkedRecipe, checkFieldsOf, digitsOnly, draftToRecipe, intOrNull, lineItems, rebuildIngredients, splitPaste, typedToRecipe } from '../../src/add/recipeEditor';
 import { copyRecipe, recipe } from '../../src/model/models';
 import { step } from '../../src/model/units';
 import { IngredientParser } from '../../src/parse/parsing';
@@ -59,4 +59,14 @@ test('an edit keeps id, box, favourite, rating and the parsed form of unchanged 
   const added = checkedRecipe(copyRecipe(base, { id: '' }), f, null);
   expect([added.id, added.boxId, added.createdAt]).toEqual(['', 'my-box', 0]);
   expect(rebuildIngredients([], ['salt'])[0]!.section).toBeNull();
+});
+
+test('the check screen edits and clears the source, intro and notes (Todd 2026-12-01)', () => {
+  const base = { ...draftToRecipe({ title: 'Elote', description: 'A long intro', servings: 4, yieldText: null, prepMinutes: 60, cookMinutes: 15, totalMinutes: null, ingredients: ['1 cup corn'], steps: ['Grill.'] }, { sourceName: 'Sara Lundberg' }), notes: 'Check: the oven.' };
+  const f = checkFieldsOf(base);
+  expect([f.source, f.description, f.notes]).toEqual(['Sara Lundberg', 'A long intro', 'Check: the oven.']);
+  const cleared = checkedRecipe(base, { ...f, source: '  ', description: '', notes: '' }, null);
+  expect([cleared.sourceName, cleared.description, cleared.notes]).toEqual([null, '', '']);
+  const edited = checkedRecipe(base, { ...f, source: ' Sara L. ', description: 'Short. ' }, null);
+  expect([edited.sourceName, edited.description, edited.notes]).toEqual(['Sara L.', 'Short.', 'Check: the oven.']);
 });
