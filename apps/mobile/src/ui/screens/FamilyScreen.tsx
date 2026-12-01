@@ -12,8 +12,10 @@ import {
   familyInviteShareText,
   familySyncs,
   InviteCodes,
+  MutableStateFlow,
   type AuthService,
   type FamilyBox,
+  type FamilyBoxItem,
   type FamilyInvite,
   type FamilyNotifyDevices,
   type FamilyService,
@@ -24,11 +26,13 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
+import { CookbookDialog, familyBoxCookbook, GROUP_COOKBOOK_LABEL } from './CookbookDialog';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
 
 /** A member's first name, for the short label above their switch ("Todd Clark" -> "Todd"). */
+const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 
 const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
@@ -58,6 +62,8 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [cookbook, setCookbook] = useState(false);
+  const familyBoxCount = useStateFlow(familyBox?.items ?? NO_BOX_ITEMS).length;
 
   useEffect(() => {
     if (pendingCode !== null && user !== null) setCode(family.consumeCode() ?? '');
@@ -140,6 +146,11 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
                     the invite by email or text (the share sheet; on Android it also has Copy). With the owner's email
                     typed in, the in-app invite goes too (inviteByEmail; never says whether that email has an account). */}
                 <Button label="Invite someone" onPress={() => setInviting(true)} />
+                {/* Groups make cookbooks too (Todd, 2026-12-01): anyone in the family, from the family box or one tag. */}
+                {familyBox !== undefined && familyBox.familyId === f.id && familyBoxCount > 0 && (
+                  <Button label={GROUP_COOKBOOK_LABEL} kind="outlined" onPress={() => setCookbook(true)} />
+                )}
+                {cookbook && familyBox !== undefined && <CookbookDialog group={familyBoxCookbook(familyBox, f.name, true)} onClose={() => setCookbook(false)} />}
                 {inviting && (
                   <InviteSheet
                     familyName={f.name}

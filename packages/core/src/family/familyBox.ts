@@ -605,6 +605,41 @@ export class FamilyBox {
     return out;
   }
 
+  /** Every recipe in the box, for a group cookbook (Todd, 2026-12-01: groups make cookbooks too): read through the
+   * export pages, so a big box is a few calls. Ids are the box's; nothing is saved on the phone. */
+  async allRecipes(onProgress?: (read: number) => void): Promise<Recipe[]> {
+    const fid = this.fid();
+    const out: Recipe[] = [];
+    let after: string | null = null;
+    do {
+      const page = await this.d.remote.exportPage(fid, after);
+      for (const x of page.recipes) {
+        const r = FamilyBoxLists.decode(x.id, x.fields);
+        if (r !== null) out.push(r);
+      }
+      onProgress?.(out.length);
+      after = page.next;
+    } while (after !== null);
+    return out;
+  }
+
+  /** The photos of these box recipes, FAMILY_PHOTOS_BATCH a call (familyBoxPhotos); a recipe left out has none. */
+  async photosOf(ids: readonly string[]): Promise<Map<string, FamilyPhoto>> {
+    const fid = this.fid();
+    const out = new Map<string, FamilyPhoto>();
+    const fetchPhotos = this.d.remote.fetchPhotos?.bind(this.d.remote);
+    if (fetchPhotos === undefined) return out;
+    for (let at = 0; at < ids.length; at += FAMILY_PHOTOS_BATCH) {
+      try {
+        const got = await fetchPhotos(fid, ids.slice(at, at + FAMILY_PHOTOS_BATCH));
+        for (const [id, p] of Object.entries(got)) out.set(id, p);
+      } catch {
+        // those go without photos
+      }
+    }
+    return out;
+  }
+
   /** One family recipe, to look at before pulling it. */
   async open(item: FamilyBoxItem): Promise<Recipe> {
     const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, false);
