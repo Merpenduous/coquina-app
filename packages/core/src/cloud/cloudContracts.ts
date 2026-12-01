@@ -172,6 +172,8 @@ export const AI_KINDS = [
   'FILE_COLLECTIONS',
   /** Todd 2026-12-01 (collector build plan): the comparison lab's "What makes each one different?" (1 use). */
   'COMPARE',
+  /** Todd 2026-12-01: the barcode scanner's "Read the label": one photo, the item's name back (0 actions). */
+  'LABEL',
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 export const aiKindFromWire = (w: string): AiKind | null => ((AI_KINDS as readonly string[]).includes(w) ? (w as AiKind) : null);

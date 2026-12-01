@@ -91,7 +91,7 @@ describe('CloudContracts', () => {
     expect(AiResults.toString(AiResults.limitReached('wait', LocalDate.of(2026, 12, 1)))).toBe('LimitReached(message=wait, resetsOn=2026-12-01)');
     expect([...AI_KINDS]).toEqual([
       'CLEAN_UP', 'SIMPLIFY', 'SUGGEST_TAGS', 'SUBSTITUTE', 'FILL_WEEK', 'MEAL_TRAIN_IDEAS', 'ASK', 'ORGANIZE', 'TIDY',
-      'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE', 'TIDY_BATCH', 'STANDARDIZE', 'FILE_COLLECTIONS', 'COMPARE',
+      'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE', 'TIDY_BATCH', 'STANDARDIZE', 'FILE_COLLECTIONS', 'COMPARE', 'LABEL',
     ]);
     expect(aiKindFromWire('MEAL_TRAIN_IDEAS')).toBe('MEAL_TRAIN_IDEAS');
     expect(aiKindFromWire('meal')).toBeNull();
