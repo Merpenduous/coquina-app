@@ -2,7 +2,6 @@
 // SoundsGoodButton, the family recipe page): the Me | family toggle on Plan and List (Todd's 1.0.43 change), the
 // "Sounds good" wishes to put on a day, "Sounds good" on a recipe of your own, and a family recipe you don't have.
 import {
-  AdvancedFeatures,
   copyRecipe,
   displayFull,
   FamilyBoxLists,
@@ -11,24 +10,26 @@ import {
   IngredientFormatter,
   LocalDate,
   MealWishes,
+  MutableStateFlow,
   wishVotes,
   type DataContainer,
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyService,
   type MealWish,
+  type PendingFamilyRecipe,
   type Recipe,
-  type RecipeAi,
-  type Step,
 } from '@coquina/core';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
-import { BackBar, Button, Chip, Empty, useRecipePhoto } from '../components';
+import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
-import { passFor, SimplifyMenu, strengthOf } from './SimplifyMenu';
+import { FamilyPendingSheet } from './LibraryScreen';
+import type { MenuItem } from './RecipeActions';
+import type { FamilyRecipeHost } from './RecipeScreen';
 
 import { Icon } from '../icons';
 
@@ -190,40 +191,28 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 }
 
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
- * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
- * The person who added it, or the family's owner, can remove it from the family box. */
-export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, ai = null }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void; /** Edit it in place (the adder or the owner): opens the editor on this recipe. */ onEdit?: (r: Recipe) => void; /** Simplify, as on your own recipe (null = Advanced features off or signed out). */ ai?: RecipeAi | null }) {
+ * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost). */
+export function FamilyBoxRecipeScreen({ familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page }: {
+  familyBox: FamilyBox;
+  family?: FamilyService;
+  item: FamilyBoxItem;
+  myUid: string | null;
+  isOwner: boolean;
+  onBack: () => void;
+  onOpenOwn: (id: string) => void;
+  /** Edit it in place (the adder or the owner): opens the editor on this recipe. */
+  onEdit?: (r: Recipe) => void;
+  /** Todd (2026-12-01): "Family recipe needs to be identical to the me box version": the recipe page itself
+   * (RecipeScreen with this host), not a page of its own. */
+  page: (host: FamilyRecipeHost) => ReactNode;
+}) {
   const t = useTheme();
-  // Todd (2026-12-01, "tidy up doesn't seem to work in family/group"): Simplify on a family recipe, the same strengths
-  // and the same advanced features use as your own. The owner's simplified steps are saved to the family copy; the
-  // person who added it sends them for the owner's approval; anyone else sees them on this screen only.
-  const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
-  const simplifyOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('simplify');
-  const [menu, setMenu] = useState(false);
-  const [simplifying, setSimplifying] = useState(false);
-  const [simpler, setSimpler] = useState<readonly Step[] | null>(null);
-  const [showSimpler, setShowSimpler] = useState(false);
-  // Todd (2026-12-01): a family recipe works like your own: Sounds good (a vote) and Add to a day.
-  const [flash, setFlash] = useState<string | null>(null);
-  const [dayPick, setDayPick] = useState(false);
-  const today = LocalDate.now().toEpochDay();
-  // The same photo as its tile in the list (FamilyPhotos: already in the cache once the list showed it).
-  const photo = useRecipePhoto(FamilyBoxLists.tileRecipe(item));
-  const canRemove = isOwner || (myUid !== null && item.entry.by === myUid);
-  const remove = (): void =>
-    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () =>
-          familyBox.remove(item).then(onBack, (e: unknown) => Alert.alert("Couldn't remove it", e instanceof Error ? e.message : "That didn't work. Try again.")),
-      },
-    ]);
-  const units = useStateFlow(data.settings.unitSystem);
+  const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
   const [r, setR] = useState<Recipe | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
+  const [approvals, setApprovals] = useState(false);
+  const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
   useEffect(() => {
     let live = true;
     setR(null);
@@ -236,9 +225,20 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
       live = false;
     };
   }, [familyBox, item]);
-  // A recipe with the same name already in your box (pulled before, or your own): said, not stopped.
-  // Read once per recipe opened, not on every render.
-  const same = useMemo(() => data.recipes.all().some((x) => x.title.trim().toLowerCase() === item.entry.t.trim().toLowerCase()), [data, item]);
+  if (error !== null || r === null) {
+    return (
+      <View style={[styles.fill, { backgroundColor: t.background }]}>
+        <BackBar title="Family recipe" onBack={onBack} />
+        {error !== null ? (
+          <Empty title="This recipe is not available." body={error} />
+        ) : (
+          <View style={{ padding: space.xl, alignItems: 'center' }}>
+            <ActivityIndicator color={t.primary} />
+          </View>
+        )}
+      </View>
+    );
+  }
   const pull = (): void => {
     if (pulling) return;
     setPulling(true);
@@ -250,106 +250,47 @@ export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, is
       },
     );
   };
+  const remove = (): void =>
+    Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => familyBox.remove(item).then(onBack, (e: unknown) => Alert.alert("Couldn't remove it", e instanceof Error ? e.message : "That didn't work. Try again.")),
+      },
+    ]);
+  // The family box photo, the same one its tile shows (FamilyPhotos), unless the recipe has a web photo of its own.
+  const tile = FamilyBoxLists.tileRecipe(item);
+  const shown = copyRecipe(r, { photoRef: tile.photoRef, photo: r.photo !== null && /^https?:\/\//.test(r.photo) ? r.photo : null });
+  // Todd (2026-12-01): "add remove and owner approval to the plus sign".
+  const menu: MenuItem[] = [{ icon: 'menu_book_rounded', label: pulling ? 'Pulling…' : 'Pull into my box', run: pull }];
+  if (canChange) menu.push({ icon: 'delete_outline_rounded', label: 'Remove from family recipes', run: remove });
+  if (isOwner) menu.push({ icon: 'check_circle_rounded', label: pending.length === 0 ? 'Waiting for approval (none)' : `Waiting for approval (${pending.length})`, run: () => setApprovals(true) });
+  const host: FamilyRecipeHost = {
+    recipe: shown,
+    addedByName: item.addedByName,
+    canChange,
+    saveSimplified: (st) =>
+      familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).then(
+        (o) => (o === 'updated' ? 'Simplified steps saved to the family box.' : "Simplified steps sent to the family's owner for approval."),
+        () => "Simplified here, but they couldn't be saved to the family box.",
+      ),
+    plan: (recipe, day, slot) => {
+      if (family !== undefined) void family.planRecipe(recipe, day, slot);
+    },
+    edit: () => onEdit?.(r),
+    remove,
+    menu,
+  };
   return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Family recipe" onBack={onBack} />
-      {error !== null ? (
-        <Empty title="This recipe is not available." body={error} />
-      ) : r === null ? (
-        <View style={{ padding: space.xl, alignItems: 'center' }}>
-          <ActivityIndicator color={t.primary} />
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={styles.body}>
-          {photo !== null && <Image source={photo} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md }} resizeMode="cover" accessibilityIgnoresInvertColors />}
-          <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
-          {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
-          <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
-          {family !== undefined && (
-            <View style={styles.row}>
-              <Button label="Sounds good" kind="outlined" onPress={() => void soundsGood(family, r).then(setFlash)} />
-              <Button label="Add to a day" kind="outlined" onPress={() => setDayPick(!dayPick)} />
-            </View>
-          )}
-          {family !== undefined && dayPick && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.row}>
-              {Array.from({ length: 7 }, (_, i) => today + i).map((day) => (
-                <Chip
-                  key={day}
-                  label={planDayLabel(day, today).split(',')[0]!}
-                  onPress={() => {
-                    setDayPick(false);
-                    void family.planRecipe(r, day, 'DINNER').then((e) => setFlash(e === null ? 'Join a family to plan with it.' : `On the family's plan for ${planDayLabel(day, today)}.`));
-                  }}
-                />
-              ))}
-            </ScrollView>
-          )}
-          {flash !== null && <Text style={{ color: t.primary, fontWeight: '600' }}>{flash}</Text>}
-          {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
-          <Text style={{ color: t.onSurfaceVariant }}>Added by {item.addedByName}.{item.entry.ph ? ' Its photo comes along.' : ''}</Text>
-          {canRemove && onEdit !== undefined && (
-            <Button label={isOwner ? 'Edit' : 'Edit (the owner approves the change)'} kind="outlined" onPress={() => onEdit(r)} />
-          )}
-          {canRemove && <Button label="Remove from family recipes" kind="outlined" onPress={remove} />}
-          <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
-          {r.ingredients.map((ing, i) => (
-            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
-              • {displayFull(IngredientFormatter.display(ing, 1, units))}
-            </Text>
-          ))}
-          <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
-          {ai !== null && !simplifyOff && r.steps.length >= 2 && (
-            <View style={styles.row}>
-              <Button
-                label={simplifying ? 'Simplifying…' : showSimpler ? 'Show original steps' : (simpler ?? r.simplifiedSteps) !== null ? 'Show simplified steps' : 'Simplify'}
-                kind="outlined"
-                onPress={() => {
-                  if (simplifying) return;
-                  if (showSimpler) return setShowSimpler(false);
-                  if ((simpler ?? r.simplifiedSteps) !== null) return setShowSimpler(true);
-                  setMenu(true);
-                }}
-              />
-              {!simplifying && <Button label="Strength…" kind="outlined" onPress={() => setMenu(true)} />}
-            </View>
-          )}
-          {ai !== null && (
-            <SimplifyMenu
-              visible={menu}
-              remembered={remembered}
-              onShowSaved={(simpler ?? r.simplifiedSteps) !== null ? () => { setMenu(false); setShowSimpler(true); } : null}
-              onClose={() => setMenu(false)}
-              onPick={(strength, remember) => {
-                setMenu(false);
-                data.settings.setSimplifyStrength(remember ? strength : '');
-                if (simplifying) return;
-                setSimplifying(true);
-                const pass = passFor(strength);
-                (pass === null ? ai.simplify(r) : ai.simplifyFurther(r, r.steps, pass))
-                  .then(async (st) => {
-                    if (st === null) return setFlash("Couldn't simplify this recipe right now. No AI help was used.");
-                    setSimpler(st);
-                    setShowSimpler(true);
-                    if (!canRemove) return;
-                    const saved = await familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).catch(() => null);
-                    setFlash(saved === 'updated' ? 'Simplified steps saved to the family box.' : saved === 'pending' ? "Simplified steps sent to the family's owner for approval." : 'Simplified here, but they couldn\'t be saved to the family box.');
-                  })
-                  .catch(() => setFlash("Couldn't simplify this recipe right now. No AI help was used."))
-                  .finally(() => setSimplifying(false));
-              }}
-            />
-          )}
-          {(showSimpler ? (simpler ?? r.simplifiedSteps ?? r.steps) : r.steps).map((x, i) => (
-            <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
-              {i + 1}. {x.text}
-            </Text>
-          ))}
-        </ScrollView>
-      )}
-    </View>
+    <>
+      {page(host)}
+      {isOwner && <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} />}
+    </>
   );
 }
+
+const NO_PENDING_LIST = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

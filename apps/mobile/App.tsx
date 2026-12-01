@@ -442,8 +442,6 @@ export default function App() {
           />
         ) : familyBoxItem !== null && cloud !== null ? (
           <FamilyBoxRecipeScreen
-            data={data}
-            ai={advanced ? recipeAi : null}
             familyBox={cloud.familyBox}
             family={cloud.family}
             item={familyBoxItem}
@@ -458,6 +456,21 @@ export default function App() {
               setFamilyBoxItem(null);
               setRecipeId(id);
             }}
+            // Todd (2026-12-01): "Family recipe needs to be identical to the me box version": the same recipe page.
+            page={(host) => (
+              <RecipeScreen
+                key={familyBoxItem.key}
+                data={data}
+                id={familyBoxItem.key}
+                family={host}
+                onBack={() => setFamilyBoxItem(null)}
+                onEdit={host.edit}
+                ai={recipeAi}
+                advanced={advanced}
+                safety={cloud.safety}
+                soundsGood={(r) => soundsGood(cloud.family, r)}
+              />
+            )}
           />
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
