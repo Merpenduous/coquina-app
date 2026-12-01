@@ -3,7 +3,10 @@
 // every help; this class only maps answers and failures to AiResult with words a person can read. Signed out it answers
 // signInMessage without touching the network, so callers can fall back to the offline rules.
 //
-// As in Dart, the backstop timeout cannot cancel the call: a late answer is ignored. The callable's own deadline is 60 s.
+// As in Dart, the backstop timeout cannot cancel the call: a late answer is ignored. The callable's own deadline is 190 s
+// (Todd 2026-12-01: was 60 s, under the server's 180 s, so slow answers were charged and lost). Every ask sends a
+// requestId, the same one on its own retries, so a server from then on never charges a repeat twice.
+import { newId } from '../grocery/merger';
 import { AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult, type EntitlementSource } from '../cloud/cloudContracts';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { kotlinDoubleToInt } from '../kotlin/numbers';
@@ -90,12 +93,13 @@ const NEW_KINDS: ReadonlySet<AiKind> = new Set<AiKind>(['ORGANIZE', 'TIDY', 'TID
 export class FunctionsAiGateway implements AiServerStatus {
   static readonly aiRequest = 'aiRequest';
   static readonly getQuota = 'getQuota';
-  /** How long the app waits for `aiRequest` (the server calls Claude Opus, function timeout 180 s). */
-  static readonly askTimeoutSeconds = 60;
+  /** How long the app waits for `aiRequest`: past the server's 180 s function timeout, so an answer is never lost. */
+  static readonly askTimeoutSeconds = 190;
   /** Backstop a few seconds past the callable's own deadline. */
   static readonly askGuardMillis = (FunctionsAiGateway.askTimeoutSeconds + 5) * 1000;
   static readonly quotaTimeoutSeconds = 10;
-  /** 1.0.12: a passing blip (no network for a moment, the model busy) is tried again after these waits. */
+  /** 1.0.12: a passing blip (no network for a moment) is tried again after these waits. Todd 2026-12-01: "model down"
+   * is no longer retried here: the server has already tried the model three times by then. */
   static readonly appRetryDelays: readonly number[] = [2000, 6000];
 
   static readonly signInMessage = 'Sign in to use advanced features.';
@@ -108,7 +112,7 @@ export class FunctionsAiGateway implements AiServerStatus {
   static readonly refusedMessage = "Advanced features couldn't do this one safely, so nothing changed and no use was counted.";
   static readonly modelDownMessage =
     "Advanced features aren't answering right now (it's on our side, not your connection). Try again in a few minutes. No use was counted.";
-  static readonly workingMessage = 'Working on it. Advanced features can take up to a minute.';
+  static readonly workingMessage = 'Working on it. This can take a minute or two.';
   static readonly genericMessage = "Advanced features didn't work this time. Try again in a minute.";
   static readonly notReadyMessage = "Advanced features are still being switched on. Simplify uses Coquina's built-in kitchen rules for now.";
   static readonly notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
@@ -126,7 +130,7 @@ export class FunctionsAiGateway implements AiServerStatus {
      * gateway sends `bulk: 'everything'` with every request and quota read. A server from then on lets a family
      * account's Tidy kinds skip the daily cap and the month count (spend ceiling still applies); others ignore it.
      */
-    private readonly o: { retryDelays?: readonly number[]; store?: string; bulk?: 'everything' } = {},
+    private readonly o: { retryDelays?: readonly number[]; store?: string; bulk?: 'everything'; newRequestId?: () => string } = {},
   ) {}
 
   /** True after a callable answered NOT_FOUND / UNIMPLEMENTED. Cleared by the next success. */
@@ -135,20 +139,21 @@ export class FunctionsAiGateway implements AiServerStatus {
   }
 
   async ask(kind: AiKind, payload: string): Promise<AiResult> {
-    let r = await this.askOnce(kind, payload);
+    const requestId = (this.o.newRequestId ?? newId)();
+    let r = await this.askOnce(kind, payload, requestId);
     for (const wait of this.o.retryDelays ?? []) {
-      if (!(r.kind === 'Error' && (r.message === FunctionsAiGateway.offlineMessage || r.message === FunctionsAiGateway.modelDownMessage))) break;
+      if (!(r.kind === 'Error' && r.message === FunctionsAiGateway.offlineMessage)) break;
       await sleep(wait);
       if (!this.isSignedIn()) break;
-      r = await this.askOnce(kind, payload);
+      r = await this.askOnce(kind, payload, requestId);
     }
     return r;
   }
 
-  private async askOnce(kind: AiKind, payload: string): Promise<AiResult> {
+  private async askOnce(kind: AiKind, payload: string, requestId: string): Promise<AiResult> {
     if (!this.isSignedIn()) return AiResults.error(FunctionsAiGateway.signInMessage);
     try {
-      const data: Record<string, unknown> = { kind: FunctionsAiGateway.serverKind(kind), payload };
+      const data: Record<string, unknown> = { kind: FunctionsAiGateway.serverKind(kind), payload, requestId };
       if (this.o.bulk !== undefined) data['bulk'] = this.o.bulk;
       const call = this.callable(FunctionsAiGateway.aiRequest, data, FunctionsAiGateway.askTimeoutSeconds);
       let timer: ReturnType<typeof setTimeout> | undefined;
