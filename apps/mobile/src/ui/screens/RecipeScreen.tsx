@@ -100,10 +100,10 @@ export function RecipeScreen({
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
+  const [menu, setMenu] = useState(false);
   // Todd 2026-12-01 (item 6): which strength made the saved steps (per phone), and the side-by-side compare sheet.
   const simplifiedByJson = useStateFlow(data.settings.simplifiedBy);
   const [compare, setCompare] = useState(false);
-  const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
@@ -168,8 +168,8 @@ export function RecipeScreen({
     const job = pass === null ? ai.simplify(recipe) : ai.simplifyFurther(recipe, recipe.steps, pass);
     void job
       .then((st) => {
+        if (st !== null) data.settings.setSimplifiedBy(SimplifiedBy.withEntry(data.settings.simplifiedBy.value, recipe.id, strength, st));
         if (st === null) return failed();
-        data.settings.setSimplifiedBy(SimplifiedBy.withEntry(data.settings.simplifiedBy.value, recipe.id, strength, st));
         if (family === null) return data.recipes.setSimplified(id, st);
         setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { simplifiedSteps: st })));
         if (family.canChange) void family.saveSimplified(st).then(setFlash);
