@@ -48,6 +48,7 @@ import { useGroupRecipes } from './GroupsScreens';
 import { currentBox } from '../boxChoice';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+const NO_BOX_REQUEST = new MutableStateFlow<string | null>(null);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
 const NOT_ACTIVE = new MutableStateFlow(false);
@@ -111,6 +112,13 @@ export function LibraryScreen({
     const want = defaultBoxId(defaultBox);
     if (boxes.some((b) => b.id === want)) setPickedBox(want);
   }, [defaultBox, boxes]);
+  // After joining a group, Groups asks for its box; switch once the box is listed (it can arrive a moment later).
+  const wantedBox = useStateFlow(groups?.requestedBox ?? NO_BOX_REQUEST);
+  useEffect(() => {
+    if (wantedBox === null || !boxes.some((b) => b.id === wantedBox)) return;
+    setBoxId(wantedBox);
+    groups?.showBox(null);
+  }, [wantedBox, boxes, groups, setBoxId]);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
   const isFamily = box.id === FAMILY_BOX_ID;
   useEffect(() => {
