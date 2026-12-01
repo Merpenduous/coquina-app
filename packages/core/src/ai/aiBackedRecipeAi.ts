@@ -4,6 +4,7 @@
 // server's model is still the stub ("stub": true). Clean-up, tags and substitutions stay local. Answers are read with
 // kotlinx's strict parser (kx.parse), as Kotlin's non-lenient `Json`.
 import type { AiGateway } from '../cloud/cloudContracts';
+import { StandardizeIngredients, type StandardizeAnswer } from './standardizeIngredients';
 import { kx, KxArray, KxLiteral, KxObject, type JsonElement } from '../kotlin/jsonElement';
 import { kotlinIsBlank, kotlinTrim } from '../kotlin/strings';
 import { copyRecipe, type Recipe } from '../model/models';
@@ -51,6 +52,12 @@ export class AiBackedRecipeAi implements RecipeAi {
 
   substitute(ingredientName: string): Promise<string | null> {
     return this.local.substitute(ingredientName);
+  }
+
+  /** Todd 2026-12-01 (item 8): one use on the server; nothing changes until the person saves the review. */
+  async standardizeIngredients(recipe: Recipe): Promise<StandardizeAnswer> {
+    const answer = await this.gateway.ask('STANDARDIZE', StandardizeIngredients.payload(recipe));
+    return StandardizeIngredients.answer(recipe, answer);
   }
 
   /** Same rule as the server's `sensibleStepCount` (functions/lib/model.js). */

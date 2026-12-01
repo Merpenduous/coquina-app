@@ -12,6 +12,8 @@ import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
+import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
+import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
@@ -132,6 +134,10 @@ export function RecipeScreen({
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  // Todd 2026-12-01 (item 8): Standardize ingredients (1 use): working, the review waiting for Save, and Undo after.
+  const [standardizing, setStandardizing] = useState(false);
+  const [review, setReview] = useState<{ readonly lines: readonly StandardizedLine[]; readonly changes: readonly string[] } | null>(null);
+  const [stdUndo, setStdUndo] = useState<readonly Ingredient[] | null>(null);
 
   if (recipe === null) {
     return (
@@ -222,6 +228,32 @@ export function RecipeScreen({
 
   const src = heroSrc;
   const credit = SamplePhotos.creditFor(recipe.photo);
+
+  const standardize = ai.standardizeIngredients?.bind(ai) ?? null;
+  const runStandardize = (): void => {
+    if (standardize === null || standardizing) return;
+    setStandardizing(true);
+    void standardize(recipe)
+      .then((a) => {
+        if (a.kind === 'ok') setReview({ lines: a.lines, changes: a.changes });
+        else setFlash(a.kind === 'unchanged' ? StandardizeIngredients.unchangedMessage : a.message);
+      })
+      .catch(() => setFlash(StandardizeIngredients.failedMessage))
+      .finally(() => setStandardizing(false));
+  };
+  const saveStandardized = (): void => {
+    if (review === null) return;
+    const before = recipe.ingredients;
+    data.recipes.update(id, (r) => StandardizeIngredients.apply(r, review.lines));
+    setReview(null);
+    setStdUndo(before);
+  };
+  const undoStandardized = (): void => {
+    if (stdUndo === null) return;
+    const before = stdUndo;
+    data.recipes.update(id, (r) => StandardizeIngredients.restore(r, before));
+    setStdUndo(null);
+  };
 
   if (cooking) {
     return (
@@ -353,6 +385,18 @@ export function RecipeScreen({
                   Scaled from {base} · <Text style={{ color: t.primary, fontWeight: '700' }}>Reset</Text>
                 </Text>
               </Pressable>
+            )}
+            {advanced && family === null && standardize !== null && recipe.ingredients.length > 0 && (
+              standardizing ? <ActivityIndicator color={t.primary} /> : (
+                <Pressable
+                  onPress={stdUndo !== null ? undoStandardized : runStandardize}
+                  accessibilityRole="button"
+                  accessibilityHint={stdUndo !== null ? 'Puts the ingredient list back as it was' : 'Uses 1 AI help; you see the new list before it is saved'}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: t.primary, fontWeight: '700', fontSize: 13 }}>{stdUndo !== null ? 'Undo standardize' : 'Standardize · 1 use'}</Text>
+                </Pressable>
+              )
             )}
           </View>
           {recipe.ingredients.map((ing, i) => {
@@ -510,6 +554,7 @@ export function RecipeScreen({
       )}
       {family?.overlay}
       <RecipeFlash message={flash} setMessage={setFlash} />
+      <StandardizeReview lines={review?.lines ?? null} changes={review?.changes ?? []} onSave={saveStandardized} onCancel={() => setReview(null)} />
       {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">

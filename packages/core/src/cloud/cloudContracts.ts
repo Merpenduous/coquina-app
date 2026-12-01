@@ -166,6 +166,8 @@ export const AI_KINDS = [
   'ADAPT_SAVE',
   /** 1.0.38: batch Clean up, up to 6 recipes per call. Last, so the older kinds keep their places. */
   'TIDY_BATCH',
+  /** Todd 2026-12-01 (item 8): Standardize one recipe's ingredient list (1 use). */
+  'STANDARDIZE',
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 export const aiKindFromWire = (w: string): AiKind | null => ((AI_KINDS as readonly string[]).includes(w) ? (w as AiKind) : null);
