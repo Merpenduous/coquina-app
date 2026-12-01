@@ -32,14 +32,14 @@ export function DefaultBoxRow({ data, cloud }: { data: DataContainer; cloud: Clo
     <>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: t.onSurface, fontSize: 16 }}>Default recipe box</Text>
+          <Text style={{ color: t.onSurface, fontSize: 16 }}>Recipe box on startup</Text>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-            {current.label}. The Recipes tab opens on it.
+            {current.label}. Coquina opens the Recipes tab on it each time it starts.
           </Text>
         </View>
         <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
       </Pressable>
-      <PickMenu visible={open} title="Default recipe box" options={options} selected={current.value} onPick={(v) => data.settings.setDefaultBox(v)} onClose={() => setOpen(false)} />
+      <PickMenu visible={open} title="Recipe box on startup" options={options} selected={current.value} onPick={(v) => data.settings.setDefaultBox(v)} onClose={() => setOpen(false)} />
     </>
   );
 }

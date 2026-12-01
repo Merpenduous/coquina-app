@@ -84,13 +84,15 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 const NO_FAMILY = new MutableStateFlow<Family | null>(null);
 
-export function GroupsTab({ groups, auth, onOpen, onOpenBox, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
+export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
   /** The family card on top, as on the website's Groups page (Todd 2026-12-01: the two showed different things). */
   family?: FamilyService | null;
   onOpenFamily?: () => void;
   /** Recipes, showing this group's box (after joining it). */
   onOpenBox?: (groupId: string) => void;
+  /** Settings > Recipe box on startup ('' = My box, 'family', or a group id); offered after a join. */
+  onSetStartupBox?: (box: string) => void;
   /** The Terms of Use are agreed once before the first create or join (1.0.13, UGC). */
   agreements?: AccountAgreements;
   /** Under a group's name, e.g. "Cooking now". */
@@ -115,13 +117,28 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onAccount, footer, 
     }
   }, [pendingJoin, user, groups]);
 
-  // Todd (2026-12-01): joining should greet you and take you to the group's recipe box.
+  // Todd (2026-12-01): joining should greet you and take you to the group's recipe box, and ask whether Coquina should
+  // open on that box from now on (the same setting as Settings > Recipe box on startup).
   const welcome = (g: Group): void => {
     const go = (): void => (onOpenBox !== undefined ? onOpenBox(g.id) : onOpen(g.id));
+    const startup = (): void => (onSetStartupBox?.(g.id), go());
     Alert.alert(
       `Welcome to ${g.name}!`,
-      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. To add yours, open the group and use Share recipes.`,
-      [{ text: 'See its recipes', onPress: go }],
+      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. To add yours, open the group and use Share recipes.` +
+        (onSetStartupBox !== undefined ? `\n\nOpen Coquina on ${g.name}'s recipes every time it starts? You can change this in Settings > Recipe box on startup.` : ''),
+      onSetStartupBox !== undefined
+        ? [{ text: 'Not now', style: 'cancel', onPress: go }, { text: 'Yes, on startup', onPress: startup }]
+        : [{ text: 'See its recipes', onPress: go }],
+      { cancelable: true, onDismiss: go },
+    );
+  };
+  const welcomeFamily = (name: string): void => {
+    const go = (): void => onOpenFamily?.();
+    if (onSetStartupBox === undefined) return go();
+    Alert.alert(
+      `Welcome to ${name}!`,
+      `You now share its meal plan and grocery list, and its recipes are in Recipes under Family.\n\nOpen Coquina on the Family box every time it starts? You can change this in Settings > Recipe box on startup.`,
+      [{ text: 'Not now', style: 'cancel', onPress: go }, { text: 'Yes, on startup', onPress: () => (onSetStartupBox('family'), go()) }],
       { cancelable: true, onDismiss: go },
     );
   };
@@ -230,18 +247,18 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onAccount, footer, 
                   label="Join"
                   onPress={() => {
                     // One box for both kinds of code (Todd 2026-12-01): a code no group has is tried as a family code.
-                    let joinedFamily = false;
+                    let joinedFamily: string | null = null;
                     void act(
                       async () => {
                         const j = await joinAnyCode(code, (c) => groups.join(c), family === null ? null : (c) => family.join(c));
-                        if (j.kind === 'Family') joinedFamily = true;
+                        if (j.kind === 'Family') joinedFamily = j.name;
                         return j.kind === 'Group' ? GroupResults.ok({ group: j.group, message: j.message }) : j.kind === 'Family' ? GroupResults.ok({ message: j.message }) : j;
                       },
                       (r) => {
                         if (r.kind === 'Ok') {
                           setCode('');
                           setMode('none');
-                          if (joinedFamily) onOpenFamily?.();
+                          if (joinedFamily !== null) welcomeFamily(joinedFamily);
                           else if (r.group !== null) welcome(r.group);
                         }
                       },
