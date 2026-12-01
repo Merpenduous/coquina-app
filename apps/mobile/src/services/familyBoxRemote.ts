@@ -1,7 +1,7 @@
 // Standalone family box on Firestore (core family/familyBox.ts): the titles at families/{fid}/familyBoxIndex, and the
 // callables in Merpenduous/coquina firebase/functions/familyRecipes.js for everything else (add, remove, one recipe,
 // copy all). The family's recipes themselves are never read straight from Firestore by a phone.
-import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote } from '@coquina/core';
+import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type PendingFamilyRecipe } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
@@ -59,9 +59,26 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
       return recipes.map((_, k) => {
         const r = rs[k] as { outcome?: unknown; id?: unknown } | undefined;
         const o = r?.outcome;
-        const outcome: AddOutcome = o === 'added' || o === 'updated' || o === 'duplicate' ? o : 'invalid';
+        const outcome: AddOutcome = o === 'added' || o === 'updated' || o === 'pending' || o === 'duplicate' ? o : 'invalid';
         return { outcome, id: typeof r?.id === 'string' ? r.id : null };
       });
+    },
+
+    async listPending(familyId) {
+      const d = await call('familyBoxPending', { familyId });
+      const pending: PendingFamilyRecipe[] = (Array.isArray(d['pending']) ? (d['pending'] as unknown[]) : []).flatMap((x) => {
+        const o = (x ?? {}) as Record<string, unknown>;
+        return typeof o['id'] === 'string' && typeof o['title'] === 'string'
+          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true }]
+          : [];
+      });
+      return { owner: d['owner'] === true, pending };
+    },
+
+    async decide(familyId, o) {
+      const d = await call('decideFamilyBoxPending', o.all === true ? { familyId, all: true, approve: o.approve } : { familyId, ids: [...(o.ids ?? [])], approve: o.approve });
+      const num = (k: string): number => (typeof d[k] === 'number' ? (d[k] as number) : 0);
+      return { approved: num('approved'), declined: num('declined'), left: num('left'), duplicates: Array.isArray(d['duplicates']) ? (d['duplicates'] as unknown[]).map(String) : [] };
     },
 
     async remove(familyId, ids) {

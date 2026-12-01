@@ -12,6 +12,7 @@ import { newId } from '../grocery/merger';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { copyRecipe, MY_BOX, recipe as makeRecipe, type Recipe } from '../model/models';
 import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
+import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
 
 /** One family recipe in the titles list. */
@@ -41,7 +42,59 @@ export interface FamilyBoxMember {
   readonly count: number | null;
 }
 
-export type AddOutcome = 'added' | 'updated' | 'duplicate' | 'invalid';
+export type AddOutcome = 'added' | 'updated' | 'pending' | 'duplicate' | 'invalid';
+
+/** Todd (2026-12-01): "the family owner needs to approve everything that moves in". A member's add waits here. */
+export interface PendingFamilyRecipe {
+  readonly id: string;
+  readonly title: string;
+  readonly submittedBy: string;
+  readonly submittedByName: string;
+  readonly move: boolean;
+  readonly ph: boolean;
+}
+
+export interface DecideResult {
+  readonly approved: number;
+  readonly declined: number;
+  readonly duplicates: readonly string[];
+}
+
+/** Moves waiting for the owner, on this phone: family id -> {family box id: the person's own recipe id}. The personal
+ * copy leaves only once the family box shows it as theirs (approved); declined, it stays. */
+export class PendingMoves {
+  private map: Record<string, Record<string, string>> | null = null;
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+  ) {}
+  static fileIn(filesDir: string): string {
+    return `${filesDir}/family_box_moves.json`;
+  }
+  private load(): Record<string, Record<string, string>> {
+    if (this.map !== null) return this.map;
+    this.map = {};
+    if (this.files !== null && this.path !== null) {
+      try {
+        const t = FileText.read(this.files, this.path);
+        const j: unknown = t === null ? null : JSON.parse(t);
+        if (j !== null && typeof j === 'object' && !Array.isArray(j)) this.map = j as Record<string, Record<string, string>>;
+      } catch {
+        this.map = {};
+      }
+    }
+    return this.map;
+  }
+  of(familyId: string): Readonly<Record<string, string>> {
+    return this.load()[familyId] ?? {};
+  }
+  set(familyId: string, moves: Record<string, string>): void {
+    const m = this.load();
+    if (Object.keys(moves).length === 0) delete m[familyId];
+    else m[familyId] = moves;
+    if (this.files !== null && this.path !== null) FileText.writeAtomic(this.files, this.path, JSON.stringify(m));
+  }
+}
 
 export interface FetchedFamilyRecipe {
   readonly fields: Readonly<Record<string, unknown>>;
@@ -51,7 +104,9 @@ export interface FetchedFamilyRecipe {
 
 export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
+  decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
   fetchRecipe(familyId: string, id: string, photo: boolean): Promise<FetchedFamilyRecipe>;
   exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown> }[]; next: string | null }>;
@@ -161,6 +216,8 @@ export const FamilyBoxLists = {
 export interface AddSummary {
   readonly added: number;
   readonly updated: number;
+  /** Sent to the family's owner for approval. */
+  readonly pending: number;
   /** Titles another member had already put in (nothing changed; on a move, the person's own copy is kept). */
   readonly duplicates: readonly string[];
   /** Recipes taken out of the person's own box (a move). */
@@ -184,6 +241,7 @@ export interface FamilyBoxDeps {
   readonly now?: () => number;
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
+  readonly pendingMoves?: PendingMoves;
 }
 
 export class FamilyBox {
@@ -191,13 +249,27 @@ export class FamilyBox {
   private readonly membersFlow = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
   private readonly loadedFlow = new MutableStateFlow(false);
   private readonly activeFlow = new MutableStateFlow(false);
+  private readonly pendingFlow = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+  private readonly ownerFlow = new MutableStateFlow(false);
+  private readonly moves: PendingMoves;
   private subs: Closeable[] = [];
   private indexSub: Closeable | null = null;
   private listening: string | null = null;
   private entries: BoxEntry[] = [];
   private readonly cleaned = new Set<string>();
 
-  constructor(private readonly d: FamilyBoxDeps) {}
+  constructor(private readonly d: FamilyBoxDeps) {
+    this.moves = d.pendingMoves ?? new PendingMoves();
+  }
+
+  /** Waiting for the owner: every one for the owner, the person's own for a member. */
+  get pending(): StateFlow<readonly PendingFamilyRecipe[]> {
+    return this.pendingFlow;
+  }
+  /** The signed-in person owns the family (approves what comes in). */
+  get isOwner(): StateFlow<boolean> {
+    return this.ownerFlow;
+  }
 
   get items(): StateFlow<readonly FamilyBoxItem[]> {
     return this.itemsFlow;
@@ -241,6 +313,7 @@ export class FamilyBox {
           this.entries = entries;
           this.loadedFlow.value = true;
           this.refresh();
+          void this.refreshPending();
         });
         this.retireOldList(fid, uid);
       }
@@ -274,6 +347,69 @@ export class FamilyBox {
     this.listening = null;
     this.entries = [];
     this.loadedFlow.value = false;
+    this.pendingFlow.value = [];
+    this.ownerFlow.value = false;
+  }
+
+  /** Reads what waits for the owner, and settles this phone's moves: approved as the person's own -> their copy
+   * leaves their box; no longer waiting and not theirs in the box (declined, or someone else's copy won) -> it stays. */
+  async refreshPending(): Promise<void> {
+    const fid = this.listening;
+    const me = this.d.uid.value;
+    if (fid === null || me === null) return;
+    let got: { owner: boolean; pending: PendingFamilyRecipe[] };
+    try {
+      got = await this.d.remote.listPending(fid);
+    } catch {
+      return; // offline: try again next time
+    }
+    if (this.listening !== fid) return;
+    this.ownerFlow.value = got.owner;
+    this.pendingFlow.value = got.pending;
+    const moves = { ...this.moves.of(fid) };
+    if (Object.keys(moves).length === 0 || !this.loadedFlow.value) return;
+    const waiting = new Set(got.pending.map((p) => p.id));
+    const mine = new Set(this.entries.filter((e) => e.by === me).map((e) => e.i));
+    const gone: string[] = [];
+    for (const [boxId, ownId] of Object.entries(moves)) {
+      if (waiting.has(boxId)) continue;
+      if (mine.has(boxId) && this.d.recipes.get(ownId) !== null) gone.push(ownId);
+      delete moves[boxId];
+    }
+    if (gone.length > 0) {
+      const run = this.d.transaction ?? (<R>(b: () => R): R => b());
+      run(() => {
+        for (const id of gone) this.d.recipes.delete(id);
+      });
+    }
+    this.moves.set(fid, moves);
+  }
+
+  /** The owner approves (or declines) some waiting recipes, or all of them. */
+  async decide(o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult> {
+    const fid = this.fid();
+    let approved = 0;
+    let declined = 0;
+    const duplicates: string[] = [];
+    if (o.all === true) {
+      for (let guard = 0; guard < 100; guard++) {
+        const r = await this.d.remote.decide(fid, { all: true, approve: o.approve });
+        approved += r.approved;
+        declined += r.declined;
+        duplicates.push(...r.duplicates);
+        if (r.left === 0 || r.approved + r.declined + r.duplicates.length === 0) break;
+      }
+    } else {
+      const ids = [...(o.ids ?? [])];
+      for (let at = 0; at < ids.length; at += 150) {
+        const r = await this.d.remote.decide(fid, { ids: ids.slice(at, at + 150), approve: o.approve });
+        approved += r.approved;
+        declined += r.declined;
+        duplicates.push(...r.duplicates);
+      }
+    }
+    await this.refreshPending();
+    return { approved, declined, duplicates };
   }
 
   private fid(): string {
@@ -289,14 +425,16 @@ export class FamilyBox {
     const mine = ids.map((id) => this.d.recipes.get(id)).filter((r): r is Recipe => r !== null);
     let added = 0;
     let updated = 0;
+    let pending = 0;
     let moved = 0;
+    const waitingMoves: Record<string, string> = { ...this.moves.of(fid) };
     let failed = 0;
     const duplicates: string[] = [];
     for (let at = 0; at < mine.length; at += FAMILY_ADD_BATCH) {
       const batch = mine.slice(at, at + FAMILY_ADD_BATCH);
       let results: { outcome: AddOutcome; id: string | null }[];
       try {
-        results = await this.d.remote.add(fid, batch.map((r) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef })));
+        results = await this.d.remote.add(fid, batch.map((r) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true })));
       } catch (e) {
         failed += mine.length - at;
         if (added + updated === 0 && duplicates.length === 0) throw e;
@@ -307,6 +445,11 @@ export class FamilyBox {
         const res = results[k]?.outcome ?? 'invalid';
         if (res === 'added') added++;
         else if (res === 'updated') updated++;
+        else if (res === 'pending') {
+          pending++;
+          const boxId = results[k]?.id ?? null;
+          if (o.move === true && boxId !== null) waitingMoves[boxId] = r.id;
+        }
         else if (res === 'duplicate') duplicates.push(r.title);
         else failed++;
         if (o.move === true && (res === 'added' || res === 'updated')) gone.push(r.id);
@@ -320,7 +463,9 @@ export class FamilyBox {
       }
       o.onProgress?.(Math.min(at + FAMILY_ADD_BATCH, mine.length), mine.length);
     }
-    return { added, updated, duplicates, moved, failed };
+    this.moves.set(fid, waitingMoves);
+    if (pending > 0) void this.refreshPending();
+    return { added, updated, pending, duplicates, moved, failed };
   }
 
   async remove(item: FamilyBoxItem): Promise<void> {

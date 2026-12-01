@@ -4,6 +4,7 @@
 // and back (start / stop).
 import {
   FamilyBox,
+  PendingMoves,
   MutableStateFlow,
   AccountAgreements,
   AiCallErrors,
@@ -211,6 +212,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     uid: signedInUid,
     recipes: data.recipes,
     transaction: (block) => data.db.transaction(block),
+    pendingMoves: new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir)),
     savePhoto: saveRecipePhotoBytes,
   });
   familyBox.start();

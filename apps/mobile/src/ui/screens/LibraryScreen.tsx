@@ -9,6 +9,7 @@ import {
   type FamilyBoxItem,
   type FamilyBoxMember,
   type AddSummary,
+  type PendingFamilyRecipe,
   GroupsRepository,
   LIBRARY_SORTS,
   LibrarySorts,
@@ -262,6 +263,7 @@ export function LibraryScreen({
         </Pressable>
       </View>
       {isFamily && <FamilyBoxNote members={familyMembers} />}
+      {isFamily && familyBox !== null && <FamilyPendingRow familyBox={familyBox} />}
       {recipes !== null && recipes.length === 0 ? (
         isFamily ? (
           <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
@@ -548,12 +550,125 @@ function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
   return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{text}</Text>;
 }
 
+const NO_PENDING = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+
+/** Todd (2026-12-01): the owner approves everything that comes in. The owner sees "N waiting for your approval" and opens
+ * the list (approve or decline some or all); a member sees how many of theirs wait. */
+function FamilyPendingRow({ familyBox }: { familyBox: FamilyBox }) {
+  const t = useTheme();
+  const pending = useStateFlow(familyBox.pending ?? NO_PENDING);
+  const owner = useStateFlow(familyBox.isOwner);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    void familyBox.refreshPending();
+  }, [familyBox]);
+  if (pending.length === 0) return null;
+  if (!owner) {
+    return (
+      <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+        {pending.length} of yours {pending.length === 1 ? 'is' : 'are'} waiting for the family owner&apos;s approval.
+      </Text>
+    );
+  }
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" style={[styles.pendingRow, { backgroundColor: t.primaryContainer }]}>
+        <Icon name="check_circle_rounded" size={20} color={t.onPrimaryContainer} />
+        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700', flex: 1 }}>
+          {pending.length} waiting for your approval
+        </Text>
+        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700' }}>Review</Text>
+      </Pressable>
+      <FamilyPendingSheet visible={open} familyBox={familyBox} pending={pending} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { visible: boolean; familyBox: FamilyBox; pending: readonly PendingFamilyRecipe[]; onClose: () => void }) {
+  const t = useTheme();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const go = (approve: boolean, all: boolean): void => {
+    if (busy || (!all && picked.size === 0)) return;
+    setBusy(true);
+    familyBox.decide(all ? { all: true, approve } : { ids: [...picked], approve }).then(
+      (r) => {
+        setBusy(false);
+        setPicked(new Set());
+        const bits: string[] = [];
+        if (r.approved > 0) bits.push(`${r.approved} added to the family box.`);
+        if (r.declined > 0) bits.push(`${r.declined} declined.`);
+        if (r.duplicates.length > 0) bits.push(`Already in the family box, so not added again: ${r.duplicates.slice(0, 3).join(', ')}${r.duplicates.length > 3 ? ` and ${r.duplicates.length - 3} more` : ''}.`);
+        Alert.alert(approve ? 'Approved' : 'Declined', bits.join(' ') || 'Done.');
+      },
+      (e: unknown) => {
+        setBusy(false);
+        Alert.alert("Couldn't do that", e instanceof Error ? e.message : "That didn't work. Try again.");
+      },
+    );
+  };
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: t.background }}>
+        <View style={[styles.pendingHead, { borderBottomColor: t.outlineVariant }]}>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', flex: 1 }}>Waiting for approval ({pending.length})</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: t.primary, fontWeight: '700' }}>Close</Text>
+          </Pressable>
+        </View>
+        <FlatList
+          data={pending as PendingFamilyRecipe[]}
+          keyExtractor={(p) => p.id}
+          contentContainerStyle={{ paddingBottom: 160 }}
+          renderItem={({ item }) => {
+            const on = picked.has(item.id);
+            return (
+              <Pressable
+                onPress={() => setPicked((p) => {
+                  const n = new Set(p);
+                  if (n.has(item.id)) n.delete(item.id);
+                  else n.add(item.id);
+                  return n;
+                })}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                style={[styles.pendingItem, { borderBottomColor: t.outlineVariant }]}
+              >
+                <Checkbox checked={on} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.onSurface, fontWeight: '700' }}>{item.title}</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                    From {item.submittedByName}{item.move ? ' (moving it out of their box)' : ''}{item.ph ? ' · with photo' : ''}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+        <View style={[styles.selectBar, { backgroundColor: t.surfaceContainer, borderTopColor: t.outlineVariant, paddingBottom: navBarInset + space.sm }]}>
+          {busy ? (
+            <ActivityIndicator color={t.primary} />
+          ) : (
+            <View style={styles.selectRow}>
+              <SelectButton label={`Approve (${picked.size})`} primary disabled={picked.size === 0} onPress={() => go(true, false)} />
+              <SelectButton label={`Decline (${picked.size})`} disabled={picked.size === 0} onPress={() => go(false, false)} />
+              <SelectButton label="Approve all" onPress={() => go(true, true)} />
+              <SelectButton label="Decline all" onPress={() => Alert.alert('Decline all?', `${pending.length} recipes won't go into the family box. They stay in their senders' boxes.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline all', style: 'destructive', onPress: () => go(false, true) }])} />
+            </View>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /** What an add or move did, in a sentence or two. */
 function familySummary(sum: AddSummary, move: boolean): string {
   const parts: string[] = [];
   const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
   if (sum.added > 0) parts.push(n(sum.added, 'added to the family box.'));
   if (sum.updated > 0) parts.push(n(sum.updated, "updated in the family box (you'd added them before)."));
+  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
   if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
   if (sum.duplicates.length > 0) {
     const shown = sum.duplicates.slice(0, 3).join(', ');
@@ -630,6 +745,9 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, sel
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: 12 },
+  pendingItem: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1 },
+  pendingHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.xl * 2, paddingBottom: space.md, borderBottomWidth: 1 },
   selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
   selectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   selectButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

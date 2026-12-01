@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import type { Closeable } from '../../src/cooktogether/cookTogether';
 import { family, familyMember, type Family } from '../../src/family/family';
-import { FAMILY_ADD_BATCH, FamilyBox, FamilyBoxLists, type AddOutcome, type BoxEntry, type FamilyBoxRemote, type FetchedFamilyRecipe } from '../../src/family/familyBox';
+import { FAMILY_ADD_BATCH, FamilyBox, FamilyBoxLists, type AddOutcome, type BoxEntry, type FamilyBoxRemote, type FetchedFamilyRecipe, type PendingFamilyRecipe } from '../../src/family/familyBox';
 import { MutableStateFlow } from '../../src/kotlin/stateFlow';
 import { recipe, type Recipe } from '../../src/model/models';
 import { IngredientParser } from '../../src/parse/parsing';
@@ -51,9 +51,27 @@ class FakeRemote implements FamilyBoxRemote {
   oldDeletes: string[] = [];
   pages: { id: string; fields: Record<string, unknown> }[][] = [];
   failOnCall: number | null = null;
+  pendingList: PendingFamilyRecipe[] = [];
+  owner = false;
+  decided: { ids?: readonly string[]; all?: boolean; approve: boolean }[] = [];
+  private onEntries: ((e: BoxEntry[]) => void) | null = null;
   listenIndex(_f: string, cb: (e: BoxEntry[]) => void): Closeable {
+    this.onEntries = cb;
     cb(this.entries);
     return { close: () => {} };
+  }
+  push(entries: BoxEntry[]): void {
+    this.entries = entries;
+    this.onEntries?.(entries);
+  }
+  async listPending() {
+    return { owner: this.owner, pending: this.pendingList };
+  }
+  async decide(_f: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }) {
+    this.decided.push(o);
+    const n = o.all === true ? this.pendingList.length : (o.ids ?? []).length;
+    this.pendingList = [];
+    return { approved: o.approve ? n : 0, declined: o.approve ? 0 : n, duplicates: [], left: 0 };
   }
   async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null }[]) {
     this.calls.push(rs.length);
@@ -119,7 +137,7 @@ test('add sends batches of FAMILY_ADD_BATCH and counts what the server did', asy
   s.remote.outcomes = (t) => (t === 'Dup' ? 'duplicate' : t === 'R1' ? 'updated' : 'added');
   const sum = await s.fb.add(mine.map((r) => r.id));
   expect(s.remote.calls).toEqual([FAMILY_ADD_BATCH, 3]);
-  expect(sum).toEqual({ added: FAMILY_ADD_BATCH + 1, updated: 1, duplicates: ['Dup'], moved: 0, failed: 0 });
+  expect(sum).toEqual({ added: FAMILY_ADD_BATCH + 1, updated: 1, pending: 0, duplicates: ['Dup'], moved: 0, failed: 0 });
   expect(s.box.size).toBe(mine.length);
 });
 
@@ -166,4 +184,53 @@ test('copyAll copies every page, skipping recipes the person already has, one wr
   expect(n).toBe(2);
   expect(s.added.map((r) => r.title)).toEqual(['Pie', 'Stew']);
   expect(s.added.every((r) => r.id !== '' && r.boxId === 'my-box')).toBe(true);
+});
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+test("a member's move waits for the owner: the recipe stays until approved as theirs, and stays for good when declined", async () => {
+  const s = setup([recipe('a', 'Soup'), recipe('b', 'Pie')]);
+  s.remote.add = async (_f, rs) => rs.map((r) => ({ outcome: 'pending' as AddOutcome, id: r.fields['title'] === 'Soup' ? 'boxA' : 'boxB' }));
+  s.remote.pendingList = [
+    { id: 'boxA', title: 'Soup', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+    { id: 'boxB', title: 'Pie', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+  ];
+  const sum = await s.fb.add(['a', 'b'], { move: true });
+  expect([sum.pending, sum.moved]).toEqual([2, 0]);
+  await tick();
+  expect(s.fb.pending.value.length).toBe(2);
+  expect(s.box.size).toBe(2);
+  // the owner approves Soup (now in the box as ann's) and declines Pie
+  s.remote.pendingList = [];
+  s.remote.push([entry('boxA', 'Soup', 'ann')]);
+  await tick();
+  await tick();
+  expect([...s.box.keys()]).toEqual(['b']);
+  // nothing left to settle
+  await s.fb.refreshPending();
+  expect([...s.box.keys()]).toEqual(['b']);
+});
+
+test("approved but someone else's copy won: the mover keeps theirs", async () => {
+  const s = setup([recipe('a', 'Soup')]);
+  s.remote.add = async () => [{ outcome: 'pending' as AddOutcome, id: 'boxA' }];
+  s.remote.pendingList = [{ id: 'boxA', title: 'Soup', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false }];
+  await s.fb.add(['a'], { move: true });
+  s.remote.pendingList = [];
+  s.remote.push([entry('boxA', 'Soup', 'bob')]);
+  await tick();
+  await tick();
+  expect(s.box.has('a')).toBe(true);
+});
+
+test('the owner decides some or all', async () => {
+  const s = setup([]);
+  s.remote.owner = true;
+  s.remote.pendingList = [{ id: 'x', title: 'Soup', submittedBy: 'bob', submittedByName: 'BOB', move: false, ph: false }];
+  await s.fb.refreshPending();
+  expect(s.fb.isOwner.value).toBe(true);
+  expect(await s.fb.decide({ all: true, approve: true })).toEqual({ approved: 1, declined: 0, duplicates: [] });
+  expect(await s.fb.decide({ ids: ['y'], approve: false })).toEqual({ approved: 0, declined: 1, duplicates: [] });
+  expect(s.remote.decided).toEqual([{ all: true, approve: true }, { ids: ['y'], approve: false }]);
+  expect(s.fb.pending.value).toEqual([]);
 });

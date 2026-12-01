@@ -171,6 +171,7 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
     const s = await familyBox.add([recipe.id]);
     if (s.added > 0) return 'Added to family recipes.';
     if (s.updated > 0) return "Updated the family's copy.";
+    if (s.pending > 0) return "Sent to the family's owner for approval.";
     if (s.duplicates.length > 0) return 'The family box already has this recipe from someone else.';
     return "That didn't work. Try again.";
   } catch (e) {
