@@ -37,6 +37,7 @@
     "react-native": "0.88.1",
     "react-native-purchases": "11.1.0",
     "react-native-safe-area-context": "~5.11.1",
+    "react-native-view-shot": "6.1.1",
     "react-native-webview": "^14.0.1"
   },
   "devDependencies": {
