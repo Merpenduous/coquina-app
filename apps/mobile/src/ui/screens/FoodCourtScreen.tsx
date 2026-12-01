@@ -5,7 +5,7 @@
 // Swipe up = "Sounds good": recorded as your verdict and, in a family, also sent as the family's existing Sounds good
 // vote (one per person per recipe), so it lands in the family's wishes to put on a day. Swipe down = "Not for me":
 // recorded as your verdict only, which keeps that card out of your deck. Summaries use only what the phone already has
-// (no AI call). Opened from the scale icon on the Recipes tab.
+// (no AI call). Opened from Rate, beside the sort on the Recipes tab (Todd 2026-12-01 dropped the scale icon).
 import {
   FOOD_COURT_DAILY_VOTES,
   FoodCourtCards,
@@ -30,7 +30,8 @@ import { Icon } from '../icons';
 import { radius, space, useTheme } from '../theme';
 import { Text } from '../typography';
 
-export const FOOD_COURT_NAME = 'Food "Court"';
+// Todd (2026-12-01): "just call it 'Rate'" (it was first shown as Food "Court").
+export const FOOD_COURT_NAME = 'Rate';
 
 /** How far (dp) or how fast a card must travel to count as a vote. */
 const SWIPE_DISTANCE = 110;
@@ -140,23 +141,23 @@ export function FoodCourtScreen({
           <ActivityIndicator color={t.primary} />
         </View>
       ) : !court.signedIn ? (
-        <Empty title="Sign in to vote" body={`${FOOD_COURT_NAME} judges recipes from your family box and your groups. Sign in (Settings) to take part.`} />
+        <Empty title="Sign in to vote" body={'Rate recipes from your family box and your groups. Sign in (Settings) to take part.'} />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }} accessibilityLiveRegion="polite">
-            {left === 0 ? 'No votes left today. The court opens again tomorrow.' : `${left} of ${FOOD_COURT_DAILY_VOTES} votes left today`}
+            {left === 0 ? 'No votes left today. Come back tomorrow for more.' : `${left} of ${FOOD_COURT_DAILY_VOTES} votes left today`}
           </Text>
           {card === null ? (
             <Empty
-              title={cards.length === 0 ? 'Nothing to judge yet' : 'Case closed'}
+              title={cards.length === 0 ? 'Nothing to rate yet' : 'All caught up'}
               body={
                 cards.length === 0
                   ? 'Recipes from your family box and your groups show up here, one at a time. Join a family or a group, or ask them to add some.'
-                  : "You've judged every recipe for now. New ones show up here as your family and groups add them."
+                  : "You've rated every recipe for now. New ones show up here as your family and groups add them."
               }
             />
           ) : left === 0 ? (
-            <Empty title="Court adjourned" body={`You've used your ${FOOD_COURT_DAILY_VOTES} votes for today. Come back tomorrow for more.`} />
+            <Empty title="All done for today" body={`You've used your ${FOOD_COURT_DAILY_VOTES} votes for today. Come back tomorrow for more.`} />
           ) : (
             <>
               <SwipeCard key={card.key} card={card} onVote={vote} onOpen={() => open(card)} />

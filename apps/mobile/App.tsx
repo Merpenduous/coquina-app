@@ -103,7 +103,7 @@ export default function App() {
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
   const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
-  /** Food "Court" (2026-12-01), from the scale icon on the Recipes tab. */
+  /** Rate (first built as Food "Court", 2026-12-01), from Rate beside the sort on the Recipes tab. */
   const [foodCourt, setFoodCourt] = useState(false);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);

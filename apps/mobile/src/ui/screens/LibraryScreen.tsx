@@ -42,7 +42,7 @@ import {
   type RecipeSearchResult,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
@@ -52,6 +52,8 @@ import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../t
 import { useGroupRecipes } from './GroupsScreens';
 import { currentBox } from '../boxChoice';
 
+/** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
+const narrowScreen = Dimensions.get('window').width < 360;
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
 const NO_BOX_REQUEST = new MutableStateFlow<string | null>(null);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
@@ -85,7 +87,7 @@ export function LibraryScreen({
   onGroupAdd,
   onFoodCourt,
 }: {
-  /** Food "Court" (2026-12-01): the scale icon, shown when there are shared recipes to judge. */
+  /** Rate (Todd 2026-12-01, first built as Food "Court"): beside the sort, shown when there are shared recipes to rate. */
   onFoodCourt?: () => void;
   /** Your own marks on family and group recipes (the tiles show your stars and heart, as in My box). */
   sharedMarks?: SharedMarks | null;
@@ -280,13 +282,6 @@ export function LibraryScreen({
         title="Recipes"
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginRight: space.sm }}>
-            {/* Todd (2026-12-01): Food "Court", a court that judges food: swipe through recipes from your family and
-                groups. Shown once there is a shared box to judge from. */}
-            {onFoodCourt !== undefined && sharedBoxes.length > 0 && (
-              <Pressable onPress={onFoodCourt} accessibilityRole="button" accessibilityLabel='Food "Court": vote on recipes from your family and groups' hitSlop={8} style={styles.barIcon}>
-                <Icon name="balance_rounded" size={28} color={ON_BRAND} />
-              </Pressable>
-            )}
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
@@ -320,8 +315,9 @@ export function LibraryScreen({
         </ScrollView>
       )}
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
-      <View style={styles.sortRow}>
-        <Text style={{ color: t.onSurfaceVariant, flex: 1 }}>
+      {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
+      <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
+        <Text style={{ color: t.onSurfaceVariant, flex: 1 }} numberOfLines={1}>
           {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
         </Text>
         {/* Todd's ask (2026-11-30): a real button for the sort, which opens the choices instead of cycling them. */}
@@ -331,6 +327,13 @@ export function LibraryScreen({
             {SORT_SHORT[sort]}
           </Text>
         </Pressable>
+        {/* Todd (2026-12-01): "drop the icon, and put it in line with recent and just call it 'Rate'": swipe through
+            recipes from your family and groups, 15 votes a day. */}
+        {onFoodCourt !== undefined && sharedBoxes.length > 0 && !selecting && (
+          <Pressable onPress={onFoodCourt} accessibilityRole="button" accessibilityLabel="Rate recipes from your family and groups" hitSlop={8} style={styles.sortButton}>
+            <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>Rate</Text>
+          </Pressable>
+        )}
         {canSelect && !selecting && (
           <Pressable onPress={() => setSelecting(true)} accessibilityRole="button" hitSlop={8}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
