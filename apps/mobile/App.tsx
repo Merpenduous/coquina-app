@@ -453,7 +453,7 @@ export default function App() {
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':
         return cloud !== null ? (
-          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onOpenBox={(id) => (cloud.groups.showBox(id), setTab('Recipes'))} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
         ) : (
           <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
         );

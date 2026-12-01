@@ -63,6 +63,7 @@ export class GroupsRepository {
   private readonly groupsFlow = new MutableStateFlow<readonly Group[]>([], groupsEq);
   private readonly boxesFlow = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry], boxesEq);
   private readonly pendingJoin = new MutableStateFlow<string | null>(null);
+  private readonly boxRequest = new MutableStateFlow<string | null>(null);
   private readonly blocked = new MutableStateFlow<ReadonlySet<string>>(new Set());
   /** Unshared here and not yet gone from the server copy: "group\u0000recipe" -> when. Memory only. */
   private readonly unshared = new Map<string, number>();
@@ -99,6 +100,37 @@ export class GroupsRepository {
   /** A code from an invite link the app was opened with, waiting for the Groups screen. */
   get pendingJoinCode(): StateFlow<string | null> {
     return this.pendingJoin;
+  }
+
+  /** A box the Recipes tab should switch to (set after joining a group; the tab clears it once the box is there). */
+  get requestedBox(): StateFlow<string | null> {
+    return this.boxRequest;
+  }
+  showBox(groupId: string | null): void {
+    this.boxRequest.value = groupId;
+  }
+
+  /** The group once the live listener has it (a join's answer comes before the listener's), or null after [ms]. */
+  waitForGroup(id: string, ms = 6000): Promise<Group | null> {
+    const now = this.group(id);
+    if (now !== null) return Promise.resolve(now);
+    return new Promise((resolve) => {
+      let done = false;
+      let sub: { close(): void } | null = null;
+      const finish = (g: Group | null): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        sub?.close();
+        resolve(g);
+      };
+      const timer = setTimeout(() => finish(this.group(id)), ms);
+      sub = this.groupsFlow.subscribe(() => {
+        const g = this.group(id);
+        if (g !== null) finish(g);
+      });
+      if (done) sub.close();
+    });
   }
   get uid(): string | null {
     return this.auth.signedInUser.value?.uid ?? null;
@@ -237,7 +269,7 @@ export class GroupsRepository {
         throw e;
       }
       return GroupResults.ok({
-        group: this.group(r.groupId),
+        group: await this.waitForGroup(r.groupId),
         // Feedback syz3YiYaQNFzoDTlE0xQ: say where the group's recipes are and how yours get there.
         message: r.alreadyMember ? `You're already in "${r.name}".` : `You joined "${r.name}". Its recipes are under Recipes > ${r.name}. Share yours with Share recipes.`,
       });

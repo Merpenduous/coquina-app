@@ -30,8 +30,8 @@ const LONG_MAX = Number.MAX_SAFE_INTEGER;
  * rename/remove, join only with a live invite code). currentMember says who is calling. Listeners fire synchronously,
  * so tests need no waiting. */
 export class FakeGroupsRemote implements GroupsRemote {
-  // Feedback 2026-11-30: a family invite typed here also lands on not-found, so say where family codes go.
-  static readonly NOT_FOUND = "That isn't a group code. A family invite goes in Settings > Family instead. Otherwise check the code, or ask for a new one.";
+  // A family code typed into the Groups box also lands here; joinAnyCode then tries it as a family code.
+  static readonly NOT_FOUND = "That invite code isn't valid. Check it, or ask for a new one.";
   static readonly EXPIRED = "That invite has expired. Ask the group's owner for a new code.";
   /** joinGroup's permission-denied: the owner removed this person (see removedUids in firestore.rules). */
   static readonly REMOVED = 'The group owner removed you from this group.';

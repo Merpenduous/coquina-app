@@ -63,6 +63,7 @@ export * from './groups/groups';
 export * from './groups/groupDocs';
 export * from './groups/groupsRepository';
 export * from './groups/fakeGroupsRemote';
+export * from './groups/joinAnyCode';
 export * from './family/family';
 export * from './family/familyService';
 export * from './family/familyBox';

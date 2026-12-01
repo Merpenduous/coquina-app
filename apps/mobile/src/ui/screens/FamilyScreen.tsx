@@ -4,6 +4,7 @@
 // joining. Same words as Flutter. Todd's change (2026-11-30): the family's owner switches advanced features off or on
 // for each other member (services/advancedAccount.ts), and only the owner can remove the owner.
 import {
+  formatCodeInput,
   FamilyException,
   FamilyOwners,
   familyInviteShareText,
@@ -234,7 +235,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
             <Field label="Family name" value={name} onChange={setName} placeholder="The Clarks" />
             <Button label="Start a family" onPress={() => name.trim() !== '' && void act(() => family.create(name.trim()).then(() => setName('')), 'Your family is ready. Invite them from the family card.')} />
             <Text style={[styles.h2, { color: t.onSurface }]}>Have an invite code?</Text>
-            <Field label="Invite code" value={code} onChange={setCode} placeholder="ABCD-2345" />
+            <Field label="Invite code" value={code} onChange={(v) => setCode(formatCodeInput(v))} placeholder="ABCD-2345" />
             <Button
               label="Join"
               onPress={() => {

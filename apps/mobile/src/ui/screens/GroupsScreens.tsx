@@ -14,6 +14,8 @@ import {
   ContentFilter,
   ContentReports,
   GroupResults,
+  joinAnyCode,
+  formatCodeInput,
   MutableStateFlow,
   type AccountAgreements,
   type Family,
@@ -82,11 +84,13 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 const NO_FAMILY = new MutableStateFlow<Family | null>(null);
 
-export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
+export function GroupsTab({ groups, auth, onOpen, onOpenBox, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
   /** The family card on top, as on the website's Groups page (Todd 2026-12-01: the two showed different things). */
   family?: FamilyService | null;
   onOpenFamily?: () => void;
+  /** Recipes, showing this group's box (after joining it). */
+  onOpenBox?: (groupId: string) => void;
   /** The Terms of Use are agreed once before the first create or join (1.0.13, UGC). */
   agreements?: AccountAgreements;
   /** Under a group's name, e.g. "Cooking now". */
@@ -106,10 +110,21 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
 
   useEffect(() => {
     if (pendingJoin !== null && user !== null) {
-      setCode(groups.consumeJoinCode() ?? '');
+      setCode(formatCodeInput(groups.consumeJoinCode() ?? ''));
       setMode('join');
     }
   }, [pendingJoin, user, groups]);
+
+  // Todd (2026-12-01): joining should greet you and take you to the group's recipe box.
+  const welcome = (g: Group): void => {
+    const go = (): void => (onOpenBox !== undefined ? onOpenBox(g.id) : onOpen(g.id));
+    Alert.alert(
+      `Welcome to ${g.name}!`,
+      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. To add yours, open the group and use Share recipes.`,
+      [{ text: 'See its recipes', onPress: go }],
+      { cancelable: true, onDismiss: go },
+    );
+  };
 
   const act = async (run: () => Promise<GroupResult>, then?: (r: GroupResult) => void): Promise<void> => {
     if (busy) return;
@@ -165,7 +180,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
                 ) : (
                   <>
                     <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>No family yet</Text>
-                    <Text style={{ color: t.onSurfaceVariant }}>Create or join one in Settings {'>'} Family to share one meal plan and grocery list.</Text>
+                    <Text style={{ color: t.onSurfaceVariant }}>Share one meal plan and grocery list. Got a family invite? Use Join with a code below. To start a family, go to Settings {'>'} Family.</Text>
                   </>
                 )}
               </Pressable>
@@ -209,22 +224,29 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
             )}
             {mode === 'join' && (
               <View style={{ gap: space.sm }}>
-                <Field label="Invite code" value={code} onChange={setCode} placeholder="ABCD 2345" />
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Type the 8-character code from the invite, like ABCD 2345. A family invite goes in Settings {'>'} Family instead.</Text>
+                <Field label="Invite code" value={code} onChange={(v) => setCode(formatCodeInput(v))} placeholder="ABCD-2345" />
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Type the code from a group or family invite with its hyphen, like ABCD-2345. The hyphen goes in by itself as you type.</Text>
                 <Button
-                  label="Join a group"
-                  onPress={() =>
+                  label="Join"
+                  onPress={() => {
+                    // One box for both kinds of code (Todd 2026-12-01): a code no group has is tried as a family code.
+                    let joinedFamily = false;
                     void act(
-                      () => groups.join(code),
+                      async () => {
+                        const j = await joinAnyCode(code, (c) => groups.join(c), family === null ? null : (c) => family.join(c));
+                        if (j.kind === 'Family') joinedFamily = true;
+                        return j.kind === 'Group' ? GroupResults.ok({ group: j.group, message: j.message }) : j.kind === 'Family' ? GroupResults.ok({ message: j.message }) : j;
+                      },
                       (r) => {
                         if (r.kind === 'Ok') {
                           setCode('');
                           setMode('none');
-                          if (r.group !== null) onOpen(r.group.id);
+                          if (joinedFamily) onOpenFamily?.();
+                          else if (r.group !== null) welcome(r.group);
                         }
                       },
-                    )
-                  }
+                    );
+                  }}
                 />
               </View>
             )}
