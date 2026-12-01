@@ -236,10 +236,7 @@ function Review<T>({ vm, s, header, button, row, onDone, report }: {
           ))}
         </View>
       )}
-      {s.rows.length > 0 && <Button label={`Accept all ${s.rows.length}`} kind="outlined" onPress={() => vm.acceptAllAndApply()} />}
-      {s.rows.length > 0 ? (
-        <Button label={button} onPress={() => vm.applyAccepted()} kind={!s.busy && vm.toApply(s).length > 0 ? 'filled' : 'outlined'} />
-      ) : (
+      {s.rows.length === 0 && (
         <Button
           label="Done"
           onPress={() => {
@@ -249,6 +246,20 @@ function Review<T>({ vm, s, header, button, row, onDone, report }: {
         />
       )}
     </>
+  );
+}
+
+/**
+ * The review's Accept all and Save/Apply buttons, pinned under the scrolling suggestions (Todd, 2026-12-01: "add an
+ * 'accept all' button to clean up"; it was at the very end of a long list). Nothing while there are no suggestions.
+ */
+function ReviewFooter<T>({ vm, s, button }: { vm: AiTidyController<T>; s: AiTidyState<T>; button: string }) {
+  if (s.rows.length === 0) return null;
+  return (
+    <View style={{ gap: space.xs }}>
+      <Button label={`Accept all ${s.rows.length}`} kind="outlined" onPress={() => !s.busy && vm.acceptAllAndApply()} />
+      <Button label={button} onPress={() => vm.applyAccepted()} kind={!s.busy && vm.toApply(s).length > 0 ? 'filled' : 'outlined'} />
+    </View>
   );
 }
 
@@ -278,7 +289,8 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
   const s = useStateFlow(vm.state);
   const missing = s.recipes.filter((r) => vm.startSelected(r));
   return (
-    <Scaffold title="Organize" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Suggest for ${recipeCount(s.selected.size)}`} /> : undefined}>
+    <Scaffold title="Organize" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Suggest for ${recipeCount(s.selected.size)}`} />
+      : s.stage === 'REVIEW' && s.rows.length > 0 ? <ReviewFooter vm={vm} s={s} button={`Apply to ${recipeCount(vm.toApply(s).length)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
           vm={vm}
@@ -334,7 +346,8 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
   const t = useTheme();
   const s = useStateFlow(vm.state);
   return (
-    <Scaffold title="Clean up" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Clean up ${recipeCount(s.selected.size)}`} /> : undefined}>
+    <Scaffold title="Clean up" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Clean up ${recipeCount(s.selected.size)}`} />
+      : s.stage === 'REVIEW' && s.rows.length > 0 ? <ReviewFooter vm={vm} s={s} button={`Save ${recipeCount(s.rows.filter((r) => r.accepted === true).length)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
           vm={vm}
