@@ -34,7 +34,7 @@ import type { CourtCard } from '@coquina/core';
 import { familyDocs } from './src/services/advancedAccount';
 import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
-import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
+import { GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -525,13 +525,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, cloud.groups.groups.value), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} extra={(r) =>
-              cloud === null ? null : (
-                <>
-                  <ShareToGroupButton groups={cloud.groups} auth={auth} recipe={r} />
-                </>
-              )
-            } />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, cloud.groups.groups.value), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
         ) : foodCourt !== null && cloud !== null ? (
           // Under the recipe pages it opens (family, group, or your own), so their back comes here.
           <FoodCourtScreen

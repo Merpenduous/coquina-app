@@ -106,7 +106,7 @@ export function RecipeScreen({
   ai: RecipeAi;
   /** The Simplify card shows only while Advanced features are on (Todd's change, 1.0.16). */
   advanced: boolean;
-  /** More actions under the recipe (Share with a group). */
+  /** More actions under the recipe. */
   extra?: (r: Recipe) => React.ReactNode;
   /** "Report this answer" under the simplified steps (App Store 5.1.2). */
   safety?: Safety | null;

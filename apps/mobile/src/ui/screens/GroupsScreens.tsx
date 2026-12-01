@@ -722,29 +722,6 @@ export function GroupRecipeScreen({
   return <>{page(host)}</>;
 }
 
-/** "Share with a group" on the recipe page (Flutter group_parts.dart): one tap when there is one group. */
-export function ShareToGroupButton({ groups, auth, recipe }: { groups: GroupsRepository; auth: AuthService; recipe: Recipe }) {
-  const user = useStateFlow(auth.signedInUser);
-  const list = useStateFlow(groups.groups);
-  if (user === null || list.length === 0) return null;
-  const share = (g: Group): void => {
-    void groups.shareRecipe(g.id, recipe).then((r) => Alert.alert('Share with a group', resultText(r) ?? ''));
-  };
-  const pick = (): void => {
-    if (list.length === 1) {
-      return Alert.alert(`Share with ${list[0]!.name}?`, 'The group gets a copy. Your favorite, notes and rating stay yours.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Share', onPress: () => share(list[0]!) },
-      ]);
-    }
-    Alert.alert('Share with which group?', 'The group gets a copy. Your favorite, notes and rating stay yours.', [
-      ...list.slice(0, 3).map((g) => ({ text: g.name, onPress: () => share(g) })),
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
-  };
-  return <Button label="Share with a group" kind="outlined" onPress={pick} />;
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
