@@ -327,10 +327,16 @@ export function RecipeScreen({
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
           {/* Todd (2026-11-30): "Go further" (one more use per pass) is gone: pick Aggressive or Ruthless in the menu, one use. */}
+          {/* Todd 2026-12-01: a step's section heading ("For the sauce") shows above the first step of that section. */}
           {steps.map((s, i) => (
-            <View key={i} style={styles.step}>
-              <Text style={[styles.stepNumber, { color: t.primary }]}>{i + 1}</Text>
-              <Text style={[styles.line, { color: t.onSurface, flex: 1 }]}>{s.text}</Text>
+            <View key={i}>
+              {s.section !== null && s.section.trim() !== '' && s.section !== (steps[i - 1]?.section ?? null) && (
+                <Text style={{ color: t.primary, fontWeight: '700', marginTop: space.md }}>{s.section}</Text>
+              )}
+              <View style={styles.step}>
+                <Text style={[styles.stepNumber, { color: t.primary }]}>{i + 1}</Text>
+                <Text style={[styles.line, { color: t.onSurface, flex: 1 }]}>{s.text}</Text>
+              </View>
             </View>
           ))}
 
