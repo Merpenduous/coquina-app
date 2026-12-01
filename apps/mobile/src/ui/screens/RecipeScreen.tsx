@@ -11,7 +11,7 @@ import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
-import { FAB_SIZE, RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
+import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -367,7 +367,7 @@ export function RecipeScreen({
         <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} addToFamily={addToFamily} />
         {steps.length > 0 && (
           <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-            <Icon name="soup_kitchen_rounded" size={40} color={t.onPrimary} />
+            <Icon name="soup_kitchen_rounded" size={fabIcon(40)} color={t.onPrimary} />
           </Pressable>
         )}
       </View>
