@@ -118,6 +118,7 @@ export const SettingsKeys = {
   freeNoteShown: 'free_note_shown',
   lastBackupAt: 'last_backup_at',
   backupNudgedAt: 'backup_nudged_at',
+  defaultBox: 'default_box',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -345,6 +346,11 @@ export class SettingsStore {
   /** Todd (2026-11-30): the Simplify strength remembered from the menu ("simplify", "aggressive" or "ruthless"); '' = ask each time. */
   readonly simplifyStrength = this.view((p) => PrefRead.string(p, SettingsKeys.simplifyStrength) ?? '');
   setSimplifyStrength = (strength: string): void => this.put(SettingsKeys.simplifyStrength, strength === '' ? null : pref.string(strength));
+
+  /** Todd (2026-12-01): the recipe box the Recipes tab opens on: '' = My box, 'family' = the family box, else a
+   * group id. Per phone; a family or group the person has left reads as My box. */
+  readonly defaultBox = this.view((p) => PrefRead.string(p, SettingsKeys.defaultBox) ?? '');
+  setDefaultBox = (box: string): void => this.put(SettingsKeys.defaultBox, box === '' ? null : pref.string(box));
 
   /** Todd (2026-12-01, "do option 1"): when the backup zip was last handed to the share sheet (epoch ms; null = never),
    * and when the gentle "back up your recipes" reminder last showed. */

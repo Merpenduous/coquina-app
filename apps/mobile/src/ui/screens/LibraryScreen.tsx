@@ -36,7 +36,7 @@ import {
   type RecipeSearchQuery,
   type RecipeSearchResult,
 } from '@coquina/core';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
@@ -54,6 +54,8 @@ const NOT_ACTIVE = new MutableStateFlow(false);
 /** The Family chip's box id: not a group id and not a recipe box id. */
 const FAMILY_BOX_ID = '__family_box__';
 const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
+/** Settings > Default recipe box ('' = My box, 'family', or a group id) as a box id here. */
+const defaultBoxId = (v: string): string => (v === '' ? MY_BOX : v === 'family' ? FAMILY_BOX_ID : v);
 /** Stands in for the hook's fixed call order when there is no Firebase; it is never asked for a group. */
 const NO_GROUPS = { recipesNow: () => [], observeRecipes: () => ({ close: () => {} }) } as unknown as GroupsRepository;
 
@@ -95,7 +97,20 @@ export function LibraryScreen({
   const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
   // The Family chip (the family's own box) sits right after My box whenever the person is in a family.
   const boxes = useMemo((): readonly Box[] => (!familyActive ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyActive]);
-  const [boxId, setBoxId] = useState<string>(MY_BOX);
+  const [boxId, setPickedBox] = useState<string>(MY_BOX);
+  // Todd (2026-12-01): Settings > Default recipe box. The tab opens on it as soon as that box is known (the family and
+  // the groups load a moment after start); a box the person picks first wins, and a box they've left stays My box.
+  const defaultBox = useStateFlow(data.settings.defaultBox);
+  const userPicked = useRef(false);
+  const setBoxId = useCallback((id: string) => {
+    userPicked.current = true;
+    setPickedBox(id);
+  }, []);
+  useEffect(() => {
+    if (userPicked.current) return;
+    const want = defaultBoxId(defaultBox);
+    if (boxes.some((b) => b.id === want)) setPickedBox(want);
+  }, [defaultBox, boxes]);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
   const isFamily = box.id === FAMILY_BOX_ID;
   useEffect(() => {
