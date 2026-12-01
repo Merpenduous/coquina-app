@@ -153,3 +153,49 @@ test("an answer carries the page's times, credit, headnote and tags", () => {
   expect(old.sourceName).toBeNull();
   expect(old.tags).toEqual([]);
 });
+
+// What the phone reads from Todd's actual photo (taken in a shop): the book covers behind the page come first, the
+// facing page's diet icons and cut-off line ends are mixed in, the facts sit in their own blocks, the credit uses a
+// bar, and two directions wrap onto lines of their own.
+const shopPhoto = [
+  'egan', 'holesome', 'ABSOLUT', 'COCKTAILS', 'GF DF',
+  'ELOTE (MEXICAN CORN ON THE COB)', 'V', 'RVINGS',
+  'RECIPE BY: Sara Lundberg | West Linn, OR',
+  'MAKES 4 SERVINGS', 'PREP TIME:', '1 hour', 'COOK TIME:', '15 minutes',
+  'Elote has been a family favorite in our home for years, especially during',
+  "outdoor get-togethers! There's nothing better than biting into sweet, smoky",
+  'corn on the cob while cheering on a fun game of cornhole. This delicious',
+  'Mexican street corn is the perfect addition to any backyard hangout!',
+  'INGREDIENTS', '3–4 ears of corn', '3 tablespoons honey', '1 tablespoon cumin', '¼ teaspoon pepper', '1 tablespoon salt',
+  '2 cloves garlic, minced', '1 lime, sliced into equal sections', '3 tablespoons adobo sauce', 'rnt', 'bite',
+  '½ stick of butter, melted', '3 tablespoons of cilantro, diced', '1 cup of mozzarella',
+  'DIRECTIONS', '1. Heat the grill to 500°F or oven to 400°F.',
+  '2. Make a tinfoil bag for each cob, and place a cob in each. Brush melted butter on each.',
+  '3. In a bowl, whisk together pepper, salt, cumin, garlic, 1 slice of lime (juice only), adobo sauce, cilantro, and honey.',
+  'Brush this mixture on the corn, and marinate for 1 hour.',
+  'back', 'oker,',
+  '4. Top corn with cheese, then close up the bags and grill for 7 minutes on each side (2 sides) or cook in oven for',
+  '10 minutes each side. Enjoy!',
+  'Appetizers, Snacks, and Sides', '23',
+].join('\n');
+
+test("Todd's shop photo of the Elote page", () => {
+  const r = SnapText.local(shopPhoto);
+  expect(r).not.toBeNull();
+  const d = r!.draft;
+  expect(d.title).toBe('Elote (Mexican Corn on the Cob)');
+  expect([d.prepMinutes, d.cookMinutes, d.servings, d.yieldText]).toEqual([60, 15, 4, null]);
+  expect(r!.sourceName).toBe('Sara Lundberg, West Linn, OR');
+  expect(d.description).toMatch(/^Elote has been a family favorite.*backyard hangout!$/);
+  expect(d.ingredients).toEqual([
+    '3–4 ears of corn', '3 tablespoons honey', '1 tablespoon cumin', '¼ teaspoon pepper', '1 tablespoon salt',
+    '2 cloves garlic, minced', '1 lime, sliced into equal sections', '3 tablespoons adobo sauce',
+    '½ stick of butter, melted', '3 tablespoons of cilantro, diced', '1 cup of mozzarella',
+  ]);
+  expect(d.steps).toHaveLength(4);
+  expect(d.steps[2]).toMatch(/and honey\. Brush this mixture on the corn, and marinate for 1 hour\.$/);
+  expect(d.steps[3]).toMatch(/cook in oven for 10 minutes each side\. Enjoy!$/);
+  // The facing page's GF/DF icons and the covers' words are not this recipe's.
+  expect(r!.tags).toEqual(['Vegetarian', 'Appetizers', 'Snacks', 'Sides']);
+  expect(r!.courses).toEqual(['SNACKS']);
+});

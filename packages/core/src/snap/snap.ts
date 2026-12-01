@@ -149,6 +149,23 @@ function sectionTags(line: string): string[] {
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
 }
 
+const SMALL_TITLE_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with', 'de', 'la', 'con']);
+
+/** A title printed in capitals, as a title: "ELOTE (MEXICAN CORN ON THE COB)" -> "Elote (Mexican Corn on the Cob)". */
+function titleCaseIfShouting(title: string): string {
+  const letters = title.match(/\p{L}/gu) ?? [];
+  if (letters.length < 4 || letters.some((c) => c !== c.toUpperCase())) return title;
+  return title
+    .toLowerCase()
+    .split(' ')
+    .map((w, i) => {
+      const bare = w.replace(/^[^\p{L}]+/u, '');
+      if (i > 0 && SMALL_TITLE_WORDS.has(bare)) return w;
+      return w.replace(/\p{L}/u, (c) => c.toUpperCase());
+    })
+    .join(' ');
+}
+
 /** Where a header fact starts: "Prep time:", "Cook time 15", "Makes 4", "Serves: 6". */
 const FACT =
   '(?:(?:prep(?:aration)?(?:\\s+time)?|cook(?:ing)?\\s+time|bake\\s+time|baking\\s+time|total\\s+time)\\s*:' +
@@ -195,9 +212,22 @@ function cookbookPage(input: readonly string[]): CookbookPage {
     }
   }
   lines = paired;
+  // 2b. A photo taken in a shop also reads the book covers behind the page and the facing page's edge, often ahead of
+  // the title. The title sits just above the credit line or the times: the nearest line there with two or more words
+  // (a lone "RVINGS" is the facing page's "SERVINGS" cut off). Anything before the title goes, and between it and the
+  // credit only diet marks stay.
+  const tags: string[] = [];
+  const anchor = lines.findIndex((l, i) => i > 0 && (CREDIT.test(l) || isFact(l) || FACT_LABEL.test(l)));
+  if (anchor > 0) {
+    const candidates = [...lines.keys()].slice(0, anchor).filter((i) => dietMarks(lines[i]!) === null && sectionWords(lines[i]!) === null);
+    const titleAt = [...candidates].reverse().find((i) => lines[i]!.trim().split(/\s+/).length >= 2 && wordy(lines[i]!) >= 0.6) ?? candidates[candidates.length - 1];
+    if (titleAt !== undefined) {
+      for (const l of lines.slice(titleAt + 1, anchor)) tags.push(...(dietMarks(l) ?? []));
+      lines = [titleCaseIfShouting(lines[titleAt]!), ...lines.slice(anchor)];
+    }
+  }
   // 3. The credit, diet marks, chapter name, page numbers and scraps come out.
   let sourceName: string | null = null;
-  const tags: string[] = [];
   const courses: Course[] = [];
   const kept: string[] = [];
   let ingredientsStarted = false;
@@ -205,7 +235,7 @@ function cookbookPage(input: readonly string[]): CookbookPage {
     if (ING_HEADING.test(l) || (kept.length > 0 && QUANTITY_START.test(l) && !isFact(l))) ingredientsStarted = true;
     const credit = ingredientsStarted || sourceName !== null ? null : CREDIT.exec(l);
     if (credit !== null && kept.length > 0) {
-      sourceName = dartTrim(credit[1]!);
+      sourceName = dartTrim(credit[1]!.replace(/\s*[|•·]\s*/g, ', '));
       continue;
     }
     const diet = dietMarks(l);
@@ -221,6 +251,9 @@ function cookbookPage(input: readonly string[]): CookbookPage {
     }
     if (/^(?:page\s*)?\d{1,3}$/i.test(l)) continue; // a page number
     if ((l.match(/\p{L}/gu)?.length ?? 0) < 3 && !QUANTITY_START.test(l)) continue; // a scrap of the facing page
+    // The facing page's cut-off line ends ("rnt", "bite", "oker,"): one lowercase word is never a step, and a
+    // cookbook ingredient has an amount or a capital.
+    if (kept.length > 0 && /^\p{Ll}[\p{L}'’-]*[,.;:]?$/u.test(l)) continue;
     kept.push(l);
   }
   // 4. No headings on the page: put them where the ingredients and directions start, so the headnote stays the
@@ -236,6 +269,22 @@ function cookbookPage(input: readonly string[]): CookbookPage {
       if (at < 0) at = kept.findIndex((l, i) => i > from + 1 && !QUANTITY_START.test(l) && /^\p{Lu}/u.test(l) && (l.length > 50 || /[.!]$/.test(l)));
       if (at > 0) kept.splice(at, 0, 'Directions');
     }
+  }
+  // 5. Numbered directions wrap onto lines that start with a capital or a number ("Brush this mixture...",
+  // "10 minutes each side. Enjoy!"), which would read as steps of their own: they join the step above.
+  const stepsAt = kept.findIndex((l) => STEP_HEADING.test(l));
+  if (stepsAt >= 0 && kept.slice(stepsAt + 1).some((l) => NUMBERED.test(l))) {
+    const out = kept.slice(0, stepsAt + 1);
+    let inStep = false;
+    for (const l of kept.slice(stepsAt + 1)) {
+      if (NUMBERED.test(l)) inStep = true;
+      else if (inStep && sectionWords(l) === null) {
+        out[out.length - 1] = `${out[out.length - 1]!} ${l}`;
+        continue;
+      }
+      out.push(l);
+    }
+    kept.splice(0, kept.length, ...out);
   }
   const uniq = [...new Map(tags.map((t) => [t.toLowerCase(), t])).values()].slice(0, 4);
   return { lines: kept, sourceName, tags: uniq, courses: CourseLogic.normalize(courses) };
@@ -259,6 +308,7 @@ export const SnapText = {
       return null;
     }
     if (dartTrim(d.title).length === 0 || d.ingredients.length < 2 || d.steps.length === 0) return null;
+    d = { ...d, title: titleCaseIfShouting(d.title) };
     // "Makes 4 servings" is the servings, not a yield.
     if (d.servings === null && d.yieldText !== null) {
       const n = servingsOf(d.yieldText);
@@ -321,7 +371,7 @@ export const SnapText = {
     const source = str(j['source']).replace(/^(?:recipe\s+)?by\s*:?\s*/i, '');
     return snapResult(
       {
-        title: title.length === 0 ? 'Scanned recipe' : title,
+        title: title.length === 0 ? 'Scanned recipe' : titleCaseIfShouting(title),
         description: str(j['description']),
         servings: n,
         yieldText: n === null && servings.length > 0 ? servings : null,
