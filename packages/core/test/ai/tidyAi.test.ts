@@ -2,6 +2,7 @@
 // (Kotlin TidyCoreTest): what a run asks, what it counts, when it waits, skips and stops, and batch Clean up.
 import { expect, test } from 'vitest';
 import { AiCallException, AiResponses, FunctionsAiGateway } from '../../src/ai/functionsAiGateway';
+import { AiBackedRecipeAi } from '../../src/ai/aiBackedRecipeAi';
 import { TidyAi, usesLeft } from '../../src/ai/tidyAi';
 import { AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../../src/cloud/cloudContracts';
 import { recipe, type Recipe } from '../../src/model/models';
@@ -288,4 +289,17 @@ test('simplify: a first pass needs a sensible step count; a further pass that sa
   expect(TidyAi.simplifyPayload(rec, 5).endsWith(',"pass":3}')).toBe(true);
   const run = await new TidyAi(new Script(quota, [AiResults.ok('{"steps":["Crack and stir the egg."]}', 3)]), () => true).simplify([rec]);
   expect(run.results[0]![1].map((it) => it.text)).toEqual(['Crack and stir the egg.']);
+});
+
+// Todd 2026-12-01: the server's stepRange. 1 to 3 long steps may become up to 5; otherwise never more than the
+// original, and at least 2 when it has 4 or more.
+test('Simplify step range: paragraph recipes may split up to 5, others never grow', () => {
+  const ok = AiBackedRecipeAi.acceptableStepCount;
+  expect(ok(3, 5)).toBe(true);
+  expect(ok(3, 6)).toBe(false);
+  expect(ok(1, 4)).toBe(true);
+  expect(ok(6, 6)).toBe(true);
+  expect(ok(6, 7)).toBe(false);
+  expect(ok(6, 1)).toBe(false);
+  expect(ok(0, 3)).toBe(true);
 });

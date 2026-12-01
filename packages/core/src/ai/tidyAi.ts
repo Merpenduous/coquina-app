@@ -228,7 +228,7 @@ export class TidyAi {
       if (steps === null || !AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length)) return AiAnswers.refused('steps');
       return AiAnswers.ok([[recipe, StepLinker.link(recipe.ingredients, steps)] as const]);
     }
-    if (steps === null || steps.length === 0 || steps.length > recipe.steps.length || norm(steps) === norm(recipe.steps)) return AiAnswers.ok([]);
+    if (steps === null || !AiBackedRecipeAi.acceptableStepCount(recipe.steps.length, steps.length) || norm(steps) === norm(recipe.steps)) return AiAnswers.ok([]);
     return AiAnswers.ok([[recipe, StepLinker.link(recipe.ingredients, steps)] as const]);
   }
 
