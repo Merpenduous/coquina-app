@@ -314,6 +314,10 @@ test('a replaced photo is deleted after the grace time, only when nothing uses i
   await b.runOnce();
   expect(store.objects.has(old)).toBe(true);
   store.failWith = null;
+  // The clean-up reads the whole box from the server at most once a week: tried again next week.
+  await b.runOnce();
+  expect(store.objects.has(old)).toBe(true);
+  now += 7 * 24 * 60 * 60 * 1000 + 1;
   await b.runOnce();
   expect(new Set(store.objects.keys())).toEqual(new Set([refOf('a', { content: 'a2' })]));
   const n = store.deletes.length;
@@ -414,4 +418,28 @@ test('without a pulled answer nothing is ever deleted', async () => {
   await b.runOnce();
   expect(store.objects.size).toBe(1);
   expect(store.deletes).toEqual([]);
+});
+
+test('a delete that keeps failing does not read the whole box again on every pass', async () => {
+  await signIn();
+  add('a');
+  const b = backup();
+  await b.runOnce();
+  await sync.drainOnce();
+  now += 10;
+  c.recipes.delete('a');
+  b.refresh();
+  await sync.drainOnce();
+  now += PHOTO_GRACE_MS + 1;
+  store.failWith = PhotoStoreResults.tryLater;
+  for (let i = 0; i < 10; i++) {
+    now += 60 * 1000;
+    await b.runOnce();
+  }
+  expect(pulls).toBe(1);
+  store.failWith = null;
+  now += 7 * 24 * 60 * 60 * 1000;
+  await b.runOnce();
+  expect(pulls).toBe(2);
+  expect(store.objects.size).toBe(0);
 });

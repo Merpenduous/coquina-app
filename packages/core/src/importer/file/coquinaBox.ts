@@ -50,10 +50,11 @@ export const CoquinaBox = {
   storesName: 'stores.json',
   photoDir: 'photos/',
 
-  /** `Coquina-2026-11-26.coquina` (the phone's own date). */
+  /** `Coquina-2026-12-01.zip` (the phone's own date). Todd calls it the Zip, and any computer opens a .zip and shows its
+   * photos folder; Import from a file knows it by its manifest, whatever it is called (an older .coquina too). */
   fileName(day: Date): string {
     const two = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
-    return `Coquina-${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}.${CoquinaBox.extension}`;
+    return `Coquina-${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}.zip`;
   },
 
   isWebPhoto(photo: string | null | undefined): boolean {

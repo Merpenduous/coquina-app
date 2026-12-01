@@ -17,13 +17,12 @@ import { FamilyScreen } from './FamilyScreen';
 import { DeleteSection } from './DeleteSection';
 import { PacksScreen } from './PacksScreen';
 import { YourFeedbackSection } from '../feedback';
-import { EXPORT_BODY, EXPORT_LABEL, ExportDialog } from './ExportDialog';
+import { EXPORT_BODY, EXPORT_LABEL, ExportDialog, lastBackupLine } from './ExportDialog';
 import { COOKBOOK_BODY, COOKBOOK_LABEL, CookbookDialog } from './CookbookDialog';
 import { PhotoBackupSection } from './PhotoBackupSection';
 import { VoiceSettings } from './VoiceSettings';
 import { strengthLabel, strengthOf } from './SimplifyMenu';
-import { BlockedPeopleSection } from '../safetyUi';
-
+import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
@@ -56,6 +55,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   const syncStatus = useStateFlow(cloud?.sync.status ?? NOT_SYNCING);
   const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
   const lastSync = useStateFlow(data.settings.lastSyncAt);
+  const lastBackupAt = useStateFlow(data.settings.lastBackupAt);
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
   // Todd's change (2026-11-30): the switch shows the person's own choice; the family may still have them off.
   const chosen = useStateFlow(data.settings.advancedFeaturesChosen);
@@ -168,8 +168,11 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPORT_LABEL}</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{EXPORT_BODY}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '600' }}>{lastBackupLine(lastBackupAt)}</Text>
           </View>
-          <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
+          <View style={{ backgroundColor: t.primary, borderRadius: radius.lg, paddingHorizontal: space.md, paddingVertical: space.xs }}>
+            <Text style={{ color: t.onPrimary, fontWeight: '700' }}>Back up now</Text>
+          </View>
         </Pressable>
         {exportOpen && <ExportDialog data={data} onClose={() => setExportOpen(false)} />}
         <Pressable onPress={() => setCookbookOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>

@@ -114,6 +114,26 @@ export function CountControl({ item, onChange }: { item: PantryItem; onChange: (
   );
 }
 
+/** Todd (2026-12-01): "give the option to switch between bars, and cans". On every row, under the name. */
+function BarsCansSwitch({ item, onPick }: { item: PantryItem; onPick: (cans: boolean) => void }) {
+  const t = useTheme();
+  const cans = item.count !== null;
+  const pill = (label: string, on: boolean, pick: boolean) => (
+    <Pressable
+      key={label}
+      onPress={() => (on ? undefined : onPick(pick))}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.name}: ${label}`}
+      accessibilityState={{ selected: on }}
+      hitSlop={4}
+      style={[styles.typePill, { borderColor: on ? t.primary : t.outlineVariant, backgroundColor: on ? t.primaryContainer : 'transparent' }]}
+    >
+      <Text style={{ color: on ? t.onPrimaryContainer : t.onSurfaceVariant, fontSize: 12, fontWeight: on ? '700' : '500' }}>{label}</Text>
+    </Pressable>
+  );
+  return <View style={styles.typeSwitch}>{[pill('Bars', !cans, false), pill('Cans / boxes', cans, true)]}</View>;
+}
+
 function NoteCard({ bold, text, action, onAction, warn = false }: { bold: string; text: string; action?: string; onAction?: () => void; warn?: boolean }) {
   const t = useTheme();
   return (
@@ -212,7 +232,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
                 label: `${pantryBarsGlyphs(bars)}  ${label}`,
                 onPick: () => act(() => data.pantry.setBars(item, bars)),
               })),
-              { label: 'Count it (cans, boxes, bottles)', onPick: () => act(() => data.pantry.setCounted(item, true)) },
+              { label: 'Count it (cans, boxes)', onPick: () => act(() => data.pantry.setCounted(item, true)) },
             ]),
         { label: 'Rename', onPick: () => setDialog({ editing: item }) },
         { label: 'Change category', onPick: () => setDialog({ editing: item }) },
@@ -329,6 +349,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
               {item.note !== null && item.note.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.note}</Text>}
+              <BarsCansSwitch item={item} onPick={(cans) => act(() => data.pantry.setCounted(item, cans))} />
             </View>
             {item.count !== null ? <CountControl item={item} onChange={(n) => setCount(item, n)} /> : <LevelGauge item={item} />}
           </Pressable>,
@@ -583,6 +604,8 @@ const styles = StyleSheet.create({
   gauge: { flexDirection: 'row', gap: 3 },
   bar: { width: 9, height: 10, borderRadius: 2 },
   count: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  typeSwitch: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  typePill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
   countButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },

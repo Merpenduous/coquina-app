@@ -63,7 +63,10 @@ export interface SyncCursor {
 
 /** Delta sync (1.0.36): how far each collection has been read into this database, kept in settings (sync_cursors). */
 export class SyncCursors {
-  static readonly FULL_EVERY = 24 * 60 * 60 * 1000;
+  /** How often a collection is read whole anyway, as a safety net. Every writer stamps `_m` (phones since 1.0.36, the
+   * website; nothing on the server writes these collections), so it only catches a document from a very old app.
+   * Was one day (Flutter): with 2,500 recipes, 2,500 reads a day for each person, the largest read cost at scale. */
+  static readonly FULL_EVERY = 30 * 24 * 60 * 60 * 1000;
   static readonly OVERLAP_MICROS = 1;
   private byPath = new Map<string, SyncCursor>();
   private loaded = false;
@@ -103,6 +106,15 @@ export class SyncCursors {
     const next: SyncCursor = { m, full: fullAtMillis ?? old?.full ?? null };
     if (old !== null && old.m === next.m && old.full === next.full) return;
     this.byPath = new Map(this.byPath).set(path, next);
+    this.save();
+  }
+
+  /** Forgets one path: its next read is whole. */
+  forget(path: string): void {
+    if (!this.byPath.has(path)) return;
+    const next = new Map(this.byPath);
+    next.delete(path);
+    this.byPath = next;
     this.save();
   }
 
