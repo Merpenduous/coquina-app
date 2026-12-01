@@ -91,7 +91,7 @@ describe('CloudContracts', () => {
     expect(AiResults.toString(AiResults.limitReached('wait', LocalDate.of(2026, 12, 1)))).toBe('LimitReached(message=wait, resetsOn=2026-12-01)');
     expect([...AI_KINDS]).toEqual([
       'CLEAN_UP', 'SIMPLIFY', 'SUGGEST_TAGS', 'SUBSTITUTE', 'FILL_WEEK', 'MEAL_TRAIN_IDEAS', 'ASK', 'ORGANIZE', 'TIDY',
-      'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE', 'TIDY_BATCH', 'STANDARDIZE',
+      'SCAN', 'LEARN_FORMAT', 'ADAPT', 'ADAPT_SAVE', 'TIDY_BATCH', 'STANDARDIZE', 'FILE_COLLECTIONS', 'COMPARE',
     ]);
     expect(aiKindFromWire('MEAL_TRAIN_IDEAS')).toBe('MEAL_TRAIN_IDEAS');
     expect(aiKindFromWire('meal')).toBeNull();
@@ -133,7 +133,7 @@ describe('CloudContracts', () => {
 
 describe('AdvancedFeature', () => {
   test('parse, encode and the kind each feature gates', () => {
-    expect(ADVANCED_FEATURES.map((f) => f.name)).toEqual(['cleanUp', 'organize', 'simplify', 'adapt', 'snap', 'voice']);
+    expect(ADVANCED_FEATURES.map((f) => f.name)).toEqual(['cleanUp', 'organize', 'simplify', 'adapt', 'snap', 'voice', 'compare']);
     expect([...AdvancedFeatures.parse(' snap,cleanUp,fromTheFuture,')]).toEqual(['snap', 'cleanUp']);
     expect(AdvancedFeatures.encode(new Set(['snap', 'cleanUp']))).toBe('cleanUp,snap');
     expect(AdvancedFeatures.parse('')).toEqual(new Set());
