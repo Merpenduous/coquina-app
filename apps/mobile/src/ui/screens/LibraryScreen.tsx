@@ -83,7 +83,10 @@ export function LibraryScreen({
   sharedMarks = null,
   myUid = null,
   onGroupAdd,
+  onFoodCourt,
 }: {
+  /** Food "Court" (2026-12-01): the scale icon, shown when there are shared recipes to judge. */
+  onFoodCourt?: () => void;
   /** Your own marks on family and group recipes (the tiles show your stars and heart, as in My box). */
   sharedMarks?: SharedMarks | null;
   myUid?: string | null;
@@ -277,6 +280,13 @@ export function LibraryScreen({
         title="Recipes"
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginRight: space.sm }}>
+            {/* Todd (2026-12-01): Food "Court", a court that judges food: swipe through recipes from your family and
+                groups. Shown once there is a shared box to judge from. */}
+            {onFoodCourt !== undefined && sharedBoxes.length > 0 && (
+              <Pressable onPress={onFoodCourt} accessibilityRole="button" accessibilityLabel='Food "Court": vote on recipes from your family and groups' hitSlop={8} style={styles.barIcon}>
+                <Icon name="balance_rounded" size={28} color={ON_BRAND} />
+              </Pressable>
+            )}
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
