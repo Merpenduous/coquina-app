@@ -45,13 +45,16 @@ export function productLine(name: string | null, brand: string | null): string {
  * True when name can stand as a product's name for code. Todd (2026-12-01, testing the scanner): "it's getting numbers
  * only, then it needs to go backup naming methods". Open Food Facts has crowd-sourced entries whose name or brand is
  * just digits (often the barcode itself), so a name is not usable when it has fewer than 2 letters (any script), holds
- * a run of 8+ digits or the scanned code (with or without its leading zeros), or is our own "Item <digits>" stand-in.
- * "7UP" and "V8 Original" are usable; "0041196010", "Item 0041196010" and "041196010 Beans" are not.
+ * a run of 4+ digits or the scanned code (with or without its leading zeros), or is our own "Item <digits>" stand-in.
+ * Todd (2026-12-01): "make it auto suggest say it, or OCR if the name of the item has 4 or more numbers in it in a
+ * row", so any run of 4+ digits sends the scan to the naming step ("Say it" / "Read the label"), including remembered
+ * names and an existing pantry item matched by name. "7UP", "A1 Steak Sauce" and "V8 Original 46 oz" are usable;
+ * "0041196010", "Hunt's 0041196010", "Diced Tomatoes 1234" and "Clif Bar 2024" are not.
  */
 export function isUsableProductName(name: string | null | undefined, code: string | null = null): boolean {
   const n = (name ?? '').replace(/\s+/g, ' ').trim();
   if ((n.match(/\p{L}/gu) ?? []).length < 2) return false;
-  if (/^item\s*\d+$/i.test(n) || /\d{8,}/.test(n)) return false;
+  if (/^item\s*\d+$/i.test(n) || /\d{4,}/.test(n)) return false;
   const c = (code ?? '').trim();
   if (/^\d+$/.test(c)) {
     const bare = c.replace(/^0+/, '');

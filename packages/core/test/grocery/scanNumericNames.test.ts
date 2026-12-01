@@ -52,6 +52,36 @@ describe('numbers-only product names', () => {
     expect(isUsableProductName(null, CODE)).toBe(false);
   });
 
+  // Todd (2026-12-01): "make it auto suggest say it, or OCR if the name of the item has 4 or more numbers in it in a row".
+  test('a run of 4+ digits anywhere in the name sends it to the naming step', async () => {
+    expect(isUsableProductName("Hunt's 0041196010", CODE)).toBe(false);
+    expect(isUsableProductName('Diced Tomatoes 1234', CODE)).toBe(false);
+    expect(isUsableProductName('Clif Bar 2024', CODE)).toBe(false); // 4 digits in a row, by Todd's rule
+    expect(isUsableProductName('7UP', CODE)).toBe(true);
+    expect(isUsableProductName('V8 Original 46 oz', CODE)).toBe(true); // only 2 digits in a row
+    expect(isUsableProductName('A1 Steak Sauce', CODE)).toBe(true);
+    expect(isUsableProductName('Beans 123', CODE)).toBe(true); // 3 is fine
+    expect(await off({ product_name: 'Diced Tomatoes 1234' }).lookup(CODE)).toBeNull();
+    expect((await off({ product_name: 'Diced Tomatoes 1234', brands: "Hunt's" }).lookup(CODE))!.name).toBe("Hunt's");
+
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup({ [CODE]: "Hunt's 0041196010", '0051000012616': 'V8 Original 46 oz' });
+    expect(await scanIntoGrocery(data, lookup, CODE)).toMatchObject({ line: `Item ${CODE}`, known: false });
+    expect(await scanIntoGrocery(data, lookup, '0051000012616')).toMatchObject({ line: 'V8 Original 46 oz', known: true });
+
+    // Remembered names: never kept, and an older stored one falls through.
+    const names = new BarcodeNames();
+    names.remember(CODE, 'Diced Tomatoes 1234');
+    expect(names.nameOf(CODE)).toBeNull();
+    const stale = { nameOf: () => 'Clif Bar 2024' } as unknown as BarcodeNames;
+    expect(await new RememberingLookup(stale, new Lookup({})).lookup(CODE)).toBeNull();
+
+    // The pantry: such a name asks for a name too, even with that item already there.
+    const pantry = DataContainer.inMemory(nodeSql(), nodeSql());
+    pantry.pantry.upsert([pantryItem('p-hunts', 'Diced Tomatoes 1234', { category: 'PANTRY' })]);
+    expect(await scanIntoPantry(pantry, new Lookup({ [CODE]: 'Diced Tomatoes 1234' }), CODE)).toMatchObject({ known: false });
+  });
+
   test('Open Food Facts: a digits-only or barcode name is unknown; a real brand alone still names it', async () => {
     expect(await off({ product_name: '0041196010' }).lookup(CODE)).toBeNull();
     expect(await off({ product_name: CODE, brands: CODE }).lookup(CODE)).toBeNull();
