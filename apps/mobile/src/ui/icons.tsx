@@ -35,6 +35,7 @@ const GLYPHS = {
   auto_fix_high_rounded: 62872,
   calendar_month_outlined: 984351,
   calendar_month_rounded: 984776,
+  camera_alt_rounded: 62987,
   check_rounded: 63030,
   chevron_left_rounded: 63034,
   expand_less_rounded: 63263,

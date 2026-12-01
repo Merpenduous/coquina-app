@@ -48,6 +48,8 @@ export class StoreBookFile {
   readonly scansToMaster = new MutableStateFlow<boolean>(false);
   /** Todd's change (2026-11-30): the scanner keeps scanning ("scan, mark amount, scan"; "scan scan scan" for the list). */
   readonly continuousScan = new MutableStateFlow<boolean>(false);
+  /** Todd's change (2026-12-01): a checkout beep for each scan; on unless turned off (kept as `scanBeepOff`). */
+  readonly scanBeep = new MutableStateFlow<boolean>(true);
   private read = false;
 
   constructor(
@@ -73,6 +75,7 @@ export class StoreBookFile {
         if (Array.isArray(h)) this.history.value = h.filter((x): x is string => typeof x === 'string');
         this.scansToMaster.value = j['scansToMaster'] === true;
         this.continuousScan.value = j['continuousScan'] === true;
+        this.scanBeep.value = j['scanBeepOff'] !== true;
       }
     } catch {
       // a broken file starts fresh
@@ -85,6 +88,7 @@ export class StoreBookFile {
       const out: Record<string, unknown> = { book: this.book.value.toJson(), history: this.history.value };
       if (this.scansToMaster.value) out['scansToMaster'] = true;
       if (this.continuousScan.value) out['continuousScan'] = true;
+      if (!this.scanBeep.value) out['scanBeepOff'] = true;
       FileText.writeAtomic(this.files, this.path, JSON.stringify(out));
     } catch {
       // kept for this run
@@ -110,6 +114,13 @@ export class StoreBookFile {
     this.load();
     if (this.continuousScan.value === on) return;
     this.continuousScan.value = on;
+    this.save();
+  }
+
+  setScanBeep(on: boolean): void {
+    this.load();
+    if (this.scanBeep.value === on) return;
+    this.scanBeep.value = on;
     this.save();
   }
 

@@ -6,6 +6,7 @@
 // The code is looked up on Open Food Facts (free, no key, open data); only the barcode leaves the phone, with a generic
 // app User-Agent. Not found or offline: the item goes on as "Item <code>" for the person to rename.
 import type { DataContainer } from '../data/dataContainer';
+import { FileText, type FilePort } from '../data/filePort';
 import { withLevel } from '../data/repositories';
 import { pantryItem, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { withFraction } from '../pantry/draw';
@@ -232,4 +233,98 @@ export const ScanWords = {
   scanAnother: 'Scan another',
   unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
   nameIt: 'Name it',
+  namePlaceholder: 'What is it?',
+  photoLabel: 'Take a picture of the label',
+  photoHint: 'Turn the package so its name faces the camera, then tap.',
+  reading: 'Reading the label…',
+  nothingRead: "Couldn't read a name. Type it in.",
+  noReader: "This phone can't read labels. Type the name in.",
+  suggestions: 'Or tap one:',
+  done: 'Done',
+  skip: 'Skip',
+  finish: 'Finish',
+  sayIt: 'Say it',
+  listening: 'Listening… say the name',
+  stop: 'Stop',
+  nothingHeard: "Didn't catch that. Say it again, or type it.",
+  micDenied: 'Coquina needs the microphone to hear the name. Allow it in your phone\'s settings, or type it.',
+  cantListen: "This phone can't listen. Take a picture of the label, or type the name.",
+  needsPack: 'This phone has no speech recognizer. Download the offline voice pack (Settings > Hands-free) to say names.',
+  packBroken: 'The offline voice pack is broken. Remove it in Settings > Hands-free and download it again.',
+  downloadingPack: 'Downloading the offline voice pack…',
+  packReady: 'Voice pack ready. Tap Say it.',
+  beep: 'Beep on scan',
+  beepOn: 'A checkout beep for each scan.',
+  beepOff: 'Off: scans are silent.',
 };
+
+/**
+ * Names a person gave unknown codes (Todd 2026-12-01: "if a name doesn't show up ... allow typing the name"), so the
+ * same barcode scanned again finds the named item instead of a fresh "Item <code>". Kept on the phone in its own file
+ * (`files/barcode-names.json`, code -> name), not in recipe.db; the newest MAX names are kept.
+ */
+export class BarcodeNames {
+  static readonly MAX = 500;
+  private names = new Map<string, string>();
+  private read = false;
+
+  constructor(
+    private readonly files: FilePort | null = null,
+    private readonly path: string | null = null,
+  ) {}
+
+  static pathIn(filesDir: string): string {
+    return `${filesDir}/barcode-names.json`;
+  }
+
+  private load(): void {
+    if (this.read) return;
+    this.read = true;
+    if (this.files === null || this.path === null) return;
+    try {
+      const text = FileText.read(this.files, this.path);
+      if (text === null) return;
+      const j: unknown = JSON.parse(text);
+      if (typeof j !== 'object' || j === null || Array.isArray(j)) return;
+      for (const [code, name] of Object.entries(j as Record<string, unknown>)) {
+        if (isProductBarcode(code) && typeof name === 'string' && name.trim() !== '') this.names.set(code, name.trim());
+      }
+    } catch {
+      // a broken file starts fresh
+    }
+  }
+
+  nameOf(code: string): string | null {
+    this.load();
+    return this.names.get(code.trim()) ?? null;
+  }
+
+  remember(code: string, name: string): void {
+    const c = code.trim();
+    const n = name.replace(/\s+/g, ' ').trim();
+    if (!isProductBarcode(c) || n === '') return;
+    this.load();
+    this.names.delete(c); // newest last
+    this.names.set(c, n);
+    while (this.names.size > BarcodeNames.MAX) this.names.delete(this.names.keys().next().value!);
+    if (this.files === null || this.path === null) return;
+    try {
+      FileText.writeAtomic(this.files, this.path, JSON.stringify(Object.fromEntries(this.names)));
+    } catch {
+      // kept for this run
+    }
+  }
+}
+
+/** A name the person gave this code first, then the inner lookup (Open Food Facts). */
+export class RememberingLookup implements BarcodeLookup {
+  constructor(
+    private readonly names: BarcodeNames,
+    private readonly inner: BarcodeLookup,
+  ) {}
+
+  async lookup(barcode: string): Promise<BarcodeProduct | null> {
+    const mine = this.names.nameOf(barcode);
+    return mine !== null ? { name: mine, package: null } : this.inner.lookup(barcode);
+  }
+}
