@@ -2,11 +2,13 @@
 // dashboard and the recipe time machine, two views of My box. Free: everything is counted on the phone from the recipe
 // box and the cook log (core library/collectionStats.ts); nothing is sent. Opened from the chart button on the Recipes
 // tab. A recipe tapped here opens on its own page, and Back comes here again.
-import { CollectionStatsOf, TimeMachine, type DataContainer, type Recipe, type TimeMachineView } from '@coquina/core';
+import { AdvancedFeatures, CollectionStatsOf, TimeMachine, type AiGateway, type DataContainer, type Recipe, type TimeMachineView } from '@coquina/core';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BackBar, Chip, Empty, RecipeTile } from '../components';
 import { CollectionsPane } from './CollectionsPane';
+import { ComparePane } from './ComparePane';
+import { useStateFlow } from '../hooks';
 import { useObserved } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Text } from '../typography';
@@ -20,7 +22,10 @@ export function CollectionScreen({
   onBack,
   onOpen,
   onSortUnsorted,
+  ai = null,
 }: {
+  /** The advanced features gateway (consent, actions, server); null signed out or without Firebase. */
+  ai?: AiGateway | null;
   data: DataContainer;
   onBack: () => void;
   onOpen: (id: string) => void;
@@ -29,7 +34,13 @@ export function CollectionScreen({
 }) {
   const t = useTheme();
   const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
-  const [view, setView] = useState<'dashboard' | 'time' | 'folders'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'time' | 'folders' | 'compare'>('dashboard');
+  // The AI parts show only while advanced features are on and their own switch is (File these for me: Organize).
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
+  const offStored = useStateFlow(data.settings.advancedOff);
+  const off = AdvancedFeatures.parse(offStored);
+  const fileAi = ai !== null && advancedOn && !off.has('organize') ? ai : null;
+  const compareAi = ai !== null && advancedOn && !off.has('compare') ? ai : null;
   // The log is read when the screen opens (and again when the recipes change), like Export my recipes does.
   const cooks = useMemo(() => (recipes === null ? [] : data.recipes.allCooks()), [data, recipes]);
   return (
@@ -39,13 +50,16 @@ export function CollectionScreen({
         <Chip label="Dashboard" selected={view === 'dashboard'} onPress={() => setView('dashboard')} />
         <Chip label="Time machine" selected={view === 'time'} onPress={() => setView('time')} />
         <Chip label="Collections" selected={view === 'folders'} onPress={() => setView('folders')} />
+        <Chip label="Compare" selected={view === 'compare'} onPress={() => setView('compare')} />
       </View>
       {recipes === null ? null : recipes.length === 0 ? (
         <Empty title="Nothing to count yet" body="Recipes you add or import show up here." />
       ) : view === 'dashboard' ? (
         <Dashboard recipes={recipes} cooks={cooks} onSortUnsorted={onSortUnsorted} />
       ) : view === 'folders' ? (
-        <CollectionsPane data={data} recipes={recipes} onOpen={onOpen} />
+        <CollectionsPane data={data} recipes={recipes} onOpen={onOpen} ai={fileAi} />
+      ) : view === 'compare' ? (
+        <ComparePane recipes={recipes} ai={compareAi} onOpen={onOpen} />
       ) : (
         <TimeMachinePane recipes={recipes} cooks={cooks} onOpen={onOpen} />
       )}
@@ -181,7 +195,7 @@ function TimeMachinePane({ recipes, cooks, onOpen }: { recipes: readonly Recipe[
 }
 
 const styles = StyleSheet.create({
-  switcher: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
+  switcher: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   body: { padding: space.md, gap: space.sm, paddingBottom: space.lg * 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   card: { flexGrow: 1, flexBasis: '45%', borderRadius: radius.lg, padding: space.md, gap: 2 },

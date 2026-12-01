@@ -620,7 +620,7 @@ export default function App() {
           />
         ) : collection ? (
           // Under the recipe page it opens, so Back from a recipe comes here.
-          <CollectionScreen data={data} onBack={() => setCollection(false)} onOpen={setRecipeId} onSortUnsorted={advanced ? () => openTidyUp() : null} />
+          <CollectionScreen data={data} onBack={() => setCollection(false)} onOpen={setRecipeId} onSortUnsorted={advanced ? () => openTidyUp() : null} ai={cloud?.ai ?? null} />
         ) : null;
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {

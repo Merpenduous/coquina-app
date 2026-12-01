@@ -4,7 +4,8 @@
 // syncs, searches and shows on the website like any tag (core library/collections.ts). Free.
 // Browse into collections; add recipes to one; rename or move one (everything inside moves with it); take one away
 // (the recipes stay). At the top, smart collections by website and by source, worked out from each recipe's source.
-import { Collections, type DataContainer, type Recipe, type SmartGroup } from '@coquina/core';
+import { Collections, type AiGateway, type DataContainer, type Recipe, type SmartGroup } from '@coquina/core';
+import { FileForMe } from './FileForMe';
 import { useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Chip, Empty, RecipeTile } from '../components';
@@ -15,12 +16,14 @@ import { Text, TextInput } from '../typography';
 
 type Picking = { readonly path: string } | null;
 
-export function CollectionsPane({ data, recipes, onOpen }: { data: DataContainer; recipes: readonly Recipe[]; onOpen: (id: string) => void }) {
+/** ai: offered only while advanced features and Organize are on (File these for me); null hides it. */
+export function CollectionsPane({ data, recipes, onOpen, ai = null }: { data: DataContainer; recipes: readonly Recipe[]; onOpen: (id: string) => void; ai?: AiGateway | null }) {
   const t = useTheme();
   const [path, setPath] = useState('');
   const [smart, setSmart] = useState<SmartGroup | null>(null);
   const [naming, setNaming] = useState<{ kind: 'new' | 'rename'; value: string } | null>(null);
   const [picking, setPicking] = useState<Picking>(null);
+  const [filing, setFiling] = useState(false);
   const tree = useMemo(() => Collections.tree(recipes), [recipes]);
   const smartGroups = useMemo(() => Collections.smart(recipes), [recipes]);
   const node = Collections.find(tree, path) ?? tree;
@@ -86,6 +89,7 @@ export function CollectionsPane({ data, recipes, onOpen }: { data: DataContainer
       )}
       <View style={styles.actions}>
         <Button label={here === '' ? 'New collection' : 'New collection inside'} kind="outlined" onPress={() => setNaming({ kind: 'new', value: '' })} />
+        {here === '' && ai !== null && <Button label="File recipes for me" kind="outlined" onPress={() => setFiling(true)} />}
         {here !== '' && <Button label="Add recipes here" kind="outlined" onPress={() => setPicking({ path: here })} />}
         {here !== '' && <Button label="Rename or move" kind="outlined" onPress={() => setNaming({ kind: 'rename', value: here })} />}
         {here !== '' && (
@@ -139,6 +143,7 @@ export function CollectionsPane({ data, recipes, onOpen }: { data: DataContainer
           }}
         />
       )}
+      {filing && ai !== null && <FileForMe data={data} ai={ai} recipes={recipes} onClose={() => setFiling(false)} />}
       {picking !== null && (
         <RecipePicker
           recipes={recipes}

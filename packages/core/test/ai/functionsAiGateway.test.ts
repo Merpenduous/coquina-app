@@ -168,7 +168,7 @@ test('adapt is sent as adapt, and an older server says not switched on yet', asy
 });
 
 test('every app kind has a server kind', () => {
-  const server = new Set(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', 'scan', 'learnformat', 'adapt', 'tidybatch', 'adaptsave', 'standardize']);
+  const server = new Set(['simplify', 'ask', 'substitute', 'tags', 'remix', 'mealplan', 'cleanup', 'mealtrain', 'organize', 'tidy', 'scan', 'learnformat', 'adapt', 'tidybatch', 'adaptsave', 'standardize', 'filecollections', 'compare']);
   for (const k of AI_KINDS) expect(server.has(FunctionsAiGateway.serverKind(k))).toBe(true);
 });
 

@@ -168,6 +168,10 @@ export const AI_KINDS = [
   'TIDY_BATCH',
   /** Todd 2026-12-01 (item 8): Standardize one recipe's ingredient list (1 use). */
   'STANDARDIZE',
+  /** Todd 2026-12-01 (collector build plan): "File these for me", nested collections (3 uses per 20 recipes). */
+  'FILE_COLLECTIONS',
+  /** Todd 2026-12-01 (collector build plan): the comparison lab's "What makes each one different?" (1 use). */
+  'COMPARE',
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 export const aiKindFromWire = (w: string): AiKind | null => ((AI_KINDS as readonly string[]).includes(w) ? (w as AiKind) : null);
