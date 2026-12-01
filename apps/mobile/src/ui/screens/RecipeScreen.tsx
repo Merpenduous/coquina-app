@@ -230,8 +230,8 @@ export function RecipeScreen({
             <View style={styles.statRow}>
               {stats.map(([label, m], i) => (
                 <View key={label} style={[styles.stat, i === 0 ? { paddingLeft: 0 } : { borderLeftWidth: 1, borderLeftColor: t.outlineVariant }]}>
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>{label}</Text>
-                  <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }}>{minutesText(m)}</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{label}</Text>
+                  <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{minutesText(m)}</Text>
                 </View>
               ))}
             </View>
@@ -456,10 +456,13 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   ratingRow: { flexDirection: 'row', alignItems: 'center' },
   /** One width for both labels, so the five faces sit under the five stars. */
-  ratingLabel: { width: 128, fontSize: 15 },
+  // flexShrink (here and on stat): on a phone narrower than 360 dp the label gives way, so the fifth star and the
+  // happiest face stay on screen (they were cut off at 320 dp). Both labels shrink alike, so the columns still line up.
+  ratingLabel: { width: 128, fontSize: 15, flexShrink: 1 },
   statRow: { flexDirection: 'row', marginTop: space.md },
-  stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg },
+  stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2, flexShrink: 1 },
+  // flexWrap: where the servings stepper doesn't fit beside the heading, it moves under it instead of covering it.
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, flexWrap: 'wrap', rowGap: space.sm },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
