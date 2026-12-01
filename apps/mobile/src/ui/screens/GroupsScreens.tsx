@@ -14,7 +14,10 @@ import {
   ContentFilter,
   ContentReports,
   GroupResults,
+  MutableStateFlow,
   type AccountAgreements,
+  type Family,
+  type FamilyService,
   type AuthService,
   type Safety,
   type DataContainer,
@@ -77,8 +80,13 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 
 // ------------------------------------------------------------------------------------------------ the tab
 
-export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agreements }: {
+const NO_FAMILY = new MutableStateFlow<Family | null>(null);
+
+export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agreements, family = null, onOpenFamily }: {
   groups: GroupsRepository; auth: AuthService; onOpen: (id: string) => void; onAccount: () => void; footer?: ReactNode;
+  /** The family card on top, as on the website's Groups page (Todd 2026-12-01: the two showed different things). */
+  family?: FamilyService | null;
+  onOpenFamily?: () => void;
   /** The Terms of Use are agreed once before the first create or join (1.0.13, UGC). */
   agreements?: AccountAgreements;
   /** Under a group's name, e.g. "Cooking now". */
@@ -87,6 +95,7 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const list = useStateFlow(groups.groups);
+  const fam = useStateFlow(family?.family ?? NO_FAMILY);
   const pendingJoin = useStateFlow(groups.pendingJoinCode);
   const invites = useObserved<GroupInvite[]>((cb) => groups.observeInvites(cb), [], [groups, user?.uid]);
   const [mode, setMode] = useState<'none' | 'create' | 'join'>(pendingJoin !== null ? 'join' : 'none');
@@ -142,6 +151,25 @@ export function GroupsTab({ groups, auth, onOpen, onAccount, footer, badge, agre
                 </View>
               </View>
             ))}
+            {family !== null && (
+              <Pressable onPress={onOpenFamily} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 12, fontWeight: '700' }}>FAMILY</Text>
+                {fam !== null ? (
+                  <>
+                    <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{fam.name || 'Family'}</Text>
+                    <Text style={{ color: t.onSurfaceVariant }}>
+                      {fam.members.length} {fam.members.length === 1 ? 'member' : 'members'} ·{' '}
+                      {fam.entitled ? 'sharing one meal plan and grocery list' : 'sharing starts once someone has a feature pack'}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>No family yet</Text>
+                    <Text style={{ color: t.onSurfaceVariant }}>Create or join one in Settings {'>'} Family to share one meal plan and grocery list.</Text>
+                  </>
+                )}
+              </Pressable>
+            )}
             {list.length > 0 && <Text style={[styles.h2, { color: t.onSurface }]}>Your groups</Text>}
             {list.map((g) => (
               <Pressable key={g.id} onPress={() => onOpen(g.id)} accessibilityRole="button" style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>

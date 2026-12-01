@@ -46,7 +46,11 @@ function versionLine(): string {
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
 
-export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void; onDeleted: () => void }) {
+export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly = false }: {
+  data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void; onDeleted: () => void;
+  /** Opened from the Groups tab's family card: show Settings > Family, and its back goes straight back to Groups. */
+  familyOnly?: boolean;
+}) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
   const blocked = useStateFlow(cloud?.safety.blocked ?? NO_BLOCKED);
@@ -67,7 +71,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   /** Settings > Family; opened at once by a family invite link. */
-  const [familyOpen, setFamilyOpen] = useState(() => cloud?.family.pendingCode.value != null);
+  const [familyOpen, setFamilyOpen] = useState(() => familyOnly || cloud?.family.pendingCode.value != null);
   /** Todd's change (1.0.15): Settings > Export my recipes. */
   const [exportOpen, setExportOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
@@ -88,7 +92,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted }: { data: 
   };
 
   if (packsOpen && cloud !== null) return <PacksScreen auth={auth} cloud={cloud} onBack={() => setPacksOpen(false)} />;
-  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} onBack={() => setFamilyOpen(false)} />;
+  if (familyOpen && cloud !== null) return <FamilyScreen family={cloud.family} auth={auth} notify={{ devices: cloud.familyNotify, settings: data.settings }} familyBox={cloud.familyBox} onBack={() => (familyOnly ? onBack() : setFamilyOpen(false))} />;
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
