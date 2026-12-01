@@ -17,6 +17,7 @@
 import type { FilePort } from '../../data/filePort';
 import type { CookLog } from '../../data/repositories';
 import { cookLog } from '../../data/repositories';
+import { CookLabs } from '../../cooking/cookLab';
 import { int, long, nul, obj, req, str } from '../../kotlin/kxDecode';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim } from '../../kotlin/strings';
 import { COURSE_LABELS, groceryItemFromJson, pantryItemFromJson, recipeFromJson, copyRecipe, type GroceryItem, type PantryItem, type Recipe } from '../../model/models';
@@ -70,11 +71,15 @@ export const CoquinaBox = {
 /** Dart CookLog.fromJson (kotlinx rules: missing optional keys are null, a wrong type throws). */
 export function cookLogFromJson(v: unknown): CookLog {
   const j = obj(v, 'cookLog');
-  return cookLog(req(j, 'id', str), req(j, 'recipeId', str), req(j, 'cookedAt', long), {
+  const c = cookLog(req(j, 'id', str), req(j, 'recipeId', str), req(j, 'cookedAt', long), {
     rating: nul(j, 'rating', int),
     note: nul(j, 'note', str),
     photo: nul(j, 'photo', str),
   });
+  // Cooking lab (2026-12-01): newer backups carry each cook's notes as `lab`; older apps ignore the key.
+  if (j['lab'] === undefined || j['lab'] === null) return c;
+  const lab = CookLabs.fromJson(j['lab']);
+  return CookLabs.isEmpty(lab) ? c : { ...c, lab };
 }
 
 /** Dart CookLog.toJson. */
@@ -83,6 +88,7 @@ export function cookLogToJson(c: CookLog, encodeDefaults = false): Record<string
   if (encodeDefaults || c.rating !== null) out['rating'] = c.rating;
   if (encodeDefaults || c.note !== null) out['note'] = c.note;
   if (encodeDefaults || c.photo !== null) out['photo'] = c.photo;
+  if (!CookLabs.isEmpty(c.lab)) out['lab'] = CookLabs.toJson(c.lab!);
   return out;
 }
 

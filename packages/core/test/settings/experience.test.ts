@@ -33,7 +33,7 @@ describe('experience presets', () => {
   });
 
   test('a preset that turns advanced features off keeps the one-by-one list for later', () => {
-    expect(Experience.apply('simple', 'adapt,snap')).toEqual({ hidden: 'plan,list,pantry,kroger,groups,rate,collection,prompts', advanced: false, advancedOff: 'adapt,snap' });
+    expect(Experience.apply('simple', 'adapt,snap')).toEqual({ hidden: 'plan,list,pantry,kroger,groups,rate,collection,cookingLab,prompts', advanced: false, advancedOff: 'adapt,snap' });
     expect(Experience.apply('collector', 'snap').advancedOff).toBe('adapt,voice');
   });
 });
