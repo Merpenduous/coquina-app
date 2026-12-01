@@ -57,7 +57,13 @@ export const PHOTO_HOLD_MS = 6 * 60 * 60 * 1000;
 /** How long a photo nothing points at waits before the sweep deletes it from Storage. */
 export const PHOTO_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_MAX = 50;
-const COOKS_EVERY_MS = 24 * 60 * 60 * 1000;
+/** The cook docs (users/{uid}/cooks, every one) are read again at most once a week. They bring back cook photos after a
+ * reinstall, when this phone's notes are gone anyway, so a daily read of the whole collection bought nothing. */
+const COOKS_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+/** The clean-up's "server's latest first" is a read of the whole box (sync's pullFresh): at most once a week, since the
+ * photos it deletes have waited 30 days already. Before, every pass with something due read it, and a pass runs at each
+ * return to the app and 5 s after each recipe edit: a box of 2,500 read again on every edit while a delete kept failing. */
+const SWEEP_PULL_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 const COOKS_RETRY_MS = 60 * 60 * 1000;
 const UNREADABLE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -402,7 +408,11 @@ export class PhotoUpload {
   private async sweep(u: string, s: PhotoStore): Promise<void> {
     this.noteUnused(u, this.usage(u));
     const due = this.db.photoNotes.of(u).filter((it) => it.kind === PhotoNoteKinds.DELETE && it.at + PHOTO_GRACE_MS <= this.clock());
-    if (due.length === 0 || this.o.pulled === undefined || !(await this.o.pulled(u))) return;
+    if (due.length === 0 || this.o.pulled === undefined) return;
+    const swept = this.db.photoNotes.of(u).find((it) => it.key === sweptKey(u));
+    if (swept !== undefined && swept.at + SWEEP_PULL_EVERY_MS > this.clock() && swept.at <= this.clock()) return;
+    if (!(await this.o.pulled(u))) return;
+    if (this.uid() === u) this.db.photoNotes.put({ key: sweptKey(u), uid: u, kind: PhotoNoteKinds.SWEPT, at: this.clock() });
     const cooksKnown = !due.some((it) => PhotoRefs.parse(it.key)?.kind === 'COOK') || (await this.readCooks(u));
     const now = this.usage(u);
     this.noteUnused(u, now);
@@ -455,4 +465,5 @@ export class PhotoUpload {
 
 const holdKey = (u: string): string => `hold:${u}`;
 const cooksKey = (u: string): string => `cooks:${u}`;
+const sweptKey = (u: string): string => `swept:${u}`;
 const cooksPath = (u: string): string => `users/${u}/cooks`;

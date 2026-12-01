@@ -79,6 +79,8 @@ export class FirestoreSyncService implements SyncService {
   private listeningFor: string | null = null;
   /** "path/doc" -> the latest change of the newest server copy applied. */
   private readonly newest = new Map<string, number>();
+  /** For each synced table, the path whose documents it holds (the personal or the family's), as last routed. */
+  private readonly tablePaths = new Map<SyncCollection, string>();
   private foreground = false;
   private signedInHook: ((uid: string) => Promise<void>) | null = null;
   private syncSucceededHook: ((uid: string) => Promise<void>) | null = null;
@@ -167,10 +169,26 @@ export class FirestoreSyncService implements SyncService {
     return out;
   }
 
+  /** Notes which path each table now follows. A table that changes hands (personal <-> a family) holds other documents
+   * than its new path's cursor describes, so both cursors go and the new path is read whole. A path that only stops and
+   * starts again (the pack check at every app start turns own sync off, then on) keeps its cursor: the table still
+   * holds that path's documents, and forgetting it cost a read of the whole box at every cold start. */
+  private noteRoutes(u: string): void {
+    for (const [c, path] of this.routes(u)) {
+      const before = this.tablePaths.get(c);
+      if (before !== undefined && before !== path) {
+        this.cursors.forget(before);
+        this.cursors.forget(path);
+      }
+      this.tablePaths.set(c, path);
+    }
+  }
+
   private routeChanged(): void {
     this.detachListeners();
     this.newest.clear();
-    this.cursors.forgetAll();
+    const u0 = this.uid.value;
+    if (u0 !== null) this.noteRoutes(u0);
     if (this.uid.value === null) return;
     try {
       this.enqueueUnsynced();
@@ -265,6 +283,7 @@ export class FirestoreSyncService implements SyncService {
         this.db.syncOutbox.tagUntagged(old);
       }
       this.newest.clear();
+      this.tablePaths.clear();
       this.cursors.load();
       this.switchLocalDataTo(newUid);
       this.uid.value = newUid;
@@ -617,6 +636,7 @@ export class FirestoreSyncService implements SyncService {
     if (this.listeningFor === key && this.listeners.length > 0) return;
     this.closeAll();
     this.listeningFor = key;
+    this.noteRoutes(u);
     const gen = this.listenGen;
     for (const [, path] of this.routes(u)) {
       const plan = this.cursors.plan(path, this.clock());
