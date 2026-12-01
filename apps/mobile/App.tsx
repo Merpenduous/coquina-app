@@ -32,6 +32,7 @@ import { familyDocs } from './src/services/advancedAccount';
 import { addOneToFamily, FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
+import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
@@ -453,9 +454,9 @@ export default function App() {
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':
         return cloud !== null ? (
-          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+          <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} onOpen={(id) => setGroupView({ id, recipeId: null })} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
         ) : (
-          <GroupsScreen footer={<MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} />} />
+          <GroupsScreen footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
         );
     }
   };
