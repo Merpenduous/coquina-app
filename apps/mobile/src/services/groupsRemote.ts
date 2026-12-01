@@ -283,6 +283,22 @@ export function firestoreGroupsRemote(): GroupsRemote {
       }
     },
 
+    /** 2026-12-01: the server answers the same whether or not that email has an account; only caller errors come back. */
+    async inviteByEmail(groupId: string, email: string): Promise<void> {
+      try {
+        await callable('inviteByEmail', { groupId, email });
+      } catch (e) {
+        const code = codeOf(e);
+        const m = (e as { message?: unknown })?.message;
+        const message = typeof m === 'string' ? m.replace(/^\[[^\]]*\]\s*/, '') : null;
+        if (code === '') throw new GroupsException(GroupResults.OFFLINE_JOIN_MESSAGE, true);
+        throw new GroupsException(
+          code === 'not-found' && (message === null || !message.includes('group')) ? "Invites by email aren't ready yet. Use Share invite to send the link." : (message ?? GENERIC),
+          TRANSIENT_FUNCTIONS.has(code),
+        );
+      }
+    },
+
     dismissInvite: (inviteId) => settle(deleteDoc(doc(db, 'groupInvites', inviteId))),
 
     async join(code: string): Promise<JoinResponse> {

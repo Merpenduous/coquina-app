@@ -15,6 +15,7 @@ import {
   type Family,
   type FamilyChoice,
   type FamilyInvite,
+  type FamilyInviteTo,
   type FamilyRecipe,
   type FamilyRemote,
   type MealWish,
@@ -34,6 +35,9 @@ export class FakeFamilyRemote implements FamilyRemote {
   readonly invites = new Map<string, string>();
   readonly recipes = new Map<string, Map<string, FamilyRecipe>>();
   readonly wishes = new Map<string, Map<string, MealWish>>();
+  /** 2026-12-01: in-app invites by id ({toUid}_{fid}), and which uid an email belongs to (for inviteByEmail). */
+  readonly invitesTo = new Map<string, FamilyInviteTo & { toUid: string }>();
+  readonly accounts = new Map<string, string>();
 
   /** What familyStatus answers. */
   entitled = false;
@@ -119,6 +123,36 @@ export class FakeFamilyRemote implements FamilyRemote {
     const id = `fam${++this.ids}`;
     this.seed(id, familyName.trim() === '' ? 'Our family' : familyName.trim(), { [this.uid]: this.name });
     return id;
+  }
+
+  listenInvites(forUid: string, onInvites: (i: FamilyInviteTo[]) => void): Closeable {
+    return this.subscribe(() => onInvites([...this.invitesTo.values()].filter((i) => i.toUid === forUid).map(({ toUid: _t, ...i }) => i)));
+  }
+
+  async inviteTo(familyId: string, toUid: string): Promise<void> {
+    this.check();
+    const f = this.families.get(familyId);
+    if (f === undefined || !f.members.some((m) => m.uid === this.uid)) throw new FamilyException("You're not in that family.", 'not-found');
+    if (f.members.some((m) => m.uid === toUid)) throw new FamilyException("They're already in the family.", 'already-exists');
+    const code = InviteCodes.generate();
+    this.invites.set(code, familyId);
+    this.invitesTo.set(`${toUid}_${familyId}`, { id: `${toUid}_${familyId}`, toUid, familyId, familyName: f.name, fromName: this.name, code });
+    this.changed();
+  }
+
+  async inviteByEmail(familyId: string, email: string): Promise<void> {
+    this.check();
+    const f = this.families.get(familyId);
+    if (f === undefined || !f.members.some((m) => m.uid === this.uid)) throw new FamilyException("You're not in that family.", 'not-found');
+    const to = this.accounts.get(email.trim().toLowerCase());
+    if (to === undefined || to === this.uid || f.members.some((m) => m.uid === to)) return; // never says
+    await this.inviteTo(familyId, to);
+  }
+
+  async dismissInvite(inviteId: string): Promise<void> {
+    this.check();
+    this.invitesTo.delete(inviteId);
+    this.changed();
   }
 
   async invite(): Promise<FamilyInvite> {

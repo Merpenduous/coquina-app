@@ -121,7 +121,12 @@ export class FunctionsAiGateway implements AiServerStatus {
   constructor(
     private readonly callable: AiCallable,
     private readonly signedIn: () => boolean,
-    private readonly o: { retryDelays?: readonly number[]; store?: string } = {},
+    /**
+     * bulk: Todd's change (2026-12-01, "if someone is trying to run a tidy everything, let them"): Tidy everything's own
+     * gateway sends `bulk: 'everything'` with every request and quota read. A server from then on lets a family
+     * account's Tidy kinds skip the daily cap and the month count (spend ceiling still applies); others ignore it.
+     */
+    private readonly o: { retryDelays?: readonly number[]; store?: string; bulk?: 'everything' } = {},
   ) {}
 
   /** True after a callable answered NOT_FOUND / UNIMPLEMENTED. Cleared by the next success. */
@@ -143,7 +148,9 @@ export class FunctionsAiGateway implements AiServerStatus {
   private async askOnce(kind: AiKind, payload: string): Promise<AiResult> {
     if (!this.isSignedIn()) return AiResults.error(FunctionsAiGateway.signInMessage);
     try {
-      const call = this.callable(FunctionsAiGateway.aiRequest, { kind: FunctionsAiGateway.serverKind(kind), payload }, FunctionsAiGateway.askTimeoutSeconds);
+      const data: Record<string, unknown> = { kind: FunctionsAiGateway.serverKind(kind), payload };
+      if (this.o.bulk !== undefined) data['bulk'] = this.o.bulk;
+      const call = this.callable(FunctionsAiGateway.aiRequest, data, FunctionsAiGateway.askTimeoutSeconds);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const guard = new Promise<typeof TIMED_OUT>((res) => {
         timer = setTimeout(() => res(TIMED_OUT), FunctionsAiGateway.askGuardMillis);
@@ -175,7 +182,8 @@ export class FunctionsAiGateway implements AiServerStatus {
   async remaining(): Promise<AiQuota | null> {
     if (!this.isSignedIn()) return null;
     try {
-      const q = AiResponses.toQuota(await this.callable(FunctionsAiGateway.getQuota, null, FunctionsAiGateway.quotaTimeoutSeconds));
+      const ask = this.o.bulk !== undefined ? { bulk: this.o.bulk } : null;
+      const q = AiResponses.toQuota(await this.callable(FunctionsAiGateway.getQuota, ask, FunctionsAiGateway.quotaTimeoutSeconds));
       this.missing = false;
       return q;
     } catch (e) {

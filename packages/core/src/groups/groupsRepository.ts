@@ -11,6 +11,7 @@
 import type { AuthService, AuthUser } from '../cloud/cloudContracts';
 import type { SyncOutboxWriter } from '../data/syncOutboxWriter';
 import type { Closeable } from '../cooktogether/cookTogether';
+import { EmailInviteText } from '../family/family';
 import { KotlinRandom } from '../kotlin/random';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { kotlinIsBlank, kotlinLowercase } from '../kotlin/strings';
@@ -450,6 +451,15 @@ export class GroupsRepository {
     return this.withUser(async (_user, remote) => {
       await remote.invite(groupId, toUid);
       return GroupResults.ok({ group: this.group(groupId), message: `Invited ${toName}. They will see it in Groups.` });
+    });
+  }
+
+  /** 2026-12-01: invite by email. The same answer whether or not that person has an account. */
+  inviteByEmail(groupId: string, email: string): Promise<GroupResult> {
+    if (!EmailInviteText.looksLikeEmail(email)) return Promise.resolve(GroupResults.failed(EmailInviteText.BAD_EMAIL));
+    return this.withUser(async (_user, remote) => {
+      await remote.inviteByEmail(groupId, email.trim());
+      return GroupResults.ok({ group: this.group(groupId), message: EmailInviteText.sent(email.trim()) });
     });
   }
 

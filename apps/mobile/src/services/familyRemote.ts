@@ -11,7 +11,9 @@ import {
   familyChoice,
   familyInvite,
   familyMember,
+  familyInviteToFromDoc,
   type Closeable,
+  type FamilyInviteTo,
   type Family,
   type FamilyChoice,
   type FamilyMember,
@@ -20,7 +22,7 @@ import {
   type MealWish,
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { collection, doc, getDoc, getFirestore, onSnapshot, setDoc, updateDoc } from '@react-native-firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, query, setDoc, updateDoc, where } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 
 const WRITE_WAIT_MS = 4000;
@@ -71,6 +73,8 @@ function messageOf(e: unknown): string {
     case 'invalid-argument':
     case 'not-found':
     case 'failed-precondition':
+    case 'permission-denied':
+    case 'already-exists':
     case 'resource-exhausted': {
       const raw = (e as { message?: unknown })?.message;
       const m = typeof raw === 'string' ? raw.replace(/^\[[^\]]*\]\s*/, '') : '';
@@ -190,6 +194,27 @@ export function firestoreFamilyRemote(now: () => number = () => Date.now()): Fam
       const at = o['expiresAt'];
       const link = o['link'];
       return familyInvite(code, typeof at === 'number' ? Math.trunc(at) : 0, typeof link === 'string' ? link : FamilyLinks.LINK_BASE + code);
+    },
+
+    listenInvites(uid, onInvites): Closeable {
+      const unsub = onSnapshot(
+        query(collection(db, 'familyInvitesTo'), where('toUid', '==', uid)),
+        (snap) => onInvites(snap.docs.map((d) => familyInviteToFromDoc(d.id, d.data() ?? {})).filter((i): i is FamilyInviteTo => i !== null)),
+        () => onInvites([]),
+      );
+      return { close: () => unsub() };
+    },
+
+    async inviteTo(familyId, toUid) {
+      await call('familyInviteTo', { familyId, toUid });
+    },
+
+    async inviteByEmail(familyId, email) {
+      await call('inviteByEmail', { family: true, familyId, email });
+    },
+
+    async dismissInvite(inviteId) {
+      await settle(deleteDoc(doc(db, 'familyInvitesTo', inviteId)));
     },
 
     async join(code) {

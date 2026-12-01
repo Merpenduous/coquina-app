@@ -195,6 +195,7 @@ export function RecipeScreen({
         data={data}
         recipe={recipe}
         factor={factor}
+        original={!simplified}
         onDone={(made) => {
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');

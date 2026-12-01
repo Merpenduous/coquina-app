@@ -179,3 +179,27 @@ test('adapt refusals keep the server reason and why; counted and givenBack come 
   expect(AiResponses.toResult({ ok: true, text: 't', counted: false, givenBack: -2 })).toEqual(AiResults.ok('t', null, { counted: false, givenBack: 0 }));
   expect(AiResponses.toResult({ ok: false, reason: 'balance', message: 'Buy one' })).toEqual(AiResults.limitReached('Buy one', null, true));
 });
+
+// Todd's change (2026-12-01): Tidy everything's gateway marks every request and quota read.
+test('a bulk gateway sends bulk: everything with each request and quota read; a plain one never', async () => {
+  const calls: [string, Record<string, unknown> | null][] = [];
+  const gw = new FunctionsAiGateway(
+    async (name, data) => {
+      calls.push([name, data]);
+      return name === FunctionsAiGateway.getQuota ? { used: 3, limit: 5003, plus: true, source: 'family', ledger: true, balance: 0 } : { ok: true, text: '{}', remaining: 4999 };
+    },
+    () => true,
+    { bulk: 'everything' },
+  );
+  expect(await gw.ask('TIDY', '{"t":1}')).toEqual(AiResults.ok('{}', 4999));
+  const q = await gw.remaining();
+  expect(q !== null && AiQuotas.remaining(q)).toBe(5000);
+  expect(q?.dailyLimit).toBeNull();
+  expect(calls).toEqual([
+    [FunctionsAiGateway.aiRequest, { kind: 'tidy', payload: '{"t":1}', bulk: 'everything' }],
+    [FunctionsAiGateway.getQuota, { bulk: 'everything' }],
+  ]);
+  const plain = gateway(() => ({ used: 1, limit: 2, plus: true }));
+  await plain.gw.remaining();
+  expect(plain.calls).toEqual([[FunctionsAiGateway.getQuota, null]]);
+});

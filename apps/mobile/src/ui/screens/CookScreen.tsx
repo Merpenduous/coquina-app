@@ -33,11 +33,11 @@ export interface CookTogetherHooks {
 }
 
 
-export function CookScreen({ data, recipe, factor, onDone, together }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks }) {
+export function CookScreen({ data, recipe, factor, onDone, together, original = false }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean }) {
   const t = useTheme();
   const units = useStateFlow(data.settings.unitSystem);
   const textPercent = useStateFlow(data.settings.readingTextPercent);
-  const steps = recipe.simplifiedSteps ?? recipe.steps;
+  const steps = original ? recipe.steps : recipe.simplifiedSteps ?? recipe.steps;
   // 0..n-1 are the steps; n is the "You made it!" page (Flutter's last pager page).
   const [index, setIndex] = useState(0);
   const [ease, setEase] = useState<number | null>(null);
@@ -105,7 +105,7 @@ export function CookScreen({ data, recipe, factor, onDone, together }: { data: D
     if (result.alreadyRunning) ToastAndroid.show(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, ToastAndroid.SHORT);
     else if (exactWarning === 'none' && !timerManager.canScheduleExact()) setExactWarning('shown');
   };
-  const prefix = recipe.simplifiedSteps != null ? 's' : 'o';
+  const prefix = !original && recipe.simplifiedSteps != null ? 's' : 'o';
   const keyOf = (f: DetectedTimer): string => `${prefix}:${index}:${f.start}`;
   const pendingRows = found.filter((f) => !timers.some((it) => !KitchenTimers.isFinished(it, now) && it.sourceKey === keyOf(f)));
 

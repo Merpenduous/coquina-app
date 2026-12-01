@@ -230,6 +230,19 @@ export class FakeGroupsRemote implements GroupsRemote {
     });
   }
 
+  /** 2026-12-01: which uid an email belongs to, for inviteByEmail. */
+  readonly accounts = new Map<string, string>();
+
+  async inviteByEmail(groupId: string, email: string): Promise<void> {
+    this.checkOnline();
+    const g = this.groups.get(groupId);
+    if (g === undefined) throw new GroupsException("That group isn't there any more.");
+    if (!Groups.isMember(g, this.uid())) throw new GroupsException("You're not in that group.");
+    const to = this.accounts.get(email.trim().toLowerCase());
+    if (to === undefined || to === this.uid() || Groups.isMember(g, to)) return; // never says
+    await this.invite(groupId, to);
+  }
+
   async dismissInvite(inviteId: string): Promise<void> {
     this.checkOnline();
     this.inbox.delete(inviteId);
