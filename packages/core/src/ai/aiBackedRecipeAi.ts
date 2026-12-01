@@ -60,18 +60,23 @@ export class AiBackedRecipeAi implements RecipeAi {
     return (original <= 0 && simplified >= 1) || (simplified >= 1 && simplified <= most && !(original >= 4 && simplified < 2));
   }
 
-  /** {"title", "ingredients": [raw lines], "steps": [step text]} (kotlinx's compact text). */
+  /** {"title", "ingredients": [raw lines], "steps": [step text]} (kotlinx's compact text), plus "sections" (one heading
+   * per step, "" for none) when any step has one (Todd 2026-12-01: "For the sauce" parts were merged away). */
   static simplifyPayload(recipe: Recipe): string {
+    const heading = (s: Step): string => (s.section === null ? '' : kotlinTrim(s.section));
+    const sectioned = recipe.steps.some((s) => heading(s) !== '');
     return kx.toString(
       kx.obj({
         title: kx.str(recipe.title),
         ingredients: kx.arr(recipe.ingredients.map((it) => kx.str(kotlinIsBlank(it.raw) ? it.name : it.raw))),
         steps: kx.arr(recipe.steps.map((it) => kx.str(it.text))),
+        ...(sectioned ? { sections: kx.arr(recipe.steps.map((it) => kx.str(heading(it)))) } : {}),
       }),
     );
   }
 
-  /** Steps from `{"steps": ["...", {"text": "...", "detail": "..."}]}`. Null for a stub, bad JSON or no usable steps. */
+  /** Steps from `{"steps": ["...", {"text": "...", "detail": "...", "section": "..."}]}` ("section" only from newer
+   * servers). Null for a stub, bad JSON or no usable steps. */
   static parseSteps(text: string): Step[] | null {
     let obj: KxObject | null;
     try {
@@ -94,7 +99,8 @@ export class AiBackedRecipeAi implements RecipeAi {
         const t = content(el.get('text'));
         if (t === null || t === '') continue;
         const d = content(el.get('detail'));
-        steps.push(step(t, { detail: d !== null && d !== '' ? d : null }));
+        const sec = content(el.get('section'));
+        steps.push(step(t, { detail: d !== null && d !== '' ? d : null, section: sec !== null && sec !== '' ? sec : null }));
       }
     }
     return steps.length === 0 ? null : steps;

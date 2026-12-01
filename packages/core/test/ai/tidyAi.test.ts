@@ -303,3 +303,14 @@ test('Simplify step range: paragraph recipes may split up to 5, others never gro
   expect(ok(6, 1)).toBe(false);
   expect(ok(0, 3)).toBe(true);
 });
+// Todd 2026-12-01 (item 2): section headings go to Simplify with the steps and come back on each step.
+test('Simplify sends section headings only when there are some, and reads them back', () => {
+  const plain = recipe('p', 'Soup', { steps: [step('Crack the egg.'), step('Stir.')] });
+  expect(AiBackedRecipeAi.simplifyPayload(plain)).not.toContain('sections');
+  const pie = recipe('q', 'Pie', { steps: [step('Mix the dough.', { section: 'For the crust' }), step('Cook the apples.', { section: 'For the filling' }), step('Bake.')] });
+  const payload = AiBackedRecipeAi.simplifyPayload(pie);
+  expect(JSON.parse(payload).sections).toEqual(['For the crust', 'For the filling', '']);
+  expect(JSON.parse(TidyAi.simplifyPayload(pie, 2)).pass).toBe(2);
+  const steps = AiBackedRecipeAi.parseSteps('{"steps":[{"text":"Mix.","detail":"","section":"For the crust"},{"text":"Bake.","detail":"","section":""},{"text":"Serve."}]}');
+  expect(steps!.map((s) => s.section)).toEqual(['For the crust', null, null]);
+});
