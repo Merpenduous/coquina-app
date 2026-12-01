@@ -495,6 +495,18 @@ export abstract class AiTidyController<T> {
     this.countDone();
   }
 
+  /**
+   * Reads the box again for the pick list (Todd, 2026-12-01: "organize ... doesn't show a list" in the family box). A
+   * family or group box's Tidy up is made over an empty box that fills a moment later, so the list read at start was
+   * empty while the "all new" count, re-counted after the box filled, was right. Only on the pick screen: a run or a
+   * review is left alone.
+   */
+  reloadRecipes(): void {
+    const s = this.flow.value;
+    if (this.closed || s.stage !== 'PICK' || s.busy) return;
+    this.load();
+  }
+
   /** "Start over": every recipe counts as new again. */
   forgetDone(): void {
     this.done.forgetAll();

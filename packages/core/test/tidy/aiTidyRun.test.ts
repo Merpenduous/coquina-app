@@ -297,3 +297,21 @@ test('the saved file round-trips a cleaned recipe exactly; nothing can run witho
   expect(vm.state.value.stage).toBe('PICK');
   vm.close();
 });
+
+// Todd (2026-12-01): "organize is funky... it doesn't show a list" (family box: made empty, filled a moment later).
+test('a box that fills after the run was made: reloadRecipes fills the pick list; a review is left alone', async () => {
+  const vm = await started(new Fixer());
+  expect(vm.state.value.recipes).toEqual([]);
+  seed(['aple pie', 'bean sop']);
+  vm.recount();
+  expect(vm.doneCounts.value).toEqual([2, 0]);
+  expect(vm.state.value.recipes).toEqual([]); // the count alone was refreshed before
+  vm.reloadRecipes();
+  expect(vm.state.value.recipes.map((r) => r.title)).toEqual(['aple pie', 'bean sop']);
+  vm.runAllNew();
+  await until(() => vm.state.value.stage === 'REVIEW');
+  seed(['carrot cake']);
+  vm.reloadRecipes();
+  expect(vm.state.value.stage).toBe('REVIEW');
+  expect(vm.state.value.recipes).toHaveLength(2);
+});

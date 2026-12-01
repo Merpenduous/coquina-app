@@ -147,8 +147,8 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
               Advanced features
             </Text>
             <Option
-              title="Tidy everything"
-              body="Clean up, Organize and Simplify every new or edited recipe in one go, with one review at the end."
+              title="Tidy everything: all three in one"
+              body="Runs Clean up, Organize and Simplify together on every new or edited recipe, in one go, with one review at the end. No need to run them one at a time."
               cost="Shows the uses before it starts"
               onPress={() => onOpen('EVERYTHING')}
             />
