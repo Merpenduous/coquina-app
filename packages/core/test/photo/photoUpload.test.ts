@@ -146,6 +146,23 @@ test('signed out, off or not set up touches nothing', async () => {
   expect(c.recipes.get('a')!.photoRef).toBeNull();
 });
 
+test('advanced features off: nothing uploads or runs; back on, the pass goes', async () => {
+  add('a');
+  await signIn();
+  c.settings.setAdvancedFeaturesEnabled(false);
+  const b = backup();
+  expect(b.refresh()).toBe(false);
+  expect(b.status.value.state).toBe('OFF');
+  await b.runOnce();
+  expect(store.puts).toEqual([]);
+  expect(c.recipes.get('a')!.photoRef).toBeNull();
+  c.settings.setAdvancedFeaturesEnabled(true);
+  expect(b.refresh()).toBe(true);
+  await b.runOnce();
+  expect(store.puts.length).toBe(1);
+  expect(c.recipes.get('a')!.photoRef).not.toBeNull();
+});
+
 test('no bucket or rules yet: asks once, then waits hours; the switch asks again', async () => {
   await signIn();
   for (let i = 0; i < 30; i++) add(`r${i}`);
