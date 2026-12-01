@@ -6,10 +6,18 @@
 // carries on across pages by itself. Deviations from Flutter, kept small on purpose: the contents page lists the
 // recipes without page numbers (the print engine cannot report where a recipe landed), and the text uses the phone's
 // fonts rather than Anton / Nunito Sans (Android's fonts print accents and fractions).
+//
+// Groups make cookbooks too (Todd, 2026-12-01): the same book from a shared box (the family's, a Friend Group's or a
+// Cooking Class's), every recipe in it or one tag's, made by any member from the group's screen. Nothing is stored.
 import { kotlinIsBlank, kotlinTrim } from '../kotlin/strings';
 import { MY_BOX, type Recipe } from '../model/models';
 
 export type CookbookPick = 'ALL' | 'FAVORITES' | 'TAG';
+
+/** Which box a book is made from: the person's own (only "my" recipes), or a group's shared box (every recipe given). */
+export interface CookbookFrom {
+  readonly shared?: boolean;
+}
 
 export interface CookbookOptions {
   readonly title: string;
@@ -39,26 +47,53 @@ export const Cookbook = {
   maxPhotoBytes: 25 * 1024 * 1024,
   defaultTitle: 'Our cookbook',
 
-  /** The recipes o picks from box, in title order. Only "my" recipes (not group boxes, which are other people's). */
-  pick(box: readonly Recipe[], o: CookbookOptions): Recipe[] {
+  /** The recipes o picks from box, in title order. Only "my" recipes (not group boxes, which are other people's), unless
+   * the book is a group's (from.shared): then every recipe given is the group's. */
+  pick(box: readonly Recipe[], o: CookbookOptions, from: CookbookFrom = {}): Recipe[] {
     const tag = kotlinTrim(o.tag ?? '').toLowerCase();
     const out = box.filter(
-      (r) => r.boxId === MY_BOX && (o.pick === 'ALL' || (o.pick === 'FAVORITES' ? r.favorite : r.tags.some((t) => kotlinTrim(t).toLowerCase() === tag))),
+      (r) => (from.shared === true || r.boxId === MY_BOX) && (o.pick === 'ALL' || (o.pick === 'FAVORITES' ? r.favorite : r.tags.some((t) => kotlinTrim(t).toLowerCase() === tag))),
     );
     return out.sort((a, b) => cmp(a.title.toLowerCase(), b.title.toLowerCase()) || cmp(a.id, b.id));
   },
 
   /** The distinct tags in the box, as first written, for the "Recipes with a tag" choice. */
-  tagsIn(box: readonly Recipe[]): string[] {
+  tagsIn(box: readonly Recipe[], from: CookbookFrom = {}): string[] {
     const byKey = new Map<string, string>();
     for (const r of box) {
-      if (r.boxId !== MY_BOX) continue;
+      if (from.shared !== true && r.boxId !== MY_BOX) continue;
       for (const t of r.tags) {
         const k = kotlinTrim(t).toLowerCase();
         if (k !== '' && !byKey.has(k)) byKey.set(k, kotlinTrim(t));
       }
     }
     return [...byKey.values()].sort((a, b) => cmp(a.toLowerCase(), b.toLowerCase()));
+  },
+
+  /** "The Clarks" -> "Clark", "The Joneses" -> "Jones", "Smith Family" -> "Smith"; a name without "The" is kept as is
+   * (the website's familySurname, web/src/views/cookbook.js). */
+  familySurname(name: string): string {
+    let n = kotlinTrim(name).replace(/\s+/g, ' ').replace(/\s+family$/i, '').trim();
+    const plural = /^the\s/i.test(n);
+    n = n.replace(/^the\s+/i, '').trim();
+    if (plural) {
+      if (/(s|x|z|ch|sh)es$/i.test(n)) n = n.slice(0, -2);
+      else if (/s'$/i.test(n)) n = n.slice(0, -2);
+      else if (/[^s]s$/i.test(n)) n = n.slice(0, -1);
+    }
+    return n;
+  },
+
+  /** A group book's cover title, as on the website: "Clark Family Cookbook" for a family, "Life Together Cookbook" for
+   * a Friend Group or Cooking Class. At most 60 letters. */
+  groupTitle(name: string, family: boolean): string {
+    if (family) {
+      const surname = Cookbook.familySurname(name);
+      return (surname === '' ? 'Our Family Cookbook' : `${surname} Family Cookbook`).slice(0, 60);
+    }
+    const n = kotlinTrim(name).replace(/\s+/g, ' ');
+    if (n === '') return 'Our Cookbook';
+    return (/cookbook$/i.test(n) ? n : `${n} Cookbook`).slice(0, 60);
   },
 
   /** A file name for the cookbook: its title, made safe. */

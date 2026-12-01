@@ -30,6 +30,7 @@ import {
   type Safety,
   type DataContainer,
   type FamilyBox,
+  type FamilyBoxItem,
   type Group,
   type GroupInvite,
   type GroupRecipe,
@@ -39,6 +40,7 @@ import {
 } from '@coquina/core';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { copyRecipeTo, useCopyOptions } from './CopyTo';
+import { CookbookDialog, familyBoxCookbook, groupRecipesCookbook, GROUP_COOKBOOK_LABEL } from './CookbookDialog';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
@@ -102,6 +104,7 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
 const NO_FAMILY = new MutableStateFlow<Family | null>(null);
 const NO_FAMILY_INVITES = new MutableStateFlow<readonly FamilyInviteTo[]>([]);
 const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
+const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 
 // ------------------------------------------------------------------------------------------------ one friend group
 
@@ -123,6 +126,8 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
   const [code, setCode] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cookbook, setCookbook] = useState(false);
+  const boxCount = useStateFlow(g?.box.items ?? NO_BOX_ITEMS).length;
   if (g === null || user === null) {
     return (
       <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -163,6 +168,9 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
           A friend group shares one recipe box. Meal plans and grocery lists stay your own, and everyone keeps their own advanced features.
         </Text>
         <Button label={`See ${name}'s recipes`} onPress={() => onOpenBox(friendBoxId(g.id))} />
+        {/* Groups make cookbooks too (Todd, 2026-12-01): anyone in the group, from the whole box or one tag. */}
+        {boxCount > 0 && <Button label={GROUP_COOKBOOK_LABEL} kind="outlined" onPress={() => setCookbook(true)} />}
+        {cookbook && <CookbookDialog group={familyBoxCookbook(g.box, name, false)} onClose={() => setCookbook(false)} />}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Invite people</Text>
         {code !== null && (
@@ -550,6 +558,7 @@ export function GroupDetailScreen({
   const [email, setEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteNote, setInviteNote] = useState<string | null>(null);
+  const [cookbook, setCookbook] = useState(false);
 
   if (g === null || user === null) {
     return (
@@ -581,6 +590,9 @@ export function GroupDetailScreen({
         {g !== null && top?.(g)}
         {message !== null && <Note text={message} />}
         <Button label="Share recipes" onPress={() => setSharing(true)} />
+        {/* Groups make cookbooks too (Todd, 2026-12-01): anyone in the group, from every shared recipe or one tag. */}
+        {recipes.length > 0 && <Button label={GROUP_COOKBOOK_LABEL} kind="outlined" onPress={() => setCookbook(true)} />}
+        {cookbook && <CookbookDialog group={groupRecipesCookbook(recipes.map((r) => r.recipe), g.name)} onClose={() => setCookbook(false)} />}
         {recipes.length === 0 ? (
           <Text style={{ color: t.onSurfaceVariant }}>No recipes shared yet. Tap Share recipes to add some of yours.</Text>
         ) : (

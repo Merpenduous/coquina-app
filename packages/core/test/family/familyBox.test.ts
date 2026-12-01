@@ -312,3 +312,27 @@ test("editable: the owner gets every family recipe whole, a member only the ones
   await s.fb.refreshPending();
   expect((await s.fb.editable()).map((x) => x.recipe.title).sort()).toEqual(['Pie', 'Soup']);
 });
+
+test('allRecipes reads every page for a group cookbook and saves nothing', async () => {
+  const s = setup([recipe('own', 'Soup')]);
+  s.remote.pages = [[{ id: '1', fields: { title: 'Pie' } }, { id: '2', fields: { title: 'Stew' } }], [{ id: '3', fields: { title: 'Bread' } }]];
+  const seen: number[] = [];
+  const rs = await s.fb.allRecipes((n) => seen.push(n));
+  expect(rs.map((r) => [r.id, r.title])).toEqual([['1', 'Pie'], ['2', 'Stew'], ['3', 'Bread']]);
+  expect(seen).toEqual([2, 3]);
+  expect(s.added).toEqual([]);
+});
+
+test('photosOf asks 12 at a time and keeps what came back', async () => {
+  const s = setup([]);
+  const asked: number[] = [];
+  (s.remote as { fetchPhotos?: FamilyBoxRemote['fetchPhotos'] }).fetchPhotos = async (_f: string, ids: readonly string[]) => {
+    asked.push(ids.length);
+    return Object.fromEntries(ids.filter((id) => id !== 'x3').map((id) => [id, { url: `https://e.com/${id}.jpg` }]));
+  };
+  const ids = Array.from({ length: 14 }, (_, i) => `x${i}`);
+  const got = await s.fb.photosOf(ids);
+  expect(asked).toEqual([12, 2]);
+  expect(got.size).toBe(13);
+  expect(got.get('x0')).toEqual({ url: 'https://e.com/x0.jpg' });
+});

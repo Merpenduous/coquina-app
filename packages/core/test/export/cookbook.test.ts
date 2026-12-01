@@ -57,3 +57,18 @@ test('anEmptyBook_isJustTheCover', () => {
 test('totalOnlyWithoutPrepOrCook_andYieldWithoutServings', () => {
   expect(Cookbook.metaOf(recipe('x', 'x', { totalMinutes: 60, yieldText: ' 2 loaves ' }))).toEqual(['2 loaves', 'Total 1 hr']);
 });
+
+test('a group book takes every recipe given, and its title follows the group', () => {
+  const box = [recipe('1', 'Soup', { boxId: 'friends:f1', tags: ['Winter'] }), recipe('2', 'apple pie', { boxId: 'group-1', tags: ['dessert'] })];
+  expect(Cookbook.pick(box, cookbookOptions('x'), { shared: true }).map((r) => r.id)).toEqual(['2', '1']);
+  expect(Cookbook.pick(box, cookbookOptions('x'))).toEqual([]);
+  expect(Cookbook.pick(box, cookbookOptions('x', { pick: 'TAG', tag: 'winter' }), { shared: true }).map((r) => r.id)).toEqual(['1']);
+  expect(Cookbook.tagsIn(box, { shared: true })).toEqual(['dessert', 'Winter']);
+  expect(Cookbook.groupTitle('Life Together', false)).toBe('Life Together Cookbook');
+  expect(Cookbook.groupTitle('Supper Club cookbook', false)).toBe('Supper Club cookbook');
+  expect(Cookbook.groupTitle(' ', false)).toBe('Our Cookbook');
+  expect(Cookbook.groupTitle('The Clarks', true)).toBe('Clark Family Cookbook');
+  expect(Cookbook.groupTitle('The Joneses', true)).toBe('Jones Family Cookbook');
+  expect(Cookbook.groupTitle('Smith Family', true)).toBe('Smith Family Cookbook');
+  expect(Cookbook.groupTitle('', true)).toBe('Our Family Cookbook');
+});
