@@ -198,6 +198,9 @@ export const FamilyBoxLists = {
     });
   },
 
+  /** The recipe has a photo that only this phone has (no backed-up copy and not a web address). */
+  photoOnlyHere: (r: Recipe): boolean => r.photo !== null && r.photo !== '' && !webPhoto(r.photo) && r.photoRef === null,
+
   /** Same recipe? The server's rule (familyRecipes.js fingerprintOf): title plus source address, else title plus
    * ingredient names. Used to skip ones a person already has when copying all. */
   fingerprint(r: Recipe): string {
@@ -222,6 +225,8 @@ export interface AddSummary {
   readonly duplicates: readonly string[];
   /** Recipes taken out of the person's own box (a move). */
   readonly moved: number;
+  /** A move: titles kept in the person's box because their photo is only on this phone (not backed up yet). */
+  readonly photoKept: readonly string[];
   readonly failed: number;
 }
 
@@ -373,7 +378,8 @@ export class FamilyBox {
     const gone: string[] = [];
     for (const [boxId, ownId] of Object.entries(moves)) {
       if (waiting.has(boxId)) continue;
-      if (mine.has(boxId) && this.d.recipes.get(ownId) !== null) gone.push(ownId);
+      const own = this.d.recipes.get(ownId);
+      if (mine.has(boxId) && own !== null && !FamilyBoxLists.photoOnlyHere(own)) gone.push(ownId);
       delete moves[boxId];
     }
     if (gone.length > 0) {
@@ -430,6 +436,7 @@ export class FamilyBox {
     const waitingMoves: Record<string, string> = { ...this.moves.of(fid) };
     let failed = 0;
     const duplicates: string[] = [];
+    const photoKept: string[] = [];
     for (let at = 0; at < mine.length; at += FAMILY_ADD_BATCH) {
       const batch = mine.slice(at, at + FAMILY_ADD_BATCH);
       let results: { outcome: AddOutcome; id: string | null }[];
@@ -452,7 +459,11 @@ export class FamilyBox {
         }
         else if (res === 'duplicate') duplicates.push(r.title);
         else failed++;
-        if (o.move === true && (res === 'added' || res === 'updated')) gone.push(r.id);
+        // A photo only on this phone (not backed up yet) can't reach the family box: that recipe stays here.
+        if (o.move === true && (res === 'added' || res === 'updated')) {
+          if (FamilyBoxLists.photoOnlyHere(r)) photoKept.push(r.title);
+          else gone.push(r.id);
+        }
       });
       if (gone.length > 0) {
         const run = this.d.transaction ?? (<R>(b: () => R): R => b());
@@ -465,7 +476,7 @@ export class FamilyBox {
     }
     this.moves.set(fid, waitingMoves);
     if (pending > 0) void this.refreshPending();
-    return { added, updated, pending, duplicates, moved, failed };
+    return { added, updated, pending, duplicates, moved, failed, photoKept };
   }
 
   async remove(item: FamilyBoxItem): Promise<void> {
