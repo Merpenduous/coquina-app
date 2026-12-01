@@ -16,7 +16,7 @@ const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 
 const APP_GROUP = 'group.digital.bluegrass.coquina';
 const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
 const VERSION = '2.0.0';
-const BUILD = 1010;
+const BUILD = 1011;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -46,7 +46,7 @@ const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleServic
  * this PC's Android builds, so reading it made every published update miss every locally built store app. */
 const IOS_URL_SCHEME = 'com.googleusercontent.apps.235618445593-4t1daq5t9ro796dtoqfr74bh8v0f5fo6';
 
-export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
+export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOptionalHardware({
   ...config,
   name: isDev ? 'Coquina Dev' : 'Coquina',
   slug: 'coquina',
@@ -164,6 +164,11 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    // Audit item 12 (2026-12-01): crash reports. A native module: needs a store build (src/services/crashReports.ts).
+    '@react-native-firebase/crashlytics',
+    // 2.0.0 (1011): work while the app is in the background (WorkManager on Android, BGTaskScheduler on iPhone). Only
+    // the native half ships in this build; the sync and photo backup tasks that use it come over the air.
+    'expo-background-task',
     // Google's account sheet (Credential Manager on Android), for the id token Firebase Auth exchanges.
     ['@react-native-google-signin/google-signin', { iosUrlScheme: IOS_URL_SCHEME }],
     // Sign in with Apple's sheet (iPhone only; nothing on Android).
@@ -213,7 +218,52 @@ export default ({ config }: ConfigContext): ExpoConfig => withOptionalHardware({
       },
     }],
   ],
-});
+}));
+
+/**
+ * Android's 3-button navigation bar: edge to edge (Android 15+), the system laid a translucent whitish "contrast" strip
+ * over the bottom of the app, under the tab bar, because React Native leaves `enforceNavigationBarContrast` at its
+ * default (true). The app already paints that strip itself (navBarInset in theme.ts), so the strip is turned off, and
+ * the bar's buttons are drawn dark on the light theme and light on the dark theme (values-night) so they stay visible.
+ * Gesture navigation only loses the strip.
+ */
+function withPlainNavBar(config: ExpoConfig): ExpoConfig {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { withAndroidStyles, withDangerousMod } = require('expo/config-plugins') as {
+    withAndroidStyles(c: ExpoConfig, f: (c: { modResults: AndroidStyles }) => unknown): ExpoConfig;
+    withDangerousMod(c: ExpoConfig, mod: ['android', (c: { modRequest: { platformProjectRoot: string } }) => unknown]): ExpoConfig;
+  };
+  type AndroidStyles = { resources: { style?: { $: { name: string }; item?: { $: { name: string }; _: string }[] }[] } };
+  const withStyles = withAndroidStyles(config, (c) => {
+    const theme = (c.modResults.resources.style ?? []).find((s) => s.$.name === 'AppTheme');
+    if (theme !== undefined) {
+      const set = (name: string, value: string): void => {
+        const items = (theme.item ??= []);
+        const found = items.find((i) => i.$.name === name);
+        if (found) found._ = value;
+        else items.push({ $: { name }, _: value });
+      };
+      set('android:enforceNavigationBarContrast', 'false');
+      set('android:windowLightNavigationBar', '@bool/coquina_light_nav_bar');
+    }
+    return c;
+  });
+  return withDangerousMod(withStyles, ['android', (c) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('fs') as { mkdirSync(p: string, o: { recursive: true }): void; writeFileSync(p: string, s: string): void };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('path') as { join(...parts: string[]): string };
+    const res = path.join(c.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res');
+    for (const [folder, light] of [['values', 'true'], ['values-night', 'false']] as const) {
+      fs.mkdirSync(path.join(res, folder), { recursive: true });
+      fs.writeFileSync(
+        path.join(res, folder, 'coquina_nav_bar.xml'),
+        `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <bool name="coquina_light_nav_bar">${light}</bool>\n</resources>\n`,
+      );
+    }
+    return c;
+  }]);
+}
 
 /**
  * Play filters devices by `<uses-feature>`: the camera and audio plugins declare their hardware as required, which made

@@ -29,20 +29,29 @@ import { EXPERIENCE_TITLE, ExperienceScreen, useHidden } from './ExperienceScree
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
  * It used to say "2.0.0 (1000)" whatever was installed, which hid whether a phone was on a build that takes updates.
- * No native build number here: that needs expo-application, a native module, and so a new store build. */
+ * From 2.0.0 (1011) it also shows the installed build's own number, read with expo-application (a native module, so
+ * older builds, and tests, show the version alone). */
 function versionLine(): string {
+  let name = 'Coquina 2.0.0';
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const a = require('expo-application') as { nativeApplicationVersion?: string | null; nativeBuildVersion?: string | null };
+    if (a.nativeBuildVersion) name = `Coquina ${a.nativeApplicationVersion ?? '2.0.0'} (${a.nativeBuildVersion})`;
+  } catch {
+    // a build without expo-application: the version alone
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const u = require('expo-updates') as { isEmbeddedLaunch?: boolean; createdAt?: Date | null };
     if (u.isEmbeddedLaunch === false && u.createdAt) {
       const d = u.createdAt;
       const p2 = (n: number): string => String(n).padStart(2, '0');
-      return `Coquina 2.0.0, updated ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      return `${name}, updated ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
     }
   } catch {
     // no expo-updates (tests): fall through
   }
-  return 'Coquina 2.0.0, as installed';
+  return `${name}, as installed`;
 }
 
 const SYNC_TEXT = (s: SyncStatus): string =>
