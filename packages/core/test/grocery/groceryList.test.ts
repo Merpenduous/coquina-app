@@ -404,22 +404,37 @@ describe('barcode scan', () => {
     expect(data.grocery.all()).toEqual([]);
   });
 
-  test('counted: a scanned can is one, each scan of it one more; spices are not counted', async () => {
+  test('every scan starts on bars; switched to cans, each scan of it is one more and it stays cans', async () => {
     const data = DataContainer.inMemory(nodeSql(), nodeSql());
     const lookup = new Lookup({ '0039400016342': 'Bush\'s Black Beans' });
     const first = await scanIntoPantry(data, lookup, '0039400016342');
-    expect(first).toMatchObject({ counted: true, before: null });
-    expect(data.pantry.all()[0]).toMatchObject({ count: 1, level: 'LOW' }); // the last can: the list nudges
-    const second = await scanIntoPantry(data, lookup, '0039400016342');
-    expect(second).toMatchObject({ counted: true, line: "Bush's Black Beans (2)" });
-    await scanIntoPantry(data, lookup, '0039400016342');
+    expect(first).toMatchObject({ counted: false, before: null });
+    expect(data.pantry.all()[0]).toMatchObject({ count: null, level: 'FULL' });
+    data.pantry.setCount(data.pantry.all()[0]!, 2); // "Count these as cans/boxes instead"
+    const third = await scanIntoPantry(data, lookup, '0039400016342');
+    expect(third).toMatchObject({ counted: true, line: "Bush's Black Beans (3)" });
     expect(data.pantry.all()[0]).toMatchObject({ count: 3, level: 'FULL', fraction: 1 });
-    undoPantryScan(data, second); // changed again since: back to how it was before that scan
-    expect(data.pantry.all()[0]!.count).toBe(1);
-    expect(scansCounted('SPICES')).toBe(false);
-    expect(scansCounted('HERBS')).toBe(false);
-    expect(scansCounted('BASICS')).toBe(false);
-    expect(scansCounted('PANTRY')).toBe(true);
+    undoPantryScan(data, third);
+    expect(data.pantry.all()[0]!.count).toBe(2);
+    expect(scansCounted('PANTRY')).toBe(false);
+  });
+
+  test('a scanned size is shown in the person\'s units: weight stays weight, volume stays volume', async () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup(
+      { '1': 'Black beans', '2': 'Olive oil', '3': 'Ketchup' },
+      { '1': new PantryPackage(425, 'G'), '2': new PantryPackage(500, 'ML'), '3': new PantryPackage(20, 'OZ') },
+    );
+    data.settings.setUnitSystem('US');
+    expect((await scanIntoPantry(data, lookup, '1')).line).toBe('Black beans (15 oz pack)');
+    expect((await scanIntoPantry(data, lookup, '2')).line).toBe('Olive oil (16.9 fl oz pack)');
+    expect((await scanIntoPantry(data, lookup, '3')).line).toBe('Ketchup (20 oz pack)'); // already US: as printed
+    data.settings.setUnitSystem('METRIC');
+    expect(new PantryPackage(20, 'OZ').inSystem('METRIC')).toEqual(new PantryPackage(567, 'G'));
+    expect(new PantryPackage(2, 'LB').inSystem('METRIC')).toEqual(new PantryPackage(907, 'G'));
+    expect(new PantryPackage(64, 'FL_OZ').inSystem('METRIC')).toEqual(new PantryPackage(1.9, 'L'));
+    expect(new PantryPackage(1.5, 'KG').inSystem('US')).toEqual(new PantryPackage(3.3, 'LB'));
+    expect(new PantryPackage(250, 'G').inSystem('METRIC')).toEqual(new PantryPackage(250, 'G'));
   });
 
   test('counted: buying it off the list adds as many as were bought', () => {
@@ -434,6 +449,7 @@ describe('barcode scan', () => {
   test('a pantry scan writes the exact package amount first in the note', async () => {
     const data = DataContainer.inMemory(nodeSql(), nodeSql());
     const lookup = new Lookup({ '5000159484695': 'Barilla Spaghetti' }, { '5000159484695': new PantryPackage(500, 'G') });
+    data.settings.setUnitSystem('METRIC');
     expect(await addScannedToPantry(data, lookup, '5000159484695')).toBe('Barilla Spaghetti (500 g pack)');
     const first = data.pantry.all()[0]!;
     expect(first.note).toBe('500 g pack');

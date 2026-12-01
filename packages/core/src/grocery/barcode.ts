@@ -125,15 +125,22 @@ export interface PantryScan {
   readonly counted: boolean;
 }
 
-/** Herbs, spices and basics are measured by the spoon and keep the five bars; anything else scanned is counted. */
-export const scansCounted = (category: PantryCategory): boolean => category !== 'HERBS' && category !== 'SPICES' && category !== 'BASICS';
+/**
+ * What a new scan starts as. Todd (2026-12-01): "default everything to bars and give the option for cans". So every
+ * new scan starts on the five bars; a person switches an item to a count (cans) on its pantry row, or from the
+ * scanner when the same thing is scanned again, and a scan never changes an item's chosen type.
+ */
+export const scansCounted = (_category: PantryCategory): boolean => false;
 
 /** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
 export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<PantryScan> {
   const product = await lookup.lookup(code);
   const known = product !== null;
+  // The size in the person's units (Settings > units), as recipes show them.
+  const system = data.settings?.unitSystem.value ?? null;
   const name = product?.name ?? `Item ${code}`;
-  const pack = product?.package ?? null;
+  const scanned = product?.package ?? null;
+  const pack = scanned === null || system === null ? scanned : scanned.inSystem(system);
   const category = SpiceStarter.categoryOf(name);
   const same = pantryDuplicateOf(data.pantry.all(), name, category);
   if (same !== null) {
@@ -215,10 +222,11 @@ export const ScanWords = {
   toMasterOff: 'Off: an item goes to the store you last moved it to.',
   continuous: 'Continuous scan',
   continuousOn: (t: ScanTarget): string =>
-    t === 'pantry' ? 'Keeps scanning. Cans and boxes count up; tap how much for the last one, or just scan the next.' : 'Keeps scanning: each one goes on the list.',
+    t === 'pantry' ? 'Keeps scanning. Tap how much for the last one, or just scan the next; items on Cans / boxes count up.' : 'Keeps scanning: each one goes on the list.',
   continuousOff: 'One scan at a time.',
   markToGoOn: 'Mark how much to scan the next one.',
   markOrScan: 'Tap how much is left, or just scan the next one (it stays full).',
+  countInstead: (n: number): string => `Count as cans / boxes instead (×${n})`,
   ready: 'Ready: point at a barcode',
   readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',

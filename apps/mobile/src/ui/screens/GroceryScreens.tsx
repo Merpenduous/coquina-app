@@ -932,6 +932,25 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         )}
         {lastPantry !== null && !lastPantry.counted && (
           <>
+            {/* Everything starts on bars; the same thing scanned again is when a count makes sense. */}
+            <Pressable
+              onPress={() => {
+                const item = data.pantry.all().find((p) => p.id === lastPantry.id);
+                if (item === undefined) return;
+                const n = lastPantry.before === null ? 1 : 2;
+                data.pantry.setCount(item, n);
+                const line = `${lastPantry.name} (${n})`;
+                const now = { pantry: { ...lastPantry, counted: true, line } };
+                setAdded((a) => a.map((l) => (l === lastPantry.line ? line : l)));
+                setLast(now);
+                setNeedsAmount(false);
+                showFlash(line);
+              }}
+              accessibilityRole="button"
+              style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: t.primary, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 }}
+            >
+              <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.countInstead(lastPantry.before === null ? 1 : 2)}</Text>
+            </Pressable>
             <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMuch(lastPantry.name)}</Text>
             <View style={{ flexDirection: 'row', gap: space.xs }}>
               {[1, 2, 3, 4, 5].map((n) => (
