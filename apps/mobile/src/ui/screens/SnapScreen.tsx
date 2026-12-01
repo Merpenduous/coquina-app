@@ -49,8 +49,13 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
       const r = camera ? await launchCameraAsync({ mediaTypes: ['images'], quality: 1 }) : await launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
       const uri = r.canceled ? null : (r.assets?.[0]?.uri ?? null);
       if (uri === null) return;
+      const at = photos.length;
+      if (at >= MAX_PHOTOS) return;
       setPhotos((ps) => (ps.length < MAX_PHOTOS ? [...ps, { uri, quarterTurns: 0, crop: FULL }] : ps));
       setMessage(null);
+      // Todd 2026-12-01: the crop box opens straight after the shot, so the facing page, the shelf behind the book and
+      // the hand holding it are cut away before anything is read. Cancel keeps the whole photo.
+      setCropping(at);
     } catch {
       setMessage(camera ? "Couldn't open the camera. Try From photos." : "Couldn't open your photos.");
     }
@@ -274,7 +279,8 @@ function CropDialog({ photo, onCancel, onDone }: { photo: SnapPhoto; onCancel: (
     <Modal transparent animationType="fade" onRequestClose={onCancel}>
       <View style={{ flex: 1, backgroundColor: '#000a', justifyContent: 'center', padding: space.lg }}>
         <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, padding: space.md, gap: space.md }}>
-          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>Crop</Text>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>Crop to the recipe</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Drag the corners in to just the recipe, so the facing page and what's behind the book aren't read.</Text>
           <View style={{ aspectRatio: 3 / 4, width: '100%' }} onLayout={onLayout}>
             <Image source={{ uri: photo.uri }} style={{ position: 'absolute', left: 0, top: 0, width: size.w, height: size.h, transform: [{ rotate: `${90 * photo.quarterTurns}deg` }] }} resizeMode="stretch" />
             <View pointerEvents="none" style={{ position: 'absolute', left: c[0] * size.w, top: c[1] * size.h, width: (c[2] - c[0]) * size.w, height: (c[3] - c[1]) * size.h, borderWidth: 2, borderColor: t.primary }} />
