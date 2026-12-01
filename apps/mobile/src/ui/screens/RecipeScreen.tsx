@@ -99,6 +99,8 @@ export function RecipeScreen({
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
+  // Todd 2026-12-01 (item 5): after a Simplify, Keep or Undo; Undo brings back the steps it replaced (null = none).
+  const [undo, setUndo] = useState<{ readonly prev: readonly Step[] | null } | null>(null);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
@@ -136,6 +138,7 @@ export function RecipeScreen({
     if (simplifying) return;
     if (!on) {
       setSimplified(false);
+      setUndo(null);
       return;
     }
     if (remembered === null) setMenu(true);
@@ -153,6 +156,8 @@ export function RecipeScreen({
     if (simplifying) return;
     const pass = passFor(strength);
     const hadSaved = recipe.simplifiedSteps !== null;
+    const prev = recipe.simplifiedSteps;
+    setUndo(null);
     setSimplified(true);
     setSimplifying(true);
     const failed = (): void => {
@@ -164,12 +169,27 @@ export function RecipeScreen({
     void job
       .then((st) => {
         if (st === null) return failed();
+        // A family copy saved for everyone can't be taken back to "never simplified", so it gets no Undo then.
+        if (!(family !== null && family.canChange && prev === null)) setUndo({ prev });
         if (family === null) return data.recipes.setSimplified(id, st);
         setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { simplifiedSteps: st })));
         if (family.canChange) void family.saveSimplified(st).then(setFlash);
       })
       .catch(failed)
       .finally(() => setSimplifying(false));
+  };
+
+  const undoSimplify = (): void => {
+    if (undo === null) return;
+    const { prev } = undo;
+    setUndo(null);
+    if (prev === null) setSimplified(false);
+    if (family === null) {
+      data.recipes.setSimplified(id, prev);
+      return;
+    }
+    setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { simplifiedSteps: prev })));
+    if (family.canChange && prev !== null) void family.saveSimplified(prev).then(setFlash);
   };
 
   const src = heroSrc;
@@ -365,6 +385,19 @@ export function RecipeScreen({
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </Pressable>
           )}
+          {advanced && undo !== null && simplified && !simplifying && (
+            <View style={[styles.undoBar, { backgroundColor: t.surfaceContainer }]}>
+              <Text style={{ color: t.onSurface, flex: 1 }}>
+                {undo.prev === null ? 'Keep the simplified steps?' : 'Keep the new steps, or go back to the last ones?'}
+              </Text>
+              <Pressable onPress={() => setUndo(null)} accessibilityRole="button" style={styles.undoButton}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>Keep</Text>
+              </Pressable>
+              <Pressable onPress={undoSimplify} accessibilityRole="button" style={styles.undoButton}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>Undo</Text>
+              </Pressable>
+            </View>
+          )}
           {advanced && <GetActionsButton />}
           <SimplifyMenu visible={menu} remembered={remembered} onPick={pickStrength} onShowSaved={showSaved} onClose={() => setMenu(false)} />
           {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
@@ -501,6 +534,8 @@ function logCook(data: DataContainer, r: Recipe): string {
 
 const styles = StyleSheet.create({
   simplify: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.md, padding: space.md },
+  undoBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: radius.md, paddingHorizontal: space.md, marginTop: space.sm },
+  undoButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
   fill: { flex: 1 },
   // height: undefined, or a bundled sample photo keeps its own pixel height and fills the screen.
   hero: { width: '100%', height: undefined, aspectRatio: 3 / 2 },
