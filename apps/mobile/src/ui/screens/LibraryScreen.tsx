@@ -670,6 +670,9 @@ function familySummary(sum: AddSummary, move: boolean): string {
   if (sum.updated > 0) parts.push(n(sum.updated, "updated in the family box (you'd added them before)."));
   if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
   if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  if (move && sum.photoKept.length > 0) {
+    parts.push(`${n(sum.photoKept.length, 'stayed in your box too')} because their photos aren't backed up yet (Account, Photo backup). Move them again once it finishes.`);
+  }
   if (sum.duplicates.length > 0) {
     const shown = sum.duplicates.slice(0, 3).join(', ');
     const more = sum.duplicates.length > 3 ? ` and ${sum.duplicates.length - 3} more` : '';

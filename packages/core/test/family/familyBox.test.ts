@@ -137,7 +137,7 @@ test('add sends batches of FAMILY_ADD_BATCH and counts what the server did', asy
   s.remote.outcomes = (t) => (t === 'Dup' ? 'duplicate' : t === 'R1' ? 'updated' : 'added');
   const sum = await s.fb.add(mine.map((r) => r.id));
   expect(s.remote.calls).toEqual([FAMILY_ADD_BATCH, 3]);
-  expect(sum).toEqual({ added: FAMILY_ADD_BATCH + 1, updated: 1, pending: 0, duplicates: ['Dup'], moved: 0, failed: 0 });
+  expect(sum).toEqual({ added: FAMILY_ADD_BATCH + 1, updated: 1, pending: 0, duplicates: ['Dup'], moved: 0, failed: 0, photoKept: [] });
   expect(s.box.size).toBe(mine.length);
 });
 
@@ -233,4 +233,18 @@ test('the owner decides some or all', async () => {
   expect(await s.fb.decide({ ids: ['y'], approve: false })).toEqual({ approved: 0, declined: 1, duplicates: [] });
   expect(s.remote.decided).toEqual([{ all: true, approve: true }, { ids: ['y'], approve: false }]);
   expect(s.fb.pending.value).toEqual([]);
+});
+
+test('a move never removes a recipe whose photo is only on this phone; backed-up and photo-less ones go', async () => {
+  const mine = [
+    recipe('a', 'Phone photo', { photo: 'file:///data/files/recipe-photos/a.jpg' }),
+    recipe('b', 'Backed up', { photo: 'file:///data/files/recipe-photos/b.jpg', photoRef: 'users/ann/recipes/b/' + 'a'.repeat(32) + '.jpg' }),
+    recipe('c', 'No photo'),
+    recipe('d', 'Web photo', { photo: 'https://x.com/d.jpg' }),
+  ];
+  const s = setup(mine);
+  const sum = await s.fb.add(['a', 'b', 'c', 'd'], { move: true });
+  expect(sum.moved).toBe(3);
+  expect(sum.photoKept).toEqual(['Phone photo']);
+  expect([...s.box.keys()]).toEqual(['a']);
 });
