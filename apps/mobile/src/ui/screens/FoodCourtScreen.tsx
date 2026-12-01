@@ -4,7 +4,7 @@
 // each (core foodcourt/foodCourt.ts keeps the verdicts and the count).
 //
 // Swipe up = "Sounds good": recorded as your verdict and, in a family, also sent as the family's existing Sounds good
-// vote (one per person per recipe), so it lands in the family's wishes to put on a day. Swipe down = "Not for me":
+// vote (one per person per recipe), so it lands in the family's wishes to put on a day. Swipe down = "Skip":
 // recorded as your verdict only, which keeps that card out of your deck. Summaries use only what the phone already has
 // (no AI call). Opened from Rate, beside the sort on the Recipes tab (Todd 2026-12-01 dropped the scale icon).
 import {
@@ -125,6 +125,18 @@ export function FoodCourtScreen({
         <Empty title="Sign in to rate" body="Your votes are kept with your account. Sign in (Settings) to take part." />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
+          {/* Todd (2026-12-01): "say something about picking which recipes sound good to make; I'm envisioning it as a
+              bulk sounds good type thing". */}
+          <View style={{ gap: 4, maxWidth: 420 }}>
+            <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '800', textAlign: 'center' }} accessibilityRole="header">
+              Pick the recipes that sound good to make
+            </Text>
+            <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>
+              {inFamily
+                ? 'Swipe up on each one you’d like to make soon. It’s the same as tapping Sounds good on the recipe, so it goes on your family’s Sounds good list on the Plan tab. Swipe down to skip it.'
+                : 'Swipe up on each one you’d like to make soon, down to skip it. Join or start a family (Groups) and your Sounds good picks go on the family’s list on the Plan tab.'}
+            </Text>
+          </View>
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }} accessibilityLiveRegion="polite">
             {left === 0 ? 'No votes left today. Come back tomorrow for more.' : `${left} of ${FOOD_COURT_DAILY_VOTES} votes left today`}
           </Text>
@@ -138,11 +150,8 @@ export function FoodCourtScreen({
           ) : (
             <>
               <SwipeCard key={card.key} card={card} onVote={vote} onOpen={() => open(card)} />
-              <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', fontSize: 13 }}>
-                Swipe up if it sounds good, down if it's not for you.{inFamily ? ' Sounds good goes to your family too.' : ''}
-              </Text>
               <View style={styles.buttons}>
-                <VoteButton label="Not for me" icon="thumb_down_alt_outlined" onPress={() => vote('down')} />
+                <VoteButton label="Skip" icon="thumb_down_alt_outlined" onPress={() => vote('down')} />
                 <VoteButton label="Sounds good" icon="thumb_up_alt_outlined" primary onPress={() => vote('up')} />
               </View>
             </>
@@ -152,7 +161,7 @@ export function FoodCourtScreen({
             <Pressable onPress={undo} accessibilityRole="button" accessibilityLabel={`Undo your vote on ${last.card.recipe.title}`} hitSlop={8} style={styles.undo}>
               <Icon name="undo_rounded" size={18} color={t.primary} />
               <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>
-                Undo {last.verdict === 'up' ? 'Sounds good' : 'Not for me'} on {last.card.recipe.title}
+                Undo {last.verdict === 'up' ? 'Sounds good' : 'Skip'} on {last.card.recipe.title}
               </Text>
             </Pressable>
           )}
@@ -215,11 +224,11 @@ function SwipeCard({ card, onVote, onOpen }: { card: CourtCard; onVote: (v: Verd
       style={[styles.card, { width, backgroundColor: t.surfaceContainerLow, borderColor: t.outlineVariant, transform: [{ translateY: y }, { rotate }] }]}
       accessible
       accessibilityLabel={`${r.title}, from ${card.from}${card.by !== null ? `, added by ${card.by}` : ''}. ${facts.join(', ')}${ingredients !== null ? `. ${ingredients}` : ''}`}
-      accessibilityHint="Swipe up if it sounds good, down if not. Double tap to open the recipe."
+      accessibilityHint="Swipe up if it sounds good to make, down to skip. Double tap to open the recipe."
       accessibilityActions={[
         { name: 'activate', label: 'Open the recipe' },
         { name: 'increment', label: 'Sounds good' },
-        { name: 'decrement', label: 'Not for me' },
+        { name: 'decrement', label: 'Skip' },
       ]}
       onAccessibilityAction={(e) => {
         const a = e.nativeEvent.actionName;
@@ -234,7 +243,7 @@ function SwipeCard({ card, onVote, onOpen }: { card: CourtCard; onVote: (v: Verd
           <Text style={[styles.stampText, { color: '#2E7D32' }]}>SOUNDS GOOD</Text>
         </Animated.View>
         <Animated.View style={[styles.stamp, styles.stampDown, { opacity: downHint, borderColor: t.primary }]}>
-          <Text style={[styles.stampText, { color: t.primary }]}>NOT FOR ME</Text>
+          <Text style={[styles.stampText, { color: t.primary }]}>SKIP</Text>
         </Animated.View>
         <View style={styles.cardText}>
           <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '800' }} numberOfLines={2}>
