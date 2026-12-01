@@ -12,6 +12,7 @@ import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
 import { cloudFor } from './src/services/cloud';
+import { keepAwakeWhileBusy } from './src/services/awakeWhileBusy';
 import { krogerFor } from './src/services/kroger';
 import { startNotifications } from './src/services/notifications';
 import { ScreenVisible, useStateFlow } from './src/ui/hooks';
@@ -140,10 +141,13 @@ export default function App() {
       }
     });
     // Todd's change (1.0.37): a family grocery notification that arrives while the app is open shows on screen.
+    // Todd (2026-12-01): the screen stays on while sync or photo backup is working, so a long restore isn't cut off.
+    const stopAwake = keepAwakeWhileBusy(cloud.sync.status, cloud.photos.status);
     const stopPush = cloud.familyNotify.onForeground((title, body) => ToastAndroid.show(body === '' ? title : `${title}: ${body}`, ToastAndroid.LONG));
     return () => {
       sub.remove();
       stopPush();
+      stopAwake();
     };
   }, [opened, auth]);
 
