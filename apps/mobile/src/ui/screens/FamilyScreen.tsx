@@ -193,11 +193,22 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                       {m.uid === owner ? <Text style={{ color: t.onSurfaceVariant }}> · owner</Text> : null}
                       {!iOwn && m.uid !== owner && offUids.includes(m.uid) ? <Text style={{ color: t.onSurfaceVariant }}> · advanced off</Text> : null}
                     </Text>
+                    {/* Todd (2026-12-01): only the owner removes people (leaveFamily refuses anyone else). */}
+                    {iOwn && m.uid !== me && (
+                      <Pressable
+                        onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                      >
+                        <Text style={{ color: t.error }}>Remove</Text>
+                      </Pressable>
+                    )}
                     {iOwn && m.uid !== me && (
                       // Todd (2026-12-01): "make it clear that you are toggling off advanced features for the person".
-                      // The switch says whose it is, and turning it off asks first, naming them.
-                      <View style={{ alignItems: 'center' }}>
-                        <Text style={{ color: t.onSurfaceVariant, fontSize: 11 }}>{offUids.includes(m.uid) ? `Off for ${firstName(m.name)}` : `AI for ${firstName(m.name)}`}</Text>
+                      // The switch says whose it is, and turning it off asks first, naming them. Todd (2026-12-01): every
+                      // switch on this screen sits centred in the same fixed column at the row's end, so they line up.
+                      <View style={styles.switchCol}>
+                        <Text style={[styles.switchLabel, { color: t.onSurfaceVariant }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{offUids.includes(m.uid) ? `Off for ${firstName(m.name)}` : `AI for ${firstName(m.name)}`}</Text>
                         <Switch
                           value={!offUids.includes(m.uid)}
                           disabled={busy}
@@ -215,16 +226,6 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                         />
                       </View>
                     )}
-                    {/* Todd (2026-12-01): only the owner removes people (leaveFamily refuses anyone else). */}
-                    {iOwn && m.uid !== me && (
-                      <Pressable
-                        onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
-                        accessibilityRole="button"
-                        hitSlop={8}
-                      >
-                        <Text style={{ color: t.error }}>Remove</Text>
-                      </Pressable>
-                    )}
                   </View>
                 ))}
                 {iOwn && f.members.length > 1 && (
@@ -237,13 +238,15 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                       <Text style={{ color: t.onSurface, fontWeight: '600' }}>Tell me when someone adds to the list</Text>
                       <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One notification per shopping-list update</Text>
                     </View>
-                    <Switch
-                      value={notifyOn}
-                      onValueChange={(on) => {
-                        setNotifyOn(on);
-                        void notify.devices.setOn(on);
-                      }}
-                    />
+                    <View style={styles.switchCol}>
+                      <Switch
+                        value={notifyOn}
+                        onValueChange={(on) => {
+                          setNotifyOn(on);
+                          void notify.devices.setOn(on);
+                        }}
+                      />
+                    </View>
                   </View>
                 )}
 
@@ -256,7 +259,9 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups, onBack }
                     </Text>
                   </View>
                   {/* Todd (2026-12-01): only the owner changes people's permissions; others see the state. */}
-                  {iOwn ? <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} /> : <Text style={{ color: t.onSurfaceVariant }}>{f.advancedOff ? 'Off' : 'On'}</Text>}
+                  <View style={styles.switchCol}>
+                    {iOwn ? <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} /> : <Text style={{ color: t.onSurfaceVariant }}>{f.advancedOff ? 'Off' : 'On'}</Text>}
+                  </View>
                 </View>
 
                 {renaming === null ? (
@@ -372,5 +377,8 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: 4 },
   note: { borderRadius: radius.md, padding: space.md },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  /** One width for every switch on the screen, each centred in it, so the switches form a single column. */
+  switchCol: { width: 92, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  switchLabel: { fontSize: 11, textAlign: 'center', alignSelf: 'stretch' },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
 });
