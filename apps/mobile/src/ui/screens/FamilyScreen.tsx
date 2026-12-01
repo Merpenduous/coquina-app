@@ -25,7 +25,10 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
 
-const FAMILY_NEEDS_PACK = 'Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
+/** A member's first name, for the short label above their switch ("Todd Clark" -> "Todd"). */
+const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
+
+const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
 export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox; onBack: () => void }) {
   const [notifyOn, setNotifyOn] = useState(() => notify?.settings.familyNotifyOn() ?? true);
@@ -139,12 +142,26 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                       {!iOwn && m.uid !== owner && offUids.includes(m.uid) ? <Text style={{ color: t.onSurfaceVariant }}> · advanced off</Text> : null}
                     </Text>
                     {iOwn && m.uid !== me && (
-                      <Switch
-                        value={!offUids.includes(m.uid)}
-                        disabled={busy}
-                        accessibilityLabel={`Advanced features for ${m.name}`}
-                        onValueChange={(on) => void act(() => setMemberAdvanced(f.id, m.uid, on), on ? `Advanced features are on for ${m.name}.` : `Advanced features are off for ${m.name}.`)}
-                      />
+                      // Todd (2026-12-01): "make it clear that you are toggling off advanced features for the person".
+                      // The switch says whose it is, and turning it off asks first, naming them.
+                      <View style={{ alignItems: 'center' }}>
+                        <Text style={{ color: t.onSurfaceVariant, fontSize: 11 }}>{offUids.includes(m.uid) ? `Off for ${firstName(m.name)}` : `AI for ${firstName(m.name)}`}</Text>
+                        <Switch
+                          value={!offUids.includes(m.uid)}
+                          disabled={busy}
+                          accessibilityLabel={`Advanced features for ${m.name} only`}
+                          onValueChange={(on) =>
+                            on
+                              ? void act(() => setMemberAdvanced(f.id, m.uid, true), `Advanced features are back on for ${m.name}.`)
+                              : confirm(
+                                  `Turn off advanced features for ${m.name}?`,
+                                  `Only ${m.name} is affected: clean up, simplify, organize and the other AI helpers disappear from their phones and the website. Everyone else in the family keeps them. ${m.name} can't turn them back on; you can, here.`,
+                                  `Turn off for ${firstName(m.name)}`,
+                                  () => void act(() => setMemberAdvanced(f.id, m.uid, false), `Advanced features are off for ${m.name} only.`),
+                                )
+                          }
+                        />
+                      </View>
                     )}
                     {m.uid !== me && (iOwn || m.uid !== owner) && (
                       <Pressable
@@ -158,7 +175,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                   </View>
                 ))}
                 {iOwn && f.members.length > 1 && (
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>As the family&apos;s owner, you can turn advanced features off for anyone here. They can&apos;t turn them back on themselves.</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>As the family&apos;s owner, the switch beside a name turns advanced features off for that one person only. They can&apos;t turn them back on themselves. To turn them off for everyone, use Advanced features for the whole family below.</Text>
                 )}
 
                 {notify !== undefined && (
@@ -181,7 +198,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, onBack }: { fami
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: t.onSurface, fontWeight: '600' }}>Advanced features for the whole family</Text>
                     <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-                      {f.advancedOff ? "Off for everyone in the family. Nothing is sent from anyone's phone." : "On. Turn off to hide clean up, simplify, organize and the rest on every member's phone."}
+                      {f.advancedOff ? "Off for everyone in the family, you included. Nothing is sent from anyone's phone." : "On. Turning this off hides clean up, simplify, organize and the rest for everyone in the family, you included."}
                     </Text>
                   </View>
                   <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} />
