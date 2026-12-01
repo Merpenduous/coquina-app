@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { authService } from './src/services/auth';
@@ -24,7 +24,7 @@ import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
-import { FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
+import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -88,6 +88,8 @@ export default function App() {
   }, []);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
+  /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
+  const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
@@ -220,6 +222,10 @@ export default function App() {
         setAccount(false);
         return true;
       }
+      if (familyBoxItem !== null) {
+        setFamilyBoxItem(null);
+        return true;
+      }
       if (recipeId !== null) {
         setRecipeId(null);
         return true;
@@ -231,7 +237,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [editor, starter, groupView, tidy, account, recipeId, tab]);
+  }, [editor, starter, groupView, tidy, account, familyBoxItem, recipeId, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
   const addRecipe = useCallback(() => setEditor({ id: null }), []);
@@ -372,6 +378,17 @@ export default function App() {
               reloadAsync().catch(() => {});
             }}
           />
+        ) : familyBoxItem !== null && cloud !== null ? (
+          <FamilyBoxRecipeScreen
+            data={data}
+            familyBox={cloud.familyBox}
+            item={familyBoxItem}
+            onBack={() => setFamilyBoxItem(null)}
+            onOpenOwn={(id) => {
+              setFamilyBoxItem(null);
+              setRecipeId(id);
+            }}
+          />
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
@@ -386,7 +403,7 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':

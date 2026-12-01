@@ -1,7 +1,13 @@
 // The Recipes tab (Flutter features/library): the recipe box, searched and filtered with the core's RecipeFinder and
 // sorted as the settings say. Signed in with groups, a row of boxes switches between My box and each group's shared
-// box (the group's copies open on the group recipe page).
+// box (the group's copies open on the group recipe page). In a family, a Family chip shows every other member's
+// recipes (titles only, from their lists; core family/familyBox.ts); one opens on the family box page to pull it in.
 import {
+  box as makeBox,
+  FamilyBoxLists,
+  type FamilyBox,
+  type FamilyBoxItem,
+  type FamilyBoxMember,
   GroupsRepository,
   LIBRARY_SORTS,
   LibrarySorts,
@@ -39,6 +45,11 @@ import { BRAND, navBarInset, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
+const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
+/** The Family chip's box id: not a group id and not a recipe box id. */
+const FAMILY_BOX_ID = '__family_box__';
+const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
 /** Stands in for the hook's fixed call order when there is no Firebase; it is never asked for a group. */
 const NO_GROUPS = { recipesNow: () => [], observeRecipes: () => ({ close: () => {} }) } as unknown as GroupsRepository;
 
@@ -53,27 +64,46 @@ export function LibraryScreen({
   onAdd,
   onAccount,
   onTidyUp,
-  signedInName,
   groups,
   onOpenGroupRecipe,
+  familyBox = null,
+  onOpenFamilyBoxRecipe,
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
   onAdd: () => void;
   onAccount: () => void;
   onTidyUp: () => void;
-  signedInName: string | null;
+  /** Not shown any more (the name circle went, 2026-12-01). */
+  signedInName?: string | null;
   /** Null without Firebase: only My box. */
   groups: GroupsRepository | null;
   onOpenGroupRecipe: (groupId: string, recipeId: string) => void;
+  /** Null without Firebase. */
+  familyBox?: FamilyBox | null;
+  onOpenFamilyBoxRecipe?: (item: FamilyBoxItem) => void;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
-  const boxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  const familyMembers = useStateFlow(familyBox?.members ?? NO_FAMILY_MEMBERS);
+  // The Family chip sits right after My box whenever there is someone else in the family.
+  const boxes = useMemo((): readonly Box[] => (familyMembers.length === 0 ? groupBoxes : [groupBoxes[0]!, FAMILY_BOX, ...groupBoxes.slice(1)]), [groupBoxes, familyMembers.length]);
   const [boxId, setBoxId] = useState<string>(MY_BOX);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
+  const isFamily = box.id === FAMILY_BOX_ID;
+  const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
+  const onShared = box.id !== MY_BOX;
+  // The Me | Group button goes back to the shared box last looked at.
+  const [lastShared, setLastShared] = useState<string | null>(null);
+  useEffect(() => {
+    if (onShared) setLastShared(box.id);
+  }, [onShared, box.id]);
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
-  const recipes = useMemo((): Recipe[] | null => (box.isGroup ? shared.map((r) => r.recipe) : own), [box.isGroup, shared, own]);
+  const familyItems = useStateFlow(isFamily && familyBox !== null ? familyBox.items : NO_FAMILY_ITEMS);
+  const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
+  const familyRecipes = useMemo(() => familyItems.map(FamilyBoxLists.tileRecipe), [familyItems]);
+  const recipes = useMemo((): Recipe[] | null => (isFamily ? familyRecipes : box.isGroup ? shared.map((r) => r.recipe) : own), [isFamily, familyRecipes, box.isGroup, shared, own]);
   const sort = useStateFlow(data.settings.librarySort);
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
   const index = useMemo(() => new RecipeSearchIndex(), []);
@@ -98,8 +128,20 @@ export function LibraryScreen({
   const [width, setWidth] = useState(0);
   const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
   const groupId = box.isGroup ? box.id : null;
-  const open = useCallback((id: string) => (groupId !== null ? onOpenGroupRecipe(groupId, id) : onOpen(id)), [groupId, onOpenGroupRecipe, onOpen]);
-  const renderItem = useCallback(({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} />, [cardWidth, open]);
+  const open = useCallback(
+    (id: string) => {
+      if (isFamily) {
+        const item = familyByKey.get(id);
+        if (item !== undefined) onOpenFamilyBoxRecipe?.(item);
+      } else if (groupId !== null) onOpenGroupRecipe(groupId, id);
+      else onOpen(id);
+    },
+    [isFamily, familyByKey, onOpenFamilyBoxRecipe, groupId, onOpenGroupRecipe, onOpen],
+  );
+  const renderItem = useCallback(
+    ({ item }: { item: Recipe }) => <RecipeCard recipe={item} width={cardWidth} onOpen={open} byline={isFamily ? familyByKey.get(item.id)?.ownerName : undefined} />,
+    [cardWidth, open, isFamily, familyByKey],
+  );
   const [sortMenu, setSortMenu] = useState(false);
 
   return (
@@ -111,19 +153,27 @@ export function LibraryScreen({
             <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} style={styles.barIcon}>
               <Icon name="settings_outlined" size={28} color={ON_BRAND} />
             </Pressable>
-            <Pressable onPress={onAccount} accessibilityRole="button" accessibilityLabel="Account and settings" hitSlop={8} style={[styles.avatar, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
-              {signedInName?.trim() ? (
-                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 17 }}>{signedInName.trim()[0]!.toUpperCase()}</Text>
-              ) : (
-                <Icon name="person_rounded" size={26} color={ON_BRAND} />
-              )}
-            </Pressable>
+            {/* Todd (2026-12-01): the name circle went (it only opened Settings, like the gear); in its place one
+                button switches between your own recipes (Me) and the shared ones (Group: the family box and each
+                group's box, picked with the chips below). */}
+            {sharedBoxes.length > 0 && (
+              <Pressable
+                onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
+                accessibilityRole="button"
+                accessibilityLabel={onShared ? 'Showing group recipes. Tap to show your own.' : 'Showing your recipes. Tap to show group recipes.'}
+                hitSlop={8}
+                style={[styles.mePill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
+              >
+                <Icon name={onShared ? 'groups_rounded' : 'person_rounded'} size={22} color={ON_BRAND} />
+                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16 }}>{onShared ? 'Group' : 'Me'}</Text>
+              </Pressable>
+            )}
           </View>
         }
       />
-      {boxes.length > 1 && (
+      {onShared && sharedBoxes.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips}>
-          {boxes.map((b) => (
+          {sharedBoxes.map((b) => (
             <Chip key={b.id} label={b.name} selected={b.id === box.id} onPress={() => setBoxId(b.id)} />
           ))}
         </ScrollView>
@@ -147,8 +197,11 @@ export function LibraryScreen({
           </View>
         </Pressable>
       </View>
+      {isFamily && <FamilyBoxNote members={familyMembers} />}
       {recipes !== null && recipes.length === 0 ? (
-        box.isGroup ? (
+        isFamily ? (
+          <Empty title="Nothing in the family box yet" body="Each person's recipes show up here once Coquina has been opened on their phone with cloud backup on." />
+        ) : box.isGroup ? (
           <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
         ) : (
           <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
@@ -400,7 +453,19 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe: Recipe; width: number; onOpen: (id: string) => void }) {
+/** Under the Family chip: whose recipes are in the box, and who keeps theirs on their phone (no list from them). */
+function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
+  const t = useTheme();
+  const listed = members.filter((m) => m.count !== null);
+  const away = members.filter((m) => m.count === null);
+  const parts: string[] = [];
+  if (listed.length > 0) parts.push(`From ${listed.map((m) => `${m.name} (${m.count})`).join(', ')}.`);
+  if (away.length > 0) parts.push(`${away.map((m) => m.name).join(', ')}: recipes not shared yet (they need cloud backup on).`);
+  parts.push('Tap a recipe to look, then pull a copy into your box.');
+  return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{parts.join(' ')}</Text>;
+}
+
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined }) {
   const onPress = (): void => onOpen(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
@@ -426,6 +491,11 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
       <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
         {recipe.title}
       </Text>
+      {byline !== undefined && (
+        <Text style={{ color: t.primary, fontSize: 14, fontWeight: '700' }} numberOfLines={1}>
+          {byline}
+        </Text>
+      )}
       {meta !== '' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {time !== null && <Icon name="schedule_rounded" size={16} color={t.onSurfaceVariant} />}
@@ -441,7 +511,7 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen }: { recipe:
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 64, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
-  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
   searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },

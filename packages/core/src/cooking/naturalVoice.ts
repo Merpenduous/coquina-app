@@ -203,7 +203,8 @@ export class NaturalVoice {
   }
 }
 
-function base64Bytes(s: string): Uint8Array {
+/** Standard base64 (padding and whitespace ignored) to bytes; throws on anything else. Also the family box photo. */
+export function base64Bytes(s: string): Uint8Array {
   const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const clean = s.replace(/[\s=]/g, '');
   if (/[^A-Za-z0-9+/]/.test(clean) || clean.length % 4 === 1) throw new Error('not base64');
