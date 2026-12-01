@@ -237,7 +237,7 @@ export function RecipeScreen({
           <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
           {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <SourceLine name={recipe.sourceName} link={sourceLinkOf(recipe)} />}
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
-          {recipe.description !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{recipe.description}</Text>}
+          {recipe.description !== '' && <About text={recipe.description} />}
 
           {/* Todd (2026-11-30): "Taste" and "Ease of Cooking", the faces in the same columns as the stars. */}
           <View style={styles.ratingRow}>
@@ -400,6 +400,20 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.heroButton, { opacity: pressed ? 0.85 : 1 }]}>
       <Icon name={icon} size={28} color={color} />
+    </Pressable>
+  );
+}
+
+/** Todd 2026-12-01 ("it pulled a ton of stuff into the top of the recipe"): a long intro shows three lines until
+ * tapped, so the ratings and ingredients stay near the top. Edit the recipe to change or clear it. */
+function About({ text }: { text: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160;
+  return (
+    <Pressable disabled={!long} onPress={() => setOpen(!open)} accessibilityRole={long ? 'button' : undefined} accessibilityHint={long ? (open ? 'Shows less' : 'Shows all of it') : undefined}>
+      <Text numberOfLines={long && !open ? 3 : undefined} style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{text}</Text>
+      {long && <Text style={{ color: t.primary, fontSize: 14, fontWeight: '600', marginTop: 2 }}>{open ? 'Less' : 'More'}</Text>}
     </Pressable>
   );
 }
