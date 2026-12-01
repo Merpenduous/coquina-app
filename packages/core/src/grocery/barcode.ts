@@ -303,6 +303,20 @@ export const ScanWords = {
   beep: 'Beep on scan',
   beepOn: 'A checkout beep for each scan.',
   beepOff: 'Off: scans are silent.',
+  // The own-beep easter egg (Todd 2026-12-01): long press "Beep on scan".
+  beepOnCustom: 'Your own sound for each scan.',
+  recordOwnBeep: 'Record your own beep',
+  ownBeepTitle: 'Your own scan sound',
+  ownBeepNote: 'Up to 2 seconds. It stays on this phone.',
+  record: 'Record',
+  recordAgain: 'Record again',
+  recordingLeft: (msLeft: number): string => `Recording… ${(Math.max(0, msLeft) / 1000).toFixed(1)} s. Tap Stop to finish.`,
+  playTake: 'Play',
+  useTake: 'Use this',
+  resetBeep: 'Reset to beep',
+  cancel: 'Cancel',
+  beepMicDenied: "Coquina needs the microphone to record a beep. Allow it in your phone's settings.",
+  beepRecordFailed: "Couldn't record that. Try again.",
 };
 
 /**

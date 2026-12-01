@@ -55,7 +55,23 @@ import { RowList } from '../rowList';
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
-import { barcodeNames, listenForName, playScanBeep, sayReady, stopListeningForName, type SayReady } from '../../services/scanner';
+import {
+  OWN_BEEP_MAX_MS,
+  barcodeNames,
+  canRecordBeep,
+  deleteOwnBeep,
+  dropBeepTake,
+  keepBeepTake,
+  listenForName,
+  playBeepTake,
+  playScanBeep,
+  recordBeepTake,
+  sayReady,
+  stopBeepSounds,
+  stopBeepTake,
+  stopListeningForName,
+  type SayReady,
+} from '../../services/scanner';
 import { voicePack } from '../../services/voice';
 import { aiNow } from '../../services/cloud';
 import { Intake } from '../../../modules/coquina-intake';
@@ -769,6 +785,91 @@ function sayTroubleLine(t: SayTrouble): string {
 }
 
 /**
+ * The own-beep easter egg (Todd 2026-12-01: "as an easter egg, long press 'Beep on scan' lets you record your voice for
+ * a beep"). Record (up to 2 s, tap again to stop), Play the take, Use this, Reset to beep, Cancel. The recording stays
+ * on this phone. Shown only where the native recorder exists (canRecordBeep).
+ */
+function OwnBeepSheet({ custom, onUse, onReset, onClose }: { custom: boolean; onUse: () => void; onReset: () => void; onClose: () => void }) {
+  const t = useTheme();
+  const [recording, setRecording] = useState(false);
+  const [left, setLeft] = useState(OWN_BEEP_MAX_MS);
+  const [hasTake, setHasTake] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      void stopBeepSounds().then(dropBeepTake);
+    };
+  }, []);
+  useEffect(() => {
+    if (!recording) return;
+    const started = Date.now();
+    setLeft(OWN_BEEP_MAX_MS);
+    const tick = setInterval(() => setLeft(OWN_BEEP_MAX_MS - (Date.now() - started)), 100);
+    return () => clearInterval(tick);
+  }, [recording]);
+
+  const record = async (): Promise<void> => {
+    if (recording) {
+      await stopBeepTake();
+      return;
+    }
+    setNote(null);
+    setHasTake(false);
+    setRecording(true);
+    const take = await recordBeepTake();
+    if (!live.current) return;
+    setRecording(false);
+    if ('ms' in take) setHasTake(true);
+    else setNote(take.trouble === 'mic' ? ScanWords.beepMicDenied : ScanWords.beepRecordFailed);
+  };
+
+  const action = (label: string, onPress: () => void, enabled = true, strong = false): ReactNode => (
+    <Pressable
+      key={label}
+      onPress={onPress}
+      disabled={!enabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !enabled }}
+      style={({ pressed }) => [
+        { minHeight: 44, paddingHorizontal: space.md, borderRadius: 999, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+        { borderColor: t.primary, backgroundColor: strong ? t.primary : 'transparent', opacity: !enabled ? 0.4 : pressed ? 0.8 : 1 },
+      ]}
+    >
+      <Text style={{ color: strong ? t.onPrimary : t.primary, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+
+  const progress = recording ? Math.min(1, Math.max(0, 1 - left / OWN_BEEP_MAX_MS)) : 0;
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.32)' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={ScanWords.cancel} />
+        <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.xl, paddingBottom: space.xl + navBarInset, gap: space.md }}>
+          <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700' }}>{ScanWords.ownBeepTitle}</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{recording ? ScanWords.recordingLeft(left) : ScanWords.ownBeepNote}</Text>
+          <View style={{ height: 6, borderRadius: 999, backgroundColor: t.surfaceContainerHigh, overflow: 'hidden' }}>
+            <View style={{ height: 6, width: `${Math.round(progress * 100)}%`, backgroundColor: t.primary }} />
+          </View>
+          {note !== null && <Text style={{ color: t.onSurface }}>{note}</Text>}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {action(recording ? ScanWords.stop : hasTake ? ScanWords.recordAgain : ScanWords.record, () => void record(), true, !hasTake || recording)}
+            {action(ScanWords.playTake, () => void playBeepTake(), hasTake && !recording)}
+            {action(ScanWords.useTake, onUse, hasTake && !recording, hasTake && !recording)}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {action(ScanWords.resetBeep, onReset, custom && !recording)}
+            {action(ScanWords.cancel, onClose)}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/**
  * The barcode scanner (List and Pantry, and the starter's "Stock your spice rack"). Todd's change (2026-11-30):
  * "Continuous scan", remembered on the phone. On, the camera keeps going: "scan scan scan" for the list (each one added,
  * with Undo for the last), and "scan, mark amount, scan" for the pantry (after each scan it waits for how much is
@@ -835,6 +936,10 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const beep = useStateFlow(stores.scanBeep);
   const beepRef = useRef(beep);
   beepRef.current = beep;
+  const ownBeep = useStateFlow(stores.scanBeepCustom);
+  const ownBeepRef = useRef(ownBeep);
+  ownBeepRef.current = ownBeep;
+  const [beepSheet, setBeepSheet] = useState(false);
   // Todd (2026-11-30, iPhone): "continuous scan isn't continuous". With the switch on the List takes the next code
   // straight away; the Pantry waits for its item's Done (Todd 2026-12-01: "scan once, then name, then tap amount, then
   // done, then scan next"), then the camera is live again without "Scan another".
@@ -883,7 +988,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       return;
     }
     if (!debounce.current.accept(code, now)) return;
-    if (beepRef.current) playScanBeep();
+    if (beepRef.current) playScanBeep(ownBeepRef.current);
     busyRef.current = true;
     setBusy(true);
     try {
@@ -1301,10 +1406,20 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View style={{ flex: 1 }}>
+          {/* The own-beep easter egg: a long press on the label (not the switch), no visible hint; screen readers get
+              it as an action. Only where the native recorder exists. */}
+          <Pressable
+            style={{ flex: 1 }}
+            onLongPress={canRecordBeep ? () => setBeepSheet(true) : undefined}
+            disabled={!canRecordBeep}
+            accessibilityActions={canRecordBeep ? [{ name: 'recordBeep', label: ScanWords.recordOwnBeep }] : undefined}
+            onAccessibilityAction={(e) => {
+              if (canRecordBeep && e.nativeEvent.actionName === 'recordBeep') setBeepSheet(true);
+            }}
+          >
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{ScanWords.beep}</Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{beep ? ScanWords.beepOn : ScanWords.beepOff}</Text>
-          </View>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{beep ? (ownBeep ? ScanWords.beepOnCustom : ScanWords.beepOn) : ScanWords.beepOff}</Text>
+          </Pressable>
           <Switch value={beep} onValueChange={(on) => stores.setScanBeep(on)} accessibilityLabel={ScanWords.beep} />
         </View>
         {target === 'grocery' && (
@@ -1318,6 +1433,23 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         )}
         <Button label={ScanWords.finish} onPress={onBack} />
       </ScrollView>
+      {beepSheet && (
+        <OwnBeepSheet
+          custom={ownBeep}
+          onUse={() => {
+            void stopBeepSounds().then(() => {
+              if (keepBeepTake()) stores.setScanBeepCustom(true);
+              setBeepSheet(false);
+            });
+          }}
+          onReset={() => {
+            deleteOwnBeep();
+            stores.setScanBeepCustom(false);
+            setBeepSheet(false);
+          }}
+          onClose={() => setBeepSheet(false)}
+        />
+      )}
     </View>
   );
 }
