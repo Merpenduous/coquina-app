@@ -229,6 +229,19 @@ export function LibraryScreen({
     [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
   );
   const [sortMenu, setSortMenu] = useState(false);
+  // Todd (2026-12-01): "add remove and owner approval to the plus sign". On the family box the owner's + also offers
+  // what waits for approval; everyone else's (and the owner's with nothing waiting) goes straight to adding.
+  const familyOwner = useStateFlow(familyBox?.isOwner ?? NOT_ACTIVE);
+  const familyPending = useStateFlow(familyBox?.pending ?? NO_PENDING);
+  const [approvals, setApprovals] = useState(false);
+  const plus = (): void => {
+    if (!isFamily || !familyOwner || familyPending.length === 0) return onAdd(isFamily);
+    Alert.alert('Family box', undefined, [
+      { text: 'Add a recipe', onPress: () => onAdd(true) },
+      { text: `Waiting for approval (${familyPending.length})`, onPress: () => setApprovals(true) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
   // Todd (2026-12-01): "long press the group button in the top should pull up a list of groups". A tap still
   // switches Me <-> Group; a long press lists My box, the family box and every group's box to jump straight to one.
   const [boxMenu, setBoxMenu] = useState(false);
@@ -355,10 +368,11 @@ export function LibraryScreen({
           )}
         </View>
       ) : (
-        <Pressable onPress={() => onAdd(isFamily)} accessibilityRole="button" accessibilityLabel={isFamily ? 'Add a recipe to the family box' : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
+        <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={isFamily ? 'Add a recipe to the family box' : 'Add a recipe'} style={[styles.fab, { backgroundColor: t.primary }]}>
           <Icon name="add_rounded" size={shortScreen ? 30 : 34} color={t.onPrimary} />
         </Pressable>
       )}
+      {isFamily && familyBox !== null && familyOwner && <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={familyPending} onClose={() => setApprovals(false)} />}
       <PickMenu
         visible={sortMenu}
         title="Sort by"
@@ -641,7 +655,7 @@ function FamilyPendingRow({ familyBox }: { familyBox: FamilyBox }) {
   );
 }
 
-function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { visible: boolean; familyBox: FamilyBox; pending: readonly PendingFamilyRecipe[]; onClose: () => void }) {
+export function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { visible: boolean; familyBox: FamilyBox; pending: readonly PendingFamilyRecipe[]; onClose: () => void }) {
   const t = useTheme();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);

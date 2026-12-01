@@ -5,7 +5,7 @@
 // grocery list - that happens from meal plan". It went through a chef's hat (beside
 // Feedback, then white with red lines) before Todd settled on "a plus sign (red background, white plus)" "above the
 // ladle". What happened shows for a few seconds just above the buttons.
-import { type DataContainer, type Recipe } from '@coquina/core';
+import { type DataContainer, type MealSlot, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
@@ -23,6 +23,13 @@ export const fabIcon = (full: number): number => (shortScreen ? Math.round(full 
 /** Sounds good: a promise of what to tell the person, or null when the app has no cloud (signed out). */
 export type SoundsGood = ((r: Recipe) => Promise<string>) | null;
 
+/** One more row in the + menu (a family recipe's Pull into my box, Remove, approvals). */
+export interface MenuItem {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly run: () => void;
+}
+
 /** The + at the bottom right, above Start cooking. onMessage gets what happened ("Added to favorites.", ...). */
 export function RecipeActions({
   data,
@@ -33,7 +40,11 @@ export function RecipeActions({
   onMessage,
   adapt = null,
   addToFamily = null,
+  shared = null,
 }: {
+  /** A family box recipe (Todd 2026-12-01): Add to a day goes through plan (it shares the recipe so it opens from the
+   * plan); favorite and tags are left out (your own marks, and tags change with Edit); menu rows are added. */
+  shared?: { plan: (recipe: Recipe, day: number, slot: MealSlot) => void; menu: readonly MenuItem[] } | null;
   data: DataContainer;
   recipe: Recipe;
   factor: number;
@@ -92,9 +103,10 @@ export function RecipeActions({
         <View style={[styles.menu, { bottom: modalH !== null && anchorY !== null ? modalH - anchorY + space.sm : space.lg + FAB_SIZE + space.sm, backgroundColor: t.surface }]}>
           <MenuRow icon="calendar_month_rounded" label="Add to a day" onPress={pick(() => setDay(true))} />
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
-          <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
+          {shared === null && <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />}
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
-          <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />
+          {shared === null && <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />}
+          {shared?.menu.map((m) => <MenuRow key={m.label} icon={m.icon} label={m.label} onPress={pick(m.run)} />)}
           {addToFamily !== null && <MenuRow icon="groups_rounded" label="Add to family recipes" onPress={pick(() => void addToFamily(recipe).then(onMessage))} />}
           {adapt !== null && <MenuRow icon="tune_rounded" label="Adapt to my preferences" onPress={pick(adapt)} />}
         </View>
@@ -115,6 +127,7 @@ export function RecipeActions({
               data={data}
               recipe={recipe}
               factor={factor}
+              plan={shared?.plan}
               onDone={(m) => {
                 setDay(false);
                 if (m !== null) onMessage(m);

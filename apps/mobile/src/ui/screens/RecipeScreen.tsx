@@ -1,6 +1,6 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
-import { displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type Recipe, type RecipeAi, type Safety, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
+import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, type DataContainer, type MealSlot, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { useState } from 'react';
@@ -11,7 +11,7 @@ import { BackBar, Button, useRecipePhoto } from '../components';
 import { Checkbox, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
-import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type SoundsGood } from './RecipeActions';
+import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
 import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -25,6 +25,33 @@ export function simplifiedStepsLine(simplified: number, original: number): strin
 const NO_PHOTO = { photo: null, photoRef: null };
 const isStaleSimplification = (simplified: number, original: number): boolean => original >= 4 && simplified >= original;
 
+/**
+ * Todd (2026-12-01): "Family recipe needs to be identical to the me box version". A family box recipe opens on this same
+ * page, with this in place of a recipe of your own. What differs is only what has to:
+ * - your stars, faces, favorite and notes are your own and the family copy carries nobody's, so they aren't shown
+ *   (a line says so: pull it into My box to rate it);
+ * - Edit, Simplify and Remove save to the family box (the owner's straight in, the adder's for the owner's approval;
+ *   anyone else's Simplify shows on screen only); Delete is Remove from family recipes;
+ * - Add to a day shares the recipe so it opens from the plan; the + menu also holds Pull into my box, Remove and, for
+ *   the owner, what waits for approval (Todd: "add remove and owner approval to the plus sign").
+ */
+export interface FamilyRecipeHost {
+  /** The family copy, its photo pointing at the family box photo. */
+  readonly recipe: Recipe;
+  readonly addedByName: string;
+  /** The person who added it, or the family's owner. */
+  readonly canChange: boolean;
+  /** Saves simplified steps to the family copy; says what happened. */
+  saveSimplified(steps: readonly Step[]): Promise<string>;
+  /** Add to a day: on the plan showing, with the recipe shared so it opens from there. */
+  plan(recipe: Recipe, day: number, slot: MealSlot): void;
+  edit(): void;
+  /** Asks first, then takes it out of the family box. */
+  remove(): void;
+  /** Rows for the + menu (Pull into my box, Remove, approvals). */
+  readonly menu: readonly MenuItem[];
+}
+
 export function RecipeScreen({
   data,
   id,
@@ -37,7 +64,10 @@ export function RecipeScreen({
   onAdapt = null,
   soundsGood = null,
   addToFamily = null,
+  family = null,
 }: {
+  /** A family box recipe (FamilyRecipeHost); null = one of your own. */
+  family?: FamilyRecipeHost | null;
   data: DataContainer;
   id: string;
   onBack: () => void;
@@ -58,7 +88,10 @@ export function RecipeScreen({
   addToFamily?: ((r: Recipe) => Promise<string>) | null;
 }) {
   const t = useTheme();
-  const recipe = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
+  const own = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
+  // A family recipe isn't in your box: it is the copy the family box sent, plus a Simplify made on this screen.
+  const [familyRecipe, setFamilyRecipe] = useState<Recipe | null>(family?.recipe ?? null);
+  const recipe = family !== null ? familyRecipe : own;
   const units = useStateFlow(data.settings.unitSystem);
   const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
   const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
@@ -131,7 +164,9 @@ export function RecipeScreen({
     void job
       .then((st) => {
         if (st === null) return failed();
-        data.recipes.setSimplified(id, st);
+        if (family === null) return data.recipes.setSimplified(id, st);
+        setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { simplifiedSteps: st })));
+        if (family.canChange) void family.saveSimplified(st).then(setFlash);
       })
       .catch(failed)
       .finally(() => setSimplifying(false));
@@ -155,7 +190,7 @@ export function RecipeScreen({
   }
 
   const remove = (): void =>
-    Alert.alert('Delete this recipe?', recipe.title, [
+    family !== null ? family.remove() : Alert.alert('Delete this recipe?', recipe.title, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -217,7 +252,14 @@ export function RecipeScreen({
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <About text={recipe.description} />}
 
+          {family !== null && (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>
+              In the family box, added by {family.addedByName}. Your stars, notes and favorite are your own: pull it into My box (the + menu) to keep them.
+            </Text>
+          )}
           {/* Todd (2026-11-30): "Taste" and "Ease of Cooking", the faces in the same columns as the stars. */}
+          {family === null && (
+          <>
           <View style={styles.ratingRow}>
             <Text style={[styles.ratingLabel, { color: t.onSurfaceVariant }]}>Taste</Text>
             <StarRating rating={recipe.rating} size={RATING_SIZE} onRate={(n) => data.recipes.setRating(recipe.id, n)} />
@@ -226,6 +268,8 @@ export function RecipeScreen({
             <Text style={[styles.ratingLabel, { color: t.onSurfaceVariant }]}>Ease of Cooking</Text>
             <EaseRow ease={recipe.easeRating} size={RATING_SIZE} onPick={(e) => data.recipes.setEase(recipe.id, e)} />
           </View>
+          </>
+          )}
           {stats.length > 0 && (
             <View style={styles.statRow}>
               {stats.map(([label, m], i) => (
@@ -344,11 +388,13 @@ export function RecipeScreen({
             {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
             <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />
             {extra?.(recipe)}
-            <Button label="Edit recipe" kind="outlined" onPress={onEdit} />
+            {(family === null || family.canChange) && <Button label="Edit recipe" kind="outlined" onPress={family !== null ? family.edit : onEdit} />}
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
-            <Pressable onPress={remove} accessibilityRole="button" style={{ paddingVertical: space.md }}>
-              <Text style={{ color: t.error }}>Delete recipe</Text>
-            </Pressable>
+            {(family === null || family.canChange) && (
+              <Pressable onPress={remove} accessibilityRole="button" style={{ paddingVertical: space.md }}>
+                <Text style={{ color: t.error }}>{family !== null ? 'Remove from family recipes' : 'Delete recipe'}</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -364,7 +410,17 @@ export function RecipeScreen({
       {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
       <View style={styles.fabs} pointerEvents="box-none">
-        <RecipeActions data={data} recipe={recipe} factor={factor} soundsGood={soundsGood} share={share} onMessage={setFlash} adapt={advanced && !adaptOff ? onAdapt : null} addToFamily={addToFamily} />
+        <RecipeActions
+          data={data}
+          recipe={recipe}
+          factor={factor}
+          soundsGood={soundsGood}
+          share={share}
+          onMessage={setFlash}
+          adapt={advanced && !adaptOff && family === null ? onAdapt : null}
+          addToFamily={family === null ? addToFamily : null}
+          shared={family === null ? null : { plan: family.plan, menu: family.menu }}
+        />
         {steps.length > 0 && (
           <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
             <Icon name="soup_kitchen_rounded" size={fabIcon(40)} color={t.onPrimary} />

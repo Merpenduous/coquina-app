@@ -20,7 +20,7 @@ export function planDayLabel(day: number, today: number): string {
   return `${DAYS[(((day + 4) % 7) + 7) % 7]}, ${MONTHS[d.month - 1]} ${d.dayOfMonth}`;
 }
 
-export function AddToDay({ data, recipe, factor, onDone }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (message: string | null) => void }) {
+export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (message: string | null) => void; /** A family box recipe: puts it on the plan and shares it (FamilyService.planRecipe). */ plan?: (recipe: Recipe, day: number, slot: MealSlot) => void }) {
   const t = useTheme();
   const today = LocalDate.now().toEpochDay();
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today, today + 13, cb), [], [data, today]);
@@ -33,7 +33,8 @@ export function AddToDay({ data, recipe, factor, onDone }: { data: DataContainer
   const add = (): void => {
     if (alsoList !== alsoListSaved) data.settings.setAddToDayAlsoList(alsoList);
     for (const old of taken) data.plan.delete(old.id);
-    data.plan.upsert(planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot }));
+    if (plan !== undefined) plan(recipe, day, slot);
+    else data.plan.upsert(planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot }));
     let message = `Added to ${MealSlots.label(slot).toLowerCase()} on ${planDayLabel(day, today)}`;
     if (alsoList) {
       const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
