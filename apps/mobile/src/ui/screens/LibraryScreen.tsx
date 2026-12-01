@@ -14,6 +14,8 @@ import {
   type FamilyBoxItem,
   type FamilyBoxMember,
   type AddSummary,
+  type CourtCard,
+  FoodCourtCards,
   type PendingFamilyRecipe,
   GroupsRepository,
   LIBRARY_SORTS,
@@ -87,8 +89,9 @@ export function LibraryScreen({
   onGroupAdd,
   onFoodCourt,
 }: {
-  /** Rate (Todd 2026-12-01, first built as Food "Court"): beside the sort, shown when there are shared recipes to rate. */
-  onFoodCourt?: () => void;
+  /** Rate (Todd 2026-12-01, first built as Food "Court"): beside the sort. Hands over the box showing, in the tab's
+   * order, as cards; the Rate screen takes "the next 15 things that don't have a star rating". */
+  onFoodCourt?: (cards: readonly CourtCard[], boxName: string) => void;
   /** Your own marks on family and group recipes (the tiles show your stars and heart, as in My box). */
   sharedMarks?: SharedMarks | null;
   myUid?: string | null;
@@ -258,6 +261,24 @@ export function LibraryScreen({
     [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
   );
   const [sortMenu, setSortMenu] = useState(false);
+  // Todd (2026-12-01): "for Rate, just put the next 15 things in that don't have a star rating": the box showing, in
+  // the order shown (so a search or filter narrows it too). The tiles already carry the person's own stars.
+  const rateBoxName = isFamily ? 'the family box' : box.isGroup ? box.name : 'My box';
+  const openRate = (): void => {
+    if (onFoodCourt === undefined) return;
+    const byId = new Map(shared.map((g) => [g.recipe.id, g]));
+    const cards: CourtCard[] = [];
+    for (const r of shown) {
+      if (isFamily) {
+        const item = familyByKey.get(r.id);
+        if (item !== undefined) cards.push(FoodCourtCards.family(fid, item, r));
+      } else if (box.isGroup) {
+        const g = byId.get(r.id);
+        if (g !== undefined) cards.push(FoodCourtCards.group(box.id, box.name, g, r));
+      } else cards.push(FoodCourtCards.own(r));
+    }
+    onFoodCourt(cards, rateBoxName);
+  };
   // Todd (2026-12-01): "add remove and owner approval to the plus sign". On the family box the owner's + also offers
   // what waits for approval; everyone else's (and the owner's with nothing waiting) goes straight to adding.
   const familyOwner = useStateFlow(familyBox?.isOwner ?? NOT_ACTIVE);
@@ -329,8 +350,8 @@ export function LibraryScreen({
         </Pressable>
         {/* Todd (2026-12-01): "drop the icon, and put it in line with recent and just call it 'Rate'": swipe through
             recipes from your family and groups, 15 votes a day. */}
-        {onFoodCourt !== undefined && sharedBoxes.length > 0 && !selecting && (
-          <Pressable onPress={onFoodCourt} accessibilityRole="button" accessibilityLabel="Rate recipes from your family and groups" hitSlop={8} style={styles.sortButton}>
+        {onFoodCourt !== undefined && !selecting && (
+          <Pressable onPress={openRate} accessibilityRole="button" accessibilityLabel={`Rate recipes in ${rateBoxName} that have no stars yet`} hitSlop={8} style={styles.sortButton}>
             <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>Rate</Text>
           </Pressable>
         )}

@@ -30,13 +30,13 @@ class FakeRemote implements FoodCourtRemote {
   }
 }
 
-test('cards come from the family box and groups, never your own, with their box and who added them', () => {
-  const fam = FoodCourtCards.fromFamily('F', [famItem('a1', 'Soup', 'ann'), famItem('a2', 'Mine', 'me', 'Me')], 'me');
-  expect(fam.map((c) => [c.key, c.recipe.title, c.from, c.by])).toEqual([['f_F_a1', 'Soup', 'Family box', 'Ann']]);
-  const grp = FoodCourtCards.fromGroup('G', 'Book club', [groupRecipe('G', recipe('r1', 'Pie'), 'bob', { ownerName: 'Bob' }), groupRecipe('G', recipe('r2', 'My pie'), 'me')], 'me');
-  expect(grp.map((c) => [c.key, c.from, c.by, c.source.kind])).toEqual([['g_G_r1', 'Book club', 'Bob', 'group']]);
+test('cards: your own, a family box recipe and a group recipe, each with its box and who added it', () => {
+  expect(FoodCourtCards.own(recipe('r0', 'Toast'))).toMatchObject({ key: 'm_r0', from: 'My box', by: null, source: { kind: 'own' } });
+  const fam = FoodCourtCards.family('F', famItem('a1', 'Soup', 'ann'));
+  expect([fam.key, fam.recipe.title, fam.from, fam.by, fam.source.kind]).toEqual(['f_F_a1', 'Soup', 'Family box', 'Ann', 'family']);
+  const grp = FoodCourtCards.group('G', 'Book club', groupRecipe('G', recipe('r1', 'Pie'), 'bob', { ownerName: 'Bob' }), recipe('r1', 'Pie', { rating: 4 }));
+  expect([grp.key, grp.from, grp.by, grp.source.kind, grp.recipe.rating]).toEqual(['g_G_r1', 'Book club', 'Bob', 'group', 4]);
 });
-
 test('summary facts and the ingredient line use only what is stored', () => {
   const r = recipe('x', 'Stew', {
     prepMinutes: 20,
@@ -51,13 +51,13 @@ test('summary facts and the ingredient line use only what is stored', () => {
   expect(FoodCourtCards.ingredientLine(recipe('y', 'Toast'))).toBeNull();
 });
 
-test('the deck drops judged and repeated cards and keeps one order all day', () => {
-  const cards = FoodCourtCards.fromFamily('F', ['a', 'b', 'c', 'd', 'e'].map((i) => famItem(i, i.toUpperCase(), 'ann')), 'me');
-  const deck = FoodCourtCards.deck([...cards, cards[0]!], new Set(['f_F_c']), DAY);
-  expect(deck.map((c) => c.key).sort()).toEqual(['f_F_a', 'f_F_b', 'f_F_d', 'f_F_e']);
-  expect(FoodCourtCards.deck(cards, new Set(['f_F_c']), DAY).map((c) => c.key)).toEqual(deck.map((c) => c.key));
+test('the deck is the next unrated ones in the order given, leaving out voted and repeated cards, up to the limit', () => {
+  const rs = ['a', 'b', 'c', 'd', 'e', 'f'].map((i) => recipe(i, i.toUpperCase(), { rating: i === 'b' ? 3 : null }));
+  const cards = rs.map(FoodCourtCards.own);
+  expect(FoodCourtCards.deck([...cards, cards[0]!], new Set(['m_c']), 15).map((c) => c.key)).toEqual(['m_a', 'm_d', 'm_e', 'm_f']);
+  expect(FoodCourtCards.deck(cards, new Set(), 2).map((c) => c.key)).toEqual(['m_a', 'm_c']);
+  expect(FoodCourtCards.deck(cards, new Set(), 0)).toEqual([]);
 });
-
 test('day docs: ids, reading, counting today, and judged cards within the memory window', () => {
   expect(CourtDays.idOf(DAY)).toBe('2026-12-01');
   expect(CourtDays.sinceId(DAY)).toBe('2026-09-03');
@@ -100,7 +100,7 @@ test('fifteen votes a day per person, shared across phones through the day doc; 
   today = DAY + 1;
   expect(court.left()).toBe(FOOD_COURT_DAILY_VOTES);
   // Yesterday's verdicts still keep those cards out.
-  const cards = FoodCourtCards.fromFamily('F', [famItem('a', 'A', 'bob')], 'ann');
+  const cards = [FoodCourtCards.family('F', famItem('a', 'A', 'bob'))];
   court.vote('f_F_a', 'down');
   expect(court.deck(cards)).toEqual([]);
   h.close();

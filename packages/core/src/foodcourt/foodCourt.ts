@@ -1,5 +1,6 @@
-// Food "Court" (Todd, 2026-12-01; he asked for the name written with the quotes): a court that judges food. Short summaries of recipes from the boxes the person shares
-// (the family box and each group's box), one at a time; swipe up if it sounds good, down if not; 15 votes a day each.
+// Rate (Todd, 2026-12-01; first built as Food "Court"): short summaries of recipes, one at a time; swipe up if it sounds
+// good, down if not; 15 votes a day each. The cards are "the next 15 things that don't have a star rating" in the box
+// showing on the Recipes tab (My box, the family box or a group's), in that tab's order.
 //
 // What a vote records:
 // - Every vote: users/{uid}/foodCourt/{yyyy-mm-dd}.votes.{cardKey} = 'up' | 'down' (the person's own folder, which
@@ -9,7 +10,7 @@
 //   The app does that part; this file only keeps the verdicts.
 //
 // Summaries come from data already on the phone (title, photo, time, servings, tags, ingredient names): no AI call.
-// Cards are built from the sources below; a new source is one more builder here, nothing else changes.
+// A swipe doesn't set stars (those stay "how was it once made"); the day doc's verdict keeps a voted card out instead.
 import type { Closeable } from '../cooktogether/cookTogether';
 import type { FamilyBoxItem } from '../family/familyBox';
 import { FamilyBoxLists } from '../family/familyBox';
@@ -27,11 +28,12 @@ export const FOOD_COURT_MEMORY_DAYS = 90;
 export type Verdict = 'up' | 'down';
 
 export type CourtSource =
+  | { readonly kind: 'own' }
   | { readonly kind: 'family'; readonly item: FamilyBoxItem }
   | { readonly kind: 'group'; readonly groupId: string; readonly shared: GroupRecipe };
 
 export interface CourtCard {
-  /** The shared-marks key of the recipe in its box (f_<family>_<id> or g_<group>_<id>). */
+  /** m_<id> for your own, else the shared-marks key of the recipe in its box (f_<family>_<id> or g_<group>_<id>). */
   readonly key: string;
   /** What the card shows (for the family box, the titles-list recipe: no steps or amounts). */
   readonly recipe: Recipe;
@@ -55,47 +57,36 @@ export class FoodCourtLimitError extends Error {
   }
 }
 
-/** FNV-1a, for an order that stays put all day and changes the next. */
-function hash(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h;
-}
-
 const minutesOf = (r: Recipe): number | null => {
   const m = r.totalMinutes ?? (r.prepMinutes !== null || r.cookMinutes !== null ? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) : null);
   return m === null || m <= 0 ? null : m;
 };
 
 export const FoodCourtCards = {
-  /** The family box's recipes, leaving out the ones the person put there themselves. */
-  fromFamily(familyId: string, items: readonly FamilyBoxItem[], myUid: string | null): CourtCard[] {
-    return items
-      .filter((it) => myUid === null || it.entry.by !== myUid)
-      .map((item) => ({
-        key: SharedMarkKeys.family(familyId, item.key),
-        recipe: FamilyBoxLists.tileRecipe(item),
-        from: 'Family box',
-        by: item.addedByName,
-        source: { kind: 'family', item },
-      }));
-  },
+  // Todd (2026-12-01): "for Rate, just put the next 15 things in that don't have a star rating". The cards are the box
+  // showing on the Recipes tab, in its order; `shown` is the recipe as the tab shows it, carrying the person's own stars
+  // (their own rating, their marks on a family recipe, their vote on a group's), which is what "no star rating" reads.
 
-  /** A group's shared recipes, leaving out the ones the person shared themselves. */
-  fromGroup(groupId: string, groupName: string, shared: readonly GroupRecipe[], myUid: string | null): CourtCard[] {
-    return shared
-      .filter((g) => myUid === null || g.ownerUid !== myUid)
-      .map((g) => ({
-        key: SharedMarkKeys.group(groupId, g.recipe.id),
-        recipe: g.recipe,
-        from: groupName,
-        by: g.ownerName,
-        source: { kind: 'group', groupId, shared: g },
-      }));
-  },
+  /** One of the person's own recipes. */
+  own: (r: Recipe): CourtCard => ({ key: `m_${r.id}`, recipe: r, from: 'My box', by: null, source: { kind: 'own' } }),
+
+  /** A family box recipe (shown: its tile, with the person's own marks; defaults to the plain tile). */
+  family: (familyId: string, item: FamilyBoxItem, shown: Recipe = FamilyBoxLists.tileRecipe(item)): CourtCard => ({
+    key: SharedMarkKeys.family(familyId, item.key),
+    recipe: shown,
+    from: 'Family box',
+    by: item.addedByName,
+    source: { kind: 'family', item },
+  }),
+
+  /** A group's recipe (shown: with the person's own vote as its stars; defaults to the shared copy). */
+  group: (groupId: string, groupName: string, g: GroupRecipe, shown: Recipe = g.recipe): CourtCard => ({
+    key: SharedMarkKeys.group(groupId, g.recipe.id),
+    recipe: shown,
+    from: groupName,
+    by: g.ownerName,
+    source: { kind: 'group', groupId, shared: g },
+  }),
 
   /** The short facts under the title: time, servings, up to two tags. */
   facts(r: Recipe): string[] {
@@ -129,11 +120,17 @@ export const FoodCourtCards = {
     return rest > 0 ? `${line} and ${rest} more` : line;
   },
 
-  /** The cards still to judge: one per key, judged ones left out, in today's order. */
-  deck(cards: readonly CourtCard[], judged: ReadonlySet<string>, epochDay: number): CourtCard[] {
-    const byKey = new Map<string, CourtCard>();
-    for (const c of cards) if (!judged.has(c.key) && !byKey.has(c.key)) byKey.set(c.key, c);
-    return [...byKey.values()].sort((a, b) => hash(`${epochDay}|${a.key}`) - hash(`${epochDay}|${b.key}`) || (a.key < b.key ? -1 : 1));
+  /** The next ones to rate, in the order given: no star rating, not voted on lately, one per key, at most `limit`. */
+  deck(cards: readonly CourtCard[], judged: ReadonlySet<string>, limit: number): CourtCard[] {
+    const out: CourtCard[] = [];
+    const seen = new Set<string>();
+    for (const c of cards) {
+      if (out.length >= limit) break;
+      if (c.recipe.rating !== null || judged.has(c.key) || seen.has(c.key)) continue;
+      seen.add(c.key);
+      out.push(c);
+    }
+    return out;
   },
 };
 
@@ -255,10 +252,10 @@ export class FoodCourt {
     return CourtDays.left(this.daysFlow.value, this.today());
   }
 
-  /** What is still to judge out of these cards. */
+  /** The next ones to rate out of these cards: as many as today's votes left (Todd: "the next 15"). */
   deck(cards: readonly CourtCard[]): CourtCard[] {
     const day = this.today();
-    return FoodCourtCards.deck(cards, CourtDays.judged(this.daysFlow.value, day), day);
+    return FoodCourtCards.deck(cards, CourtDays.judged(this.daysFlow.value, day), CourtDays.left(this.daysFlow.value, day));
   }
 
   /** Records a vote: shown at once, saved in the background. Throws FoodCourtLimitError past today's 15. */
