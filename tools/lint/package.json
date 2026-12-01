@@ -1,0 +1,14 @@
+{
+  "name": "coquina-lint",
+  "private": true,
+  "description": "ESLint + Prettier for the app and core (audit item 13). Its own lock, so the app's package-lock (and the over-the-air runtime) never changes for a lint tool.",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "typescript-eslint": "^8.74.0",
+    "typescript": "~6.0.3"
+  }
+}
