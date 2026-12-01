@@ -8,6 +8,7 @@ import {
   IngredientFormatter,
   LocalDate,
   MealWishes,
+  wishVotes,
   type DataContainer,
   type FamilyBox,
   type FamilyBoxItem,
@@ -63,33 +64,36 @@ export function FamilyToggle({ family }: { family: FamilyService }) {
   );
 }
 
-/** The family's "Sounds good" wishes not on a day yet, each to put on one (Dinner) or drop. */
+/** The family's "Sounds good" wishes not on a day yet: one row per recipe with its votes (Todd, 2026-12-01: "consider
+ * people to have voted on it"), most votes first, each to put on a day (Dinner) or drop. */
 export function FamilyWishes({ family }: { family: FamilyService }) {
   const t = useTheme();
   const routed = useStateFlow(family.routed);
-  const wishes = useStateFlow(family.wishes).filter((w) => !MealWishes.planned(w));
-  const [planning, setPlanning] = useState<MealWish | null>(null);
-  if (routed === null || wishes.length === 0) return null;
+  const votes = wishVotes(useStateFlow(family.wishes));
+  const [planning, setPlanning] = useState<string | null>(null);
+  if (routed === null || votes.length === 0) return null;
   const today = LocalDate.now().toEpochDay();
   const label = (day: number): string => planDayLabel(day, today).split(',')[0]!;
   return (
     <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
       <Text style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>Sounds good</Text>
-      {wishes.map((w) => (
-        <View key={w.id} style={{ gap: space.xs }}>
+      {votes.map((v) => (
+        <View key={v.recipeId} style={{ gap: space.xs }}>
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: t.onSurface }}>{w.title}</Text>
-              {w.wishedByName !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{w.wishedByName}</Text>}
+              <Text style={{ color: t.onSurface }}>{v.title}</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                {v.voters.length === 1 ? '1 vote' : `${v.voters.length} votes`} · {v.voters.join(', ')}
+              </Text>
             </View>
-            <Pressable onPress={() => setPlanning(planning?.id === w.id ? null : w)} accessibilityRole="button" hitSlop={8}>
+            <Pressable onPress={() => setPlanning(planning === v.recipeId ? null : v.recipeId)} accessibilityRole="button" hitSlop={8}>
               <Text style={{ color: t.primary, fontWeight: '600' }}>Add to a day</Text>
             </Pressable>
-            <Pressable onPress={() => void family.dropWish(w)} accessibilityRole="button" accessibilityLabel="Not this time" hitSlop={8}>
+            <Pressable onPress={() => void Promise.all(v.wishes.map((w) => family.dropWish(w)))} accessibilityRole="button" accessibilityLabel="Not this time" hitSlop={8}>
               <Icon name="close_rounded" size={20} color={t.onSurfaceVariant} />
             </Pressable>
           </View>
-          {planning?.id === w.id && (
+          {planning === v.recipeId && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.row}>
               {Array.from({ length: 7 }, (_, i) => today + i).map((day) => (
                 <Chip
@@ -97,7 +101,7 @@ export function FamilyWishes({ family }: { family: FamilyService }) {
                   label={label(day)}
                   onPress={() => {
                     setPlanning(null);
-                    void family.planWish(w, day, 'DINNER');
+                    void family.planWishes(v.wishes, day, 'DINNER');
                   }}
                 />
               ))}
@@ -182,8 +186,12 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
  * are in the family), shown to look at; "Pull into my box" saves your own copy, photo included, an independent recipe.
  * The person who added it, or the family's owner, can remove it from the family box. */
-export function FamilyBoxRecipeScreen({ data, familyBox, item, myUid, isOwner, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void }) {
+export function FamilyBoxRecipeScreen({ data, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn }: { data: DataContainer; familyBox: FamilyBox; family?: FamilyService; item: FamilyBoxItem; myUid: string | null; isOwner: boolean; onBack: () => void; onOpenOwn: (id: string) => void }) {
   const t = useTheme();
+  // Todd (2026-12-01): a family recipe works like your own: Sounds good (a vote) and Add to a day.
+  const [flash, setFlash] = useState<string | null>(null);
+  const [dayPick, setDayPick] = useState(false);
+  const today = LocalDate.now().toEpochDay();
   const canRemove = isOwner || (myUid !== null && item.entry.by === myUid);
   const remove = (): void =>
     Alert.alert('Remove from family recipes?', "It leaves the family box for everyone. Copies people already pulled into their own boxes stay.", [
@@ -239,6 +247,27 @@ export function FamilyBoxRecipeScreen({ data, familyBox, item, myUid, isOwner, o
           <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
           {r.description.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{r.description}</Text>}
           <Button label={pulling ? 'Pulling…' : 'Pull into my box'} onPress={pull} />
+          {family !== undefined && (
+            <View style={styles.row}>
+              <Button label="Sounds good" kind="outlined" onPress={() => void soundsGood(family, r).then(setFlash)} />
+              <Button label="Add to a day" kind="outlined" onPress={() => setDayPick(!dayPick)} />
+            </View>
+          )}
+          {family !== undefined && dayPick && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.row}>
+              {Array.from({ length: 7 }, (_, i) => today + i).map((day) => (
+                <Chip
+                  key={day}
+                  label={planDayLabel(day, today).split(',')[0]!}
+                  onPress={() => {
+                    setDayPick(false);
+                    void family.planRecipe(r, day, 'DINNER').then((e) => setFlash(e === null ? 'Join a family to plan with it.' : `On the family's plan for ${planDayLabel(day, today)}.`));
+                  }}
+                />
+              ))}
+            </ScrollView>
+          )}
+          {flash !== null && <Text style={{ color: t.primary, fontWeight: '600' }}>{flash}</Text>}
           {same && <Text style={{ color: t.onSurfaceVariant }}>You already have a recipe called this. Pulling adds another copy.</Text>}
           <Text style={{ color: t.onSurfaceVariant }}>Added by {item.addedByName}.{item.entry.ph ? ' Its photo comes along.' : ''}</Text>
           {canRemove && <Button label="Remove from family recipes" kind="outlined" onPress={remove} />}

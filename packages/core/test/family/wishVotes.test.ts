@@ -1,0 +1,19 @@
+// Todd (2026-12-01): "Sounds good" counts as votes: one row per recipe, each member once, most votes first.
+import { expect, test } from 'vitest';
+import { mealWish, wishVotes } from '../../src/family/family';
+
+test('wishVotes groups waiting wishes by recipe, counts each member once, most votes first; planned ones are left out', () => {
+  const ws = [
+    mealWish('1', 'soup', 'Soup', 'ann', { wishedByName: 'Ann', wishedAt: 1 }),
+    mealWish('2', 'pie', 'Pie', 'ann', { wishedByName: 'Ann', wishedAt: 2 }),
+    mealWish('3', 'pie', 'Pie', 'bob', { wishedByName: 'Bob', wishedAt: 3 }),
+    mealWish('4', 'pie', 'Pie', 'bob', { wishedByName: 'Bob', wishedAt: 4 }),
+    mealWish('5', 'stew', 'Stew', 'cat', { wishedByName: 'Cat', wishedAt: 5, plannedFor: 20000 }),
+  ];
+  const v = wishVotes(ws);
+  expect(v.map((x) => [x.recipeId, x.voters])).toEqual([
+    ['pie', ['Ann', 'Bob']],
+    ['soup', ['Ann']],
+  ]);
+  expect(v[0]!.wishes.length).toBe(3);
+});

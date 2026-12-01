@@ -233,6 +233,33 @@ export const mealWish = (
   planEntryId: f.planEntryId ?? null,
 });
 
+/** Todd (2026-12-01): "Sounds good" counts as votes. Waiting wishes grouped by recipe, most votes first. */
+export interface WishVotes {
+  readonly recipeId: string;
+  readonly title: string;
+  readonly wishes: readonly MealWish[];
+  /** One name per member who voted. */
+  readonly voters: readonly string[];
+}
+
+export function wishVotes(wishes: readonly MealWish[]): WishVotes[] {
+  const by = new Map<string, MealWish[]>();
+  for (const w of wishes) {
+    if (w.plannedFor !== null) continue;
+    const list = by.get(w.recipeId) ?? [];
+    list.push(w);
+    by.set(w.recipeId, list);
+  }
+  const out: WishVotes[] = [];
+  for (const [recipeId, ws] of by) {
+    const seen = new Set<string>();
+    const voters: string[] = [];
+    for (const w of ws) if (!seen.has(w.wishedBy)) (seen.add(w.wishedBy), voters.push(w.wishedByName !== '' ? w.wishedByName : 'Someone'));
+    out.push({ recipeId, title: ws[0]!.title, wishes: ws, voters });
+  }
+  return out.sort((a, b) => b.voters.length - a.voters.length || Math.max(...b.wishes.map((w) => w.wishedAt)) - Math.max(...a.wishes.map((w) => w.wishedAt)));
+}
+
 export const MealWishes = {
   planned: (w: MealWish): boolean => w.plannedFor !== null,
   /** Every field (the per-field _ts and isDeleted are added by the remote). */
