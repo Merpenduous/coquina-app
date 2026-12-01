@@ -463,7 +463,12 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
   const [open, setOpen] = useState<Record<string, boolean>>({ Ingredient: false, Tags: false });
   const isOpen = (title: string): boolean => open[title] ?? true;
   const toggle = (f: RecipeFilter): void => setQuery(RecipeSearchQueries.toggle(query, f));
-  const clearAll = (): void => setQuery({ ...query, filters: query.filters.filter((f) => f.kind === 'Favorites') });
+  // Todd (2026-12-01): Clear all also empties the search box and closes the sheet. Favorites (the heart on the main
+  // row, not in this sheet) stays as it was.
+  const clearAll = (): void => {
+    setQuery({ ...query, text: '', filters: query.filters.filter((f) => f.kind === 'Favorites') });
+    onClose();
+  };
   const one = (f: RecipeFilter): FilterChipUi => ({ filter: f, label: '', selected: RecipeSearchQueries.has(query, f) });
   const easeChips: FilterChipUi[] = [...EASE_LEVELS].reverse().map((l) => ({ ...one(RecipeFilters.ease(l)), label: EaseLevels.label(l) }));
   const timeChips: FilterChipUi[] = TIME_BUCKETS.map((b) => ({ ...one(RecipeFilters.time(b)), label: `${TimeBuckets.label(b)} (${TimeBuckets.note(b).toLowerCase()})` }));
