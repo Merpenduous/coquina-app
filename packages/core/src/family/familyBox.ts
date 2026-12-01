@@ -11,6 +11,7 @@ import { SyncMappers } from '../data/syncOutboxWriter';
 import { newId } from '../grocery/merger';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { copyRecipe, MY_BOX, recipe as makeRecipe, type Recipe } from '../model/models';
+import { ingredient } from '../model/units';
 import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
 import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
@@ -26,6 +27,10 @@ export interface BoxEntry {
   readonly ph: boolean;
   /** Who added it. */
   readonly by: string | null;
+  /** Ingredient names (up to 20), for search by ingredient and the protein filter. Empty in an old index. */
+  readonly g?: readonly string[];
+  /** When it was added (ms), for the Recent sort; null in an old index. */
+  readonly a?: number | null;
 }
 
 export interface FamilyBoxItem {
@@ -52,6 +57,8 @@ export interface PendingFamilyRecipe {
   readonly submittedByName: string;
   readonly move: boolean;
   readonly ph: boolean;
+  /** A change to a recipe already in the family box (not a new one). */
+  readonly edit?: boolean;
 }
 
 export interface DecideResult {
@@ -108,6 +115,8 @@ export interface FamilyBoxRemote {
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
+  /** Edit one in place (the adder or the owner): the owner's goes straight in, the adder's waits for the owner. */
+  update(familyId: string, id: string, fields: Record<string, unknown>): Promise<'updated' | 'pending'>;
   fetchRecipe(familyId: string, id: string, photo: boolean): Promise<FetchedFamilyRecipe>;
   exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown> }[]; next: string | null }>;
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
@@ -155,15 +164,18 @@ export const FamilyBoxLists = {
       s: n(e['s']),
       ph: e['ph'] === true,
       by: typeof e['by'] === 'string' ? e['by'] : null,
+      g: Array.isArray(e['g']) ? (e['g'] as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+      a: n(e['a']),
     };
   },
 
-  /** Everything in the family box, by title, with who added it. */
+  /** Everything in the family box, newest added first (the Recipes tab's Recent sort keeps this order), then by
+   * title, with who added it. */
   items(entries: readonly BoxEntry[], family: Family): FamilyBoxItem[] {
     const names = new Map(family.members.map((m) => [m.uid, m.name]));
     return entries
       .map((entry) => ({ key: entry.i, entry, addedByName: (entry.by !== null ? names.get(entry.by) : undefined) ?? 'a former member' }))
-      .sort((a, b) => a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
+      .sort((a, b) => (b.entry.a ?? 0) - (a.entry.a ?? 0) || a.entry.t.localeCompare(b.entry.t, undefined, { sensitivity: 'base' }) || (a.key < b.key ? -1 : 1));
   },
 
   members(entries: readonly BoxEntry[], family: Family): FamilyBoxMember[] {
@@ -172,9 +184,18 @@ export const FamilyBoxLists = {
     return family.members.map((m) => ({ uid: m.uid, name: m.name, count: counts.get(m.uid) ?? null }));
   },
 
-  /** A minimal Recipe for the Recipes grid and its search. */
+  /** A minimal Recipe for the Recipes grid and its search (title, tags and ingredient names, so search by ingredient
+   * and the protein filter work as in My box). */
   tileRecipe(item: FamilyBoxItem): Recipe {
-    return makeRecipe(item.key, item.entry.t, { tags: item.entry.tg, totalMinutes: item.entry.m, servings: item.entry.s });
+    const at = item.entry.a ?? 0;
+    return makeRecipe(item.key, item.entry.t, {
+      tags: item.entry.tg,
+      totalMinutes: item.entry.m,
+      servings: item.entry.s,
+      ingredients: (item.entry.g ?? []).map((name) => ingredient(name, { name })),
+      createdAt: at,
+      updatedAt: at,
+    });
   },
 
   /** The person's own recipe as Firestore data for the family box (the server drops their own marks again). */
@@ -519,6 +540,16 @@ export class FamilyBox {
 
   async remove(item: FamilyBoxItem): Promise<void> {
     await this.d.remote.remove(this.fid(), [item.entry.i]);
+  }
+
+  /** Todd (2026-12-01: "the family recipe box should function just like the personal one"): the person who added it,
+   * or the owner, edits a family recipe in place (same id). The owner's change goes straight in; anyone else's waits
+   * for the owner's approval, like an add. Photos aren't changed here. */
+  async update(item: FamilyBoxItem, edited: Recipe): Promise<'updated' | 'pending'> {
+    const fields = FamilyBoxLists.fieldsOf(copyRecipe(edited, { photoRef: null }));
+    const out = await this.d.remote.update(this.fid(), item.entry.i, fields);
+    if (out === 'pending') void this.refreshPending();
+    return out;
   }
 
   /** One family recipe, to look at before pulling it. */

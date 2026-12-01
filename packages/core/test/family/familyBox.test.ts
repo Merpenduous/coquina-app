@@ -12,7 +12,8 @@ const fam = (...uids: string[]): Family => family('f1', 'Clarks', uids.map((u) =
 const entry = (i: string, t: string, by: string | null): BoxEntry => ({ i, t, tg: [], m: null, s: null, ph: false, by });
 
 test('entryFrom, items (by title, with who added it), members', () => {
-  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob' });
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob', g: [], a: null });
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', g: ['onion', 2], a: 99 })).toMatchObject({ g: ['onion'], a: 99 });
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: ' ' })).toBeNull();
   const es = [entry('1', 'zucchini', 'bob'), entry('2', 'Apple pie', 'gone'), entry('3', 'Mine', 'ann')];
   expect(FamilyBoxLists.items(es, fam('ann', 'bob')).map((x) => [x.key, x.addedByName])).toEqual([
@@ -79,6 +80,12 @@ class FakeRemote implements FamilyBoxRemote {
     return rs.map((r) => ({ outcome: this.outcomes(String(r.fields['title'])), id: 'x' }));
   }
   async remove(): Promise<void> {}
+  updates: { id: string; fields: Record<string, unknown> }[] = [];
+  updateOutcome: 'updated' | 'pending' = 'updated';
+  async update(_f: string, id: string, fields: Record<string, unknown>): Promise<'updated' | 'pending'> {
+    this.updates.push({ id, fields });
+    return this.updateOutcome;
+  }
   async fetchRecipe(): Promise<FetchedFamilyRecipe> {
     return { fields: { title: 'Soup', steps: [{ text: 'Cook' }] }, photoJpeg: new Uint8Array([1]), addedBy: 'bob' };
   }
@@ -125,6 +132,29 @@ function setup(mine: Recipe[]) {
   fb.start();
   return { remote, box, fb, added, txs: () => txs };
 }
+
+test('items: newest added first (old entries without a time after, by title); tiles carry ingredient names and the time', () => {
+  const es: BoxEntry[] = [{ ...entry('1', 'Old b', 'ann') }, { ...entry('2', 'Newer', 'ann'), a: 200, g: ['chicken'] }, { ...entry('3', 'New', 'ann'), a: 100 }, { ...entry('4', 'Old a', 'ann') }];
+  const items = FamilyBoxLists.items(es, fam('ann'));
+  expect(items.map((x) => x.entry.t)).toEqual(['Newer', 'New', 'Old a', 'Old b']);
+  const tile = FamilyBoxLists.tileRecipe(items[0]!);
+  expect([tile.ingredients.map((i) => i.name), tile.createdAt]).toEqual([['chicken'], 200]);
+});
+
+test('update: the edited recipe goes up without a phone photo ref; a pending answer re-reads what waits', async () => {
+  const s = setup([]);
+  const item = FamilyBoxLists.items([entry('box1', 'Soup', 'ann')], fam('ann'))[0]!;
+  const edited = recipe('box1', 'Better soup', { photoRef: 'users/ann/recipes/r/abc.jpg', notes: 'mine' });
+  expect(await s.fb.update(item, edited)).toBe('updated');
+  expect(s.remote.updates[0]!.id).toBe('box1');
+  expect(s.remote.updates[0]!.fields['title']).toBeDefined();
+  expect(JSON.stringify(s.remote.updates[0]!.fields)).not.toContain('abc.jpg');
+  s.remote.updateOutcome = 'pending';
+  s.remote.pendingList = [{ id: 'box1', title: 'Better soup', submittedBy: 'ann', submittedByName: 'ANN', move: false, ph: false, edit: true }];
+  expect(await s.fb.update(item, edited)).toBe('pending');
+  await new Promise((r) => setTimeout(r, 0));
+  expect(s.fb.pending.value.map((p) => p.edit)).toEqual([true]);
+});
 
 test("starting takes down the first version's titles list of this person's box", () => {
   const s = setup([]);
