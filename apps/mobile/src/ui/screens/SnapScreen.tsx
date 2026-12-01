@@ -122,7 +122,7 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
       } catch {
         original = null;
       }
-      onDraft(copyRecipe(draftToRecipe(got.draft), { photo: original, notes: got.notes }));
+      onDraft(copyRecipe(draftToRecipe(got.draft, { sourceName: got.sourceName, tags: got.tags }), { photo: original, notes: got.notes, courses: got.courses }));
     } finally {
       setBusy(false);
     }
