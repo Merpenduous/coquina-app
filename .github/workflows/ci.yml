@@ -29,6 +29,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
+      - run: npm run lint
 
   ios-project:
     # Expo will not generate the iOS project on Windows, where the app is written. This proves on every push that the
