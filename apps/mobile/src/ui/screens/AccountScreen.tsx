@@ -24,6 +24,7 @@ import { VoiceSettings } from './VoiceSettings';
 import { strengthLabel, strengthOf } from './SimplifyMenu';
 import { BlockedPeopleSection } from '../safetyUi';
 import { Icon } from '../icons';
+import { DefaultBoxRow } from './DefaultBoxRow';
 
 /** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
  * It used to say "2.0.0 (1000)" whatever was installed, which hid whether a phone was on a build that takes updates.
@@ -169,6 +170,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
             <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
+        {cloud !== null && user !== null && <DefaultBoxRow data={data} cloud={cloud} />}
         <Pressable onPress={() => setExportOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPORT_LABEL}</Text>
