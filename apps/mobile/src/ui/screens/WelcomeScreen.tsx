@@ -13,6 +13,8 @@ import {
   type AuthService,
   type DataContainer,
   type FirstRunStep,
+  Experience,
+  type ExperiencePreset,
   type GroceryStorePreference,
   type Recipe,
   type WelcomeCard,
@@ -25,11 +27,15 @@ import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { BRAND, radius, space, useTheme } from '../theme';
 import { StarterScreen } from './StarterScreen';
+import { choosePreset, EXPERIENCE_QUESTION, PresetList } from './ExperienceScreen';
 
 export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
   const [step, setStep] = useState<FirstRunStep>('WELCOME');
   const user = useStateFlow(auth.signedInUser);
   const [arrivedSignedOut, setArrivedSignedOut] = useState(true);
+  // Experience (Todd, 2026-12-01): "How do you use Coquina?" right after sign-in, Home cook pre-picked. A person who
+  // hides the Pantry skips the herb & spice starter.
+  const [experienceAsked, setExperienceAsked] = useState(false);
 
   // Move on from the sign-in step on the auth state, not only on the button's answer.
   useEffect(() => {
@@ -50,6 +56,16 @@ export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; aut
       />
     );
   if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('STARTER')} onBack={() => setStep('WELCOME')} />;
+  if (step === 'STARTER' && !experienceAsked)
+    return (
+      <ExperienceStep
+        data={data}
+        onNext={(skipStarter) => {
+          setExperienceAsked(true);
+          if (skipStarter) setStep('SAMPLES');
+        }}
+      />
+    );
   if (step === 'STARTER') return <StarterScreen data={data} onDone={() => setStep('SAMPLES')} onClose={() => setStep('SAMPLES')} />;
   return <SamplesStep data={data} onDone={onDone} />;
 }
@@ -98,6 +114,21 @@ function StepFrame({ headline, intro, children, bottom }: { headline: string; in
       </ScrollView>
       <View style={styles.bottom}>{bottom}</View>
     </View>
+  );
+}
+
+function ExperienceStep({ data, onNext }: { data: DataContainer; onNext: (skipStarter: boolean) => void }) {
+  const stored = useStateFlow(data.settings.experienceHidden);
+  // Home cook unless they pick another; written when they move on, so Back-and-forth never half-applies.
+  const [picked, setPicked] = useState<ExperiencePreset>('homeCook');
+  const next = (): void => {
+    if (stored === null || picked !== 'homeCook') choosePreset(data, picked);
+    onNext(Experience.parseHidden(data.settings.experienceHidden.value).has('pantry'));
+  };
+  return (
+    <StepFrame headline={EXPERIENCE_QUESTION} intro="Pick one and the app shows only what fits. You can change it any time in Settings > Experience." bottom={<Button label="Next" onPress={next} />}>
+      <PresetList data={data} picked={picked} onPicked={setPicked} preview />
+    </StepFrame>
   );
 }
 
