@@ -17,6 +17,9 @@ import {
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
+  NO_MARKS,
+  SharedMarkKeys,
+  type SharedMarks,
   type AccountAgreements,
   type Family,
   type FamilyService,
@@ -39,6 +42,8 @@ import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
+import type { MenuItem } from './RecipeActions';
+import type { SharedRecipeHost } from './RecipeScreen';
 
 /** A shared box, live (the remote listener is attached while a screen shows it). */
 export function useGroupRecipes(groups: GroupsRepository, groupId: string | null): GroupRecipe[] {
@@ -464,6 +469,10 @@ function ShareRecipesScreen({ groups, data, group, shared, onBack, onDone }: { g
 
 // ------------------------------------------------------------------------------------------------ one shared recipe
 
+/** A group's recipe (Todd, 2026-12-01: "how do we make group and family look identical to the personal recipes"):
+ * shown on the same recipe page as your own (RecipeScreen with this host). Your stars are your group vote; your face,
+ * heart and notes are your own (SharedMarks). Only the person who shared it changes it (Edit opens their own recipe and
+ * shares it again); they and the group's owner may take it out. Save a copy, Take out, Report and Block are in the +. */
 export function GroupRecipeScreen({
   groups,
   data,
@@ -473,6 +482,10 @@ export function GroupRecipeScreen({
   onBack,
   onOpenOwn,
   safety,
+  sharedMarks,
+  family = null,
+  onEditOwn,
+  page,
 }: {
   groups: GroupsRepository;
   data: DataContainer;
@@ -483,16 +496,20 @@ export function GroupRecipeScreen({
   onOpenOwn: (id: string) => void;
   /** Report someone else's shared recipe, or block them (1.0.13, UGC). */
   safety?: Safety;
+  sharedMarks: SharedMarks;
+  /** Add to a day for someone else's recipe: shared with the family so it opens from the plan (in a family only). */
+  family?: FamilyService | null;
+  /** Edit: the sharer's own recipe in My box, shared again on save. */
+  onEditOwn: (ownId: string) => void;
+  page: (host: SharedRecipeHost) => ReactNode;
 }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
-  const units = useStateFlow(data.settings.unitSystem);
   const recipes = useGroupRecipes(groups, groupId);
+  const allMarks = useStateFlow(sharedMarks.marks);
+  const [reporting, setReporting] = useState(false);
   const gr = recipes.find((it) => it.recipe.id === recipeId) ?? null;
   const g = groups.group(groupId);
-  const [message, setMessage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [reporting, setReporting] = useState(false);
 
   if (gr === null) {
     return (
@@ -507,82 +524,73 @@ export function GroupRecipeScreen({
   const myVote = GroupRecipes.myVote(gr, user?.uid);
   const avg = GroupRecipes.average(gr);
   const canTakeOut = user !== null && (mine || (g !== null && Groups.isOwner(g, user.uid)));
-
+  // The sharer edits their own recipe (the group's copy is it, shared); gone from their box, there is nothing to edit.
+  const canChange = mine && data.recipes.get(recipeId) !== null;
+  const groupName = g?.name ?? 'the group';
+  const markKey = SharedMarkKeys.group(groupId, recipeId);
+  const own = allMarks.get(markKey) ?? NO_MARKS;
+  const say = (x: GroupResult): void => {
+    if (x.kind !== 'Ok') Alert.alert(groupName, resultText(x) ?? "That didn't work. Try again.");
+  };
   const saveCopy = (): void => {
-    setSaving(true);
-    const copy = data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: false, rating: null, createdAt: 0, updatedAt: 0 }));
-    setSaving(false);
+    const copy = data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: own.favorite, rating: myVote, easeRating: own.easeRating, notes: own.notes, createdAt: 0, updatedAt: 0 }));
     onOpenOwn(copy.id);
   };
-
-  return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Group recipe" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.body}>
-        <Text style={{ color: t.onSurface, fontSize: 24, fontWeight: '700' }}>{r.title}</Text>
-        <Text style={{ color: t.onSurfaceVariant }}>{mine ? 'You shared this' : `Shared by ${gr.ownerName ?? 'a member'}`}</Text>
-        {message !== null && <Note text={message} />}
-        <View style={{ gap: space.xs }}>
-          <Text style={{ color: t.onSurface }}>{avg === null ? 'No votes yet' : `Group average ${Ratings.format(avg)}`}</Text>
-          <View style={styles.row}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <Pressable key={n} onPress={() => void groups.vote(groupId, recipeId, n).then((x) => x.kind !== 'Ok' && setMessage(resultText(x)))} accessibilityRole="button" accessibilityLabel={`${n} stars`} hitSlop={6}>
-                <Icon name="star_rounded" size={32} color={myVote !== null && n <= myVote ? t.primary : t.outlineVariant} />
-              </Pressable>
-            ))}
-          </View>
-          {myVote !== null && (
-            <Pressable onPress={() => void groups.clearVote(groupId, recipeId).then((x) => x.kind !== 'Ok' && setMessage(resultText(x)))} accessibilityRole="button" hitSlop={8}>
-              <Text style={{ color: t.primary }}>Clear your vote</Text>
-            </Pressable>
-          )}
-        </View>
-        <Text style={[styles.h2, { color: t.onSurface }]}>Ingredients</Text>
-        {r.ingredients.map((ing, i) => (
-          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
-            • {displayFull(IngredientFormatter.display(ing, 1, units))}
-          </Text>
-        ))}
-        <Text style={[styles.h2, { color: t.onSurface }]}>Steps</Text>
-        {r.steps.map((s, i) => (
-          <Text key={i} style={{ color: t.onSurface, fontSize: 16 }}>
-            {i + 1}. {s.text}
-          </Text>
-        ))}
-        {!mine && <Button label={saving ? 'Saving…' : 'Save a copy to My box'} onPress={saveCopy} />}
-        {!mine && user !== null && safety !== undefined && (
-          <View style={styles.row}>
-            <Pressable onPress={() => setReporting(true)} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center', paddingRight: space.md }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="flag_outlined" size={18} color={t.primary} /><Text style={{ color: t.primary, fontWeight: '600' }}>Report</Text></View>
-            </Pressable>
-            <Pressable onPress={() => confirmBlock(safety, gr.ownerUid, gr.ownerName ?? '', (done) => done && onBack())} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={{ color: t.primary, fontWeight: '600' }}>{`⊘ Block ${gr.ownerName ?? 'them'}`}</Text>
-            </Pressable>
-          </View>
-        )}
-        {reporting && safety !== undefined && (
-          <ReportModal
-            safety={safety}
-            base={ContentReports.of('groupRecipe', `groups/${groupId}/recipes/${recipeId}`, { targetOwnerUid: gr.ownerUid, excerpt: r.title })}
-            title="Report this recipe"
-            onClose={() => setReporting(false)}
-          />
-        )}
-        {canTakeOut && (
-          <Button
-            label="Take out"
-            kind="outlined"
-            onPress={() =>
-              void groups.unshareRecipe(groupId, recipeId).then((x) => {
-                setMessage(resultText(x));
-                if (x.kind === 'Ok') onBack();
-              })
-            }
-          />
-        )}
-      </ScrollView>
-    </View>
-  );
+  const remove = (): void =>
+    Alert.alert('Take it out of the group?', mine ? 'It leaves the group for everyone. Your own recipe stays in My box.' : 'It leaves the group for everyone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Take out',
+        style: 'destructive',
+        onPress: () =>
+          void groups.unshareRecipe(groupId, recipeId).then((x) => {
+            if (x.kind === 'Ok') onBack();
+            else say(x);
+          }),
+      },
+    ]);
+  const menu: MenuItem[] = [];
+  if (!mine) menu.push({ icon: 'menu_book_rounded', label: 'Save a copy to My box', run: saveCopy });
+  if (canTakeOut) menu.push({ icon: 'delete_outline_rounded', label: 'Take out of the group', run: remove });
+  if (!mine && user !== null && safety !== undefined) {
+    menu.push({ icon: 'flag_outlined', label: 'Report this recipe', run: () => setReporting(true) });
+    menu.push({ icon: 'close_rounded', label: `Block ${gr.ownerName ?? 'them'}`, run: () => confirmBlock(safety, gr.ownerUid, gr.ownerName ?? '', (done) => done && onBack()) });
+  }
+  const inFamily = family !== null && family.family.value !== null;
+  const host: SharedRecipeHost = {
+    recipe: r,
+    byline: mine ? `You shared this in ${groupName}.` : `Shared by ${gr.ownerName ?? 'a member'} in ${groupName}.`,
+    ratingNote: avg === null ? 'Your stars are your vote in the group. No votes yet.' : `Your stars are your vote in the group. Group average ${Ratings.format(avg)}.`,
+    marks: { ...own, rating: myVote },
+    setMarks: (patch) => {
+      const { rating, ...rest } = patch;
+      if ('rating' in patch) void (rating === null || rating === undefined ? groups.clearVote(groupId, recipeId) : groups.vote(groupId, recipeId, rating)).then(say);
+      if (Object.keys(rest).length > 0) void sharedMarks.set(markKey, rest).catch(() => {});
+    },
+    canChange,
+    canRemove: canTakeOut,
+    removeLabel: 'Take out of the group',
+    saveSimplified: (st) => {
+      const mineNow = data.recipes.get(recipeId);
+      if (mineNow === null) return Promise.resolve('Simplified here.');
+      data.recipes.setSimplified(recipeId, st);
+      return groups.shareRecipe(groupId, copyRecipe(mineNow, { simplifiedSteps: st })).then((x) => (x.kind === 'Ok' ? 'Simplified steps saved to your recipe and the group.' : (resultText(x) ?? 'Simplified here.')));
+    },
+    plan: !mine && inFamily ? (recipe, day, slot) => void family.planRecipe(recipe, day, slot) : undefined,
+    edit: () => onEditOwn(recipeId),
+    remove,
+    menu,
+    overlay:
+      reporting && safety !== undefined ? (
+        <ReportModal
+          safety={safety}
+          base={ContentReports.of('groupRecipe', `groups/${groupId}/recipes/${recipeId}`, { targetOwnerUid: gr.ownerUid, excerpt: r.title })}
+          title="Report this recipe"
+          onClose={() => setReporting(false)}
+        />
+      ) : null,
+  };
+  return <>{page(host)}</>;
 }
 
 /** "Share with a group" on the recipe page (Flutter group_parts.dart): one tap when there is one group. */

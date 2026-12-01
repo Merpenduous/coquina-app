@@ -4,7 +4,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
 import { AdvancedFeatures, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
@@ -90,7 +90,7 @@ export default function App() {
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
   // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean; familyEdit?: { item: FamilyBoxItem; recipe: Recipe } } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string; shareTo?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -259,6 +259,15 @@ export default function App() {
   // Stable props for the kept-alive tabs (setters never change identity).
   // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner).
   const addRecipe = useCallback((toFamily?: boolean) => setEditor({ id: null, toFamily: toFamily === true }), []);
+  // Todd (2026-12-01): the + on a group's box, like My box's: add a recipe (it goes in My box and is shared here), or
+  // share some you already have.
+  const groupAdd = useCallback((groupId: string, name: string) => {
+    Alert.alert(name, undefined, [
+      { text: 'Add a recipe and share it here', onPress: () => setEditor({ id: null, shareTo: groupId }) },
+      { text: 'Share recipes from My box', onPress: () => setGroupView({ id: groupId, recipeId: null, fromLibrary: true }) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, []);
   const openAccountScreen = useCallback(() => setAccount(true), []);
   const openFamilyScreen = useCallback(() => {
     setAccountFamily(true);
@@ -354,7 +363,14 @@ export default function App() {
             onDone={(saved) => {
               const toFamily = editor.toFamily === true;
               const familyEdit = editor.familyEdit !== undefined;
+              const reshareTo = editor.reshareTo ?? editor.shareTo;
               setEditor(null);
+              // Edit on a group recipe you shared: your own recipe changed, so the group's copy follows.
+              if (reshareTo !== undefined) {
+                const mineNow = saved === null ? null : data.recipes.get(saved);
+                if (mineNow !== null && cloud !== null) void cloud.groups.shareRecipe(reshareTo, mineNow);
+                return;
+              }
               // Back on the family recipe, which reads it again.
               if (familyEdit) return;
               if (saved === null) return;
@@ -398,6 +414,8 @@ export default function App() {
             data={data}
             auth={auth}
             safety={cloud.safety}
+            sharedMarks={cloud.sharedMarks}
+            family={cloud.family}
             groupId={groupView.id}
             recipeId={groupView.recipeId}
             onBack={() => setGroupView(groupView.fromLibrary === true ? null : { id: groupView.id, recipeId: null })}
@@ -405,6 +423,22 @@ export default function App() {
               setGroupView(null);
               setRecipeId(id);
             }}
+            onEditOwn={(ownId) => setEditor({ id: ownId, reshareTo: groupView.id })}
+            // Todd (2026-12-01): group recipes look identical to your own: the same recipe page.
+            page={(host) => (
+              <RecipeScreen
+                key={`${groupView.id}|${groupView.recipeId}`}
+                data={data}
+                id={`group:${groupView.id}:${groupView.recipeId}`}
+                family={host}
+                onBack={() => setGroupView(groupView.fromLibrary === true ? null : { id: groupView.id, recipeId: null })}
+                onEdit={host.edit}
+                ai={recipeAi}
+                advanced={advanced}
+                safety={cloud.safety}
+                soundsGood={(r) => soundsGood(cloud.family, r)}
+              />
+            )}
           />
         ) : groupView !== null && cloud !== null ? (
           <GroupDetailScreen
@@ -443,6 +477,7 @@ export default function App() {
         ) : familyBoxItem !== null && cloud !== null ? (
           <FamilyBoxRecipeScreen
             familyBox={cloud.familyBox}
+            sharedMarks={cloud.sharedMarks}
             family={cloud.family}
             item={familyBoxItem}
             myUid={user?.uid ?? null}
@@ -486,7 +521,7 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={setFamilyBoxItem} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':

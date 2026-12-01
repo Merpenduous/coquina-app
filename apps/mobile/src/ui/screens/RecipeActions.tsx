@@ -42,9 +42,10 @@ export function RecipeActions({
   addToFamily = null,
   shared = null,
 }: {
-  /** A family box recipe (Todd 2026-12-01): Add to a day goes through plan (it shares the recipe so it opens from the
-   * plan); favorite and tags are left out (your own marks, and tags change with Edit); menu rows are added. */
-  shared?: { plan: (recipe: Recipe, day: number, slot: MealSlot) => void; menu: readonly MenuItem[] } | null;
+  /** A family box or group recipe (Todd 2026-12-01): Add to a day goes through plan when given (it shares the recipe
+   * so it opens from the plan); the heart is your own mark on it (toggleFavorite); Add tags is left out (tags change
+   * with Edit); menu rows are added. */
+  shared?: { plan?: (recipe: Recipe, day: number, slot: MealSlot) => void; menu: readonly MenuItem[]; toggleFavorite: () => void } | null;
   data: DataContainer;
   recipe: Recipe;
   factor: number;
@@ -82,7 +83,8 @@ export function RecipeActions({
     void soundsGood(recipe).then(onMessage);
   };
   const favorite = (): void => {
-    data.recipes.toggleFavorite(recipe.id);
+    if (shared !== null) shared.toggleFavorite();
+    else data.recipes.toggleFavorite(recipe.id);
     onMessage(recipe.favorite ? 'Removed from favorites.' : 'Added to favorites.');
   };
 
@@ -103,7 +105,7 @@ export function RecipeActions({
         <View style={[styles.menu, { bottom: modalH !== null && anchorY !== null ? modalH - anchorY + space.sm : space.lg + FAB_SIZE + space.sm, backgroundColor: t.surface }]}>
           <MenuRow icon="calendar_month_rounded" label="Add to a day" onPress={pick(() => setDay(true))} />
           <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
-          {shared === null && <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />}
+          <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
           {shared === null && <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />}
           {shared?.menu.map((m) => <MenuRow key={m.label} icon={m.icon} label={m.label} onPress={pick(m.run)} />)}

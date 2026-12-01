@@ -67,6 +67,7 @@ export * from './groups/joinAnyCode';
 export * from './family/family';
 export * from './family/familyService';
 export * from './family/familyBox';
+export * from './family/sharedMarks';
 export * from './family/familyPhotos';
 export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';

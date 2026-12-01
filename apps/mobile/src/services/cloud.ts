@@ -3,6 +3,7 @@
 // (aiRequest / getQuota behind the consent gate). Started once the data is open; sync follows the app to the front
 // and back (start / stop).
 import {
+  SharedMarks,
   BoxTidy,
   type BoxTidySource,
   type FamilyBoxItem,
@@ -53,6 +54,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 import { expoFiles } from '../data/expoFiles';
+import { firestoreSharedMarksRemote } from './sharedMarksRemote';
 import { expoSql, openScratch } from '../data/expoSql';
 import { openDatabaseSync } from 'expo-sqlite';
 import { askAiConsent } from '../ui/aiConsent';
@@ -111,6 +113,8 @@ export interface Cloud {
   readonly family: FamilyService;
   /** Todd's change (2026-12-01): every member's recipes in one family box, each pulled into your own box on demand. */
   readonly familyBox: FamilyBox;
+  /** Your own stars, face, heart and notes on family and group recipes (users/{uid}/sharedMarks). */
+  readonly sharedMarks: SharedMarks;
   /** Todd's change (1.0.37): this phone's push address for family grocery notifications. */
   readonly familyNotify: FamilyNotifyDevices;
   /** Photo backup: this phone's own photos up to the person's private Storage folder. */
@@ -250,6 +254,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     savePhoto: saveRecipePhotoBytes,
   });
   familyBox.start();
+  const sharedMarks = new SharedMarks(firestoreSharedMarksRemote(), signedInUid);
+  sharedMarks.start();
   // Family box photos (Todd, 2026-12-01): fetched once through the server while shown, kept in the cache folder; a
   // change of account (or signing out) empties that folder.
   const familyPhotos = new FamilyPhotos(expoFiles, `${paths.cacheDir}/${FamilyPhotos.dirName}`, () => familyBoxRemote, () => familyBox.familyId);
@@ -373,6 +379,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     });
     return made;
   };
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }
