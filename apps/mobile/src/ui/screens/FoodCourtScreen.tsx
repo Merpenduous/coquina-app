@@ -1,6 +1,7 @@
-// Food "Court" (Todd, 2026-12-01; he asked for the name written with the quotes): a court that judges food. Recipes
-// from the boxes the person shares (the family box and each group's box), one short summary at a time; swipe up if it
-// sounds good, down if not; 15 votes a day each (core foodcourt/foodCourt.ts keeps the verdicts and the count).
+// Rate (Todd, 2026-12-01; first built as Food "Court"): "just put the next 15 things in that don't have a star rating".
+// The cards come from the box showing on the Recipes tab (My box, the family box or a group's), in that tab's order,
+// handed over by LibraryScreen; one short summary at a time; swipe up if it sounds good, down if not; 15 votes a day
+// each (core foodcourt/foodCourt.ts keeps the verdicts and the count).
 //
 // Swipe up = "Sounds good": recorded as your verdict and, in a family, also sent as the family's existing Sounds good
 // vote (one per person per recipe), so it lands in the family's wishes to put on a day. Swipe down = "Not for me":
@@ -15,11 +16,8 @@ import {
   type FamilyBoxItem,
   type FamilyService,
   type FoodCourt,
-  type GroupRecipe,
-  type GroupsRepository,
   type MealWish,
   MutableStateFlow,
-  type Box,
   type Verdict,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,22 +35,6 @@ export const FOOD_COURT_NAME = 'Rate';
 const SWIPE_DISTANCE = 110;
 const SWIPE_SPEED = 0.9;
 
-/** Every group's shared recipes, live while the screen is open. */
-function useAllGroupRecipes(groups: GroupsRepository | null): { groupId: string; name: string; list: GroupRecipe[] }[] {
-  const boxes = useStateFlow(groups?.boxes ?? NO_BOXES);
-  const groupBoxes = useMemo(() => boxes.filter((b) => b.isGroup), [boxes]);
-  const [lists, setLists] = useState<ReadonlyMap<string, GroupRecipe[]>>(new Map());
-  useEffect(() => {
-    if (groups === null) return;
-    const subs = groupBoxes.map((b) => groups.observeRecipes(b.id, (list) => setLists((m) => new Map(m).set(b.id, list))));
-    return () => subs.forEach((s) => s.close());
-  }, [groups, groupBoxes]);
-  return groupBoxes.map((b) => ({ groupId: b.id, name: b.name, list: lists.get(b.id) ?? [] }));
-}
-
-const NO_BOXES = new MutableStateFlow<readonly Box[]>([]);
-const NO_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
-
 interface LastVote {
   readonly card: CourtCard;
   readonly day: string;
@@ -63,20 +45,26 @@ interface LastVote {
 
 export function FoodCourtScreen({
   court,
+  cards,
+  boxName,
   familyBox,
   family,
-  groups,
   myUid,
   onBack,
+  onOpenOwn,
   onOpenFamily,
   onOpenGroup,
 }: {
   court: FoodCourt;
+  /** The box's recipes in the Recipes tab's order, each with the person's own stars (the deck takes unrated ones). */
+  cards: readonly CourtCard[];
+  /** The box they came from, for the empty messages ("My box", "Family box", a group's name). */
+  boxName: string;
   familyBox: FamilyBox | null;
   family: FamilyService | null;
-  groups: GroupsRepository | null;
   myUid: string | null;
   onBack: () => void;
+  onOpenOwn: (id: string) => void;
   onOpenFamily: (item: FamilyBoxItem) => void;
   onOpenGroup: (groupId: string, recipeId: string) => void;
 }) {
@@ -87,16 +75,8 @@ export function FoodCourtScreen({
   }, [court]);
   const loaded = useStateFlow(court.loaded);
   const days = useStateFlow(court.days);
-  const familyItems = useStateFlow(familyBox?.items ?? NO_ITEMS);
   const inFamily = useStateFlow(family?.family ?? NO_FAMILY) !== null;
-  const groupLists = useAllGroupRecipes(groups);
-  const fid = familyBox?.familyId ?? null;
-  const cards = useMemo(() => {
-    const out: CourtCard[] = fid === null ? [] : FoodCourtCards.fromFamily(fid, familyItems, myUid);
-    for (const g of groupLists) out.push(...FoodCourtCards.fromGroup(g.groupId, g.name, g.list, myUid));
-    return out;
-  }, [fid, familyItems, groupLists, myUid]);
-  // days is a dependency on purpose: the deck reads the verdicts from the court.
+  // days is a dependency on purpose: the deck reads the verdicts (and votes left) from the court.
   const deck = useMemo(() => court.deck(cards), [court, cards, days]);
   const left = useMemo(() => court.left(), [court, days]);
   const card = deck[0] ?? null;
@@ -129,7 +109,8 @@ export function FoodCourtScreen({
   };
 
   const open = (c: CourtCard): void => {
-    if (c.source.kind === 'family') onOpenFamily(c.source.item);
+    if (c.source.kind === 'own') onOpenOwn(c.recipe.id);
+    else if (c.source.kind === 'family') onOpenFamily(c.source.item);
     else onOpenGroup(c.source.groupId, c.source.shared.recipe.id);
   };
 
@@ -141,7 +122,7 @@ export function FoodCourtScreen({
           <ActivityIndicator color={t.primary} />
         </View>
       ) : !court.signedIn ? (
-        <Empty title="Sign in to vote" body={'Rate recipes from your family box and your groups. Sign in (Settings) to take part.'} />
+        <Empty title="Sign in to rate" body="Your votes are kept with your account. Sign in (Settings) to take part." />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }} accessibilityLiveRegion="polite">
@@ -149,12 +130,8 @@ export function FoodCourtScreen({
           </Text>
           {card === null ? (
             <Empty
-              title={cards.length === 0 ? 'Nothing to rate yet' : 'All caught up'}
-              body={
-                cards.length === 0
-                  ? 'Recipes from your family box and your groups show up here, one at a time. Join a family or a group, or ask them to add some.'
-                  : "You've rated every recipe for now. New ones show up here as your family and groups add them."
-              }
+              title={cards.length === 0 ? `Nothing in ${boxName} yet` : 'All caught up'}
+              body={`Every recipe in ${boxName} has a star rating, or you've voted on it lately. New ones show up here as they're added.`}
             />
           ) : left === 0 ? (
             <Empty title="All done for today" body={`You've used your ${FOOD_COURT_DAILY_VOTES} votes for today. Come back tomorrow for more.`} />
@@ -189,7 +166,8 @@ const NO_FAMILY = new MutableStateFlow<unknown>(null);
 
 /** The family's Sounds good, with the full recipe (a family box card only carries the titles list). */
 async function soundsGood(family: FamilyService, card: CourtCard, familyBox: FamilyBox | null, myUid: string | null, record: LastVote): Promise<void> {
-  const full = card.source.kind === 'group' ? card.source.shared.recipe : familyBox === null ? null : await familyBox.open(card.source.item);
+  const s = card.source;
+  const full = s.kind === 'own' ? card.recipe : s.kind === 'group' ? s.shared.recipe : familyBox === null ? null : await familyBox.open(s.item);
   if (full === null) throw new Error('no family box');
   const had = family.wishes.value.some((w) => w.recipeId === full.id && w.wishedBy === myUid && w.plannedFor === null);
   const w = await family.wish(full);

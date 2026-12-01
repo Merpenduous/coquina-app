@@ -29,6 +29,8 @@ import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/sc
 import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FoodCourtScreen } from './src/ui/screens/FoodCourtScreen';
+import type { CourtCard } from '@coquina/core';
+
 import { familyDocs } from './src/services/advancedAccount';
 import { addOneToFamily, FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
 import { GroupDetailScreen, GroupRecipeScreen, GroupsTab, ShareToGroupButton } from './src/ui/screens/GroupsScreens';
@@ -104,7 +106,7 @@ export default function App() {
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
   const [familyBoxItem, setFamilyBoxItem] = useState<FamilyBoxItem | null>(null);
   /** Rate (first built as Food "Court", 2026-12-01), from Rate beside the sort on the Recipes tab. */
-  const [foodCourt, setFoodCourt] = useState(false);
+  const [foodCourt, setFoodCourt] = useState<{ cards: readonly CourtCard[]; boxName: string } | null>(null);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
   const firstRunDone = useStateFlow('data' in opened ? opened.data.settings.firstRunDone : FIRST_RUN_DONE);
   // Kroger (app 1.0.46): on for the accounts the server says; its cart screen over the List.
@@ -250,8 +252,8 @@ export default function App() {
         setRecipeId(null);
         return true;
       }
-      if (foodCourt) {
-        setFoodCourt(false);
+      if (foodCourt !== null) {
+        setFoodCourt(null);
         return true;
       }
       if (tab !== 'Recipes') {
@@ -290,7 +292,7 @@ export default function App() {
   }, []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
   const openStarter = useCallback(() => setStarter(true), []);
-  const openFoodCourt = useCallback(() => setFoodCourt(true), []);
+  const openFoodCourt = useCallback((cards: readonly CourtCard[], boxName: string) => setFoodCourt({ cards, boxName }), []);
   const scanPantry = useCallback(() => setScan('pantry'), []);
   const scanGrocery = useCallback(() => setScan('grocery'), []);
   const krogerEnabled = krogerStatus.enabled;
@@ -526,15 +528,17 @@ export default function App() {
                 </>
               )
             } />
-        ) : foodCourt && cloud !== null ? (
+        ) : foodCourt !== null && cloud !== null ? (
           // Under the recipe pages it opens (family, group, or your own), so their back comes here.
           <FoodCourtScreen
             court={cloud.foodCourt}
+            cards={foodCourt.cards}
+            boxName={foodCourt.boxName}
             familyBox={cloud.familyBox}
             family={cloud.family}
-            groups={cloud.groups}
             myUid={user?.uid ?? null}
-            onBack={() => setFoodCourt(false)}
+            onBack={() => setFoodCourt(null)}
+            onOpenOwn={setRecipeId}
             onOpenFamily={setFamilyBoxItem}
             onOpenGroup={openGroupRecipe}
           />
@@ -558,7 +562,7 @@ export default function App() {
     }
   };
 
-  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && !foodCourt;
+  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && !mealTrains && cooking === null && adaptId === null && foodCourt === null;
   return (
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.
