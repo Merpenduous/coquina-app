@@ -45,6 +45,7 @@ import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
 import { BRAND, navBarInset, ON_BRAND, space, useTheme } from '../theme';
 import { useGroupRecipes } from './GroupsScreens';
+import { currentBox } from '../boxChoice';
 
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
@@ -96,6 +97,9 @@ export function LibraryScreen({
   const [boxId, setBoxId] = useState<string>(MY_BOX);
   const box = boxes.find((b) => b.id === boxId) ?? boxes[0]!;
   const isFamily = box.id === FAMILY_BOX_ID;
+  useEffect(() => {
+    currentBox.value = isFamily ? 'family' : 'me';
+  }, [isFamily]);
   const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
   const onShared = box.id !== MY_BOX;
   // The Me | Group button goes back to the shared box last looked at.

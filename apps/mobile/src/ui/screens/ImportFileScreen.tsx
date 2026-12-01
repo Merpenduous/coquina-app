@@ -30,6 +30,8 @@ import {
   type PhotoRestorePlan,
   type Recipe,
   type SkippedRecipe,
+  MutableStateFlow,
+  type FamilyBox,
 } from '@coquina/core';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -42,8 +44,10 @@ import { Intake, type SharedFile } from '../../../modules/coquina-intake';
 import { applyCoquinaExtras, fileImportsFor, importCopiesDir } from '../../services/fileImports';
 import { learnedFormats } from '../../services/learnedFormats';
 import { useStateFlow } from '../hooks';
-import { BackBar, Button } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { BackBar, Button, Chip } from '../components';
+import { currentBox } from '../boxChoice';
+import { radius, space, useTheme } from '../theme';
+
 import { Checkbox } from '../faces';
 
 const GONE = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
@@ -259,7 +263,16 @@ function textOf(path: string): string | null {
   }
 }
 
-export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null; ai?: AiGate | null }) {
+const NOT_IN_FAMILY = new MutableStateFlow(false);
+
+export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox = null }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null; ai?: AiGate | null; familyBox?: FamilyBox | null }) {
+  // Todd (2026-12-01): where the recipes go. The family box gets them through the same path as Move to family
+  // (duplicates checked, the owner approves a member's, photos go along), so no second copy stays in My box.
+  const familyActive = useStateFlow(familyBox?.active ?? NOT_IN_FAMILY);
+  const [dest, setDest] = useState<'me' | 'family'>(() => (currentBox.value === 'family' && familyBox?.active.value === true ? 'family' : 'me'));
+  const sentBatch = useRef<string | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const [sentText, setSentText] = useState<string | null>(null);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const canAsk = ai !== null && advancedOn;
   const t = useTheme();
@@ -572,11 +585,44 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
   };
   const [undone, setUndone] = useState<ImportUndo | null>(null);
 
+  // Imported into the family box: the batch goes there (a move), once, when the import has finished.
+  useEffect(() => {
+    const r = run?.result ?? null;
+    if (familyBox === null || dest !== 'family' || r === null || r.cancelled || r.error !== null || r.batchId === null) return;
+    if (sentBatch.current === r.batchId) return;
+    sentBatch.current = r.batchId;
+    const batch = history.batches.find((b) => b.id === r.batchId);
+    const ids = batch === undefined ? [] : batch.items.map((it) => it.id);
+    if (ids.length === 0) return;
+    setSending(`Sending to the family box: 0 of ${ids.length}…`);
+    familyBox.add(ids, { move: true, onProgress: (d, n) => setSending(`Sending to the family box: ${d} of ${n}…`) }).then(
+      (sum) => {
+        setSending(null);
+        const bits: string[] = [];
+        if (sum.added + sum.updated > 0) bits.push(`${recipesText(sum.added + sum.updated)} added to the family box.`);
+        if (sum.pending > 0) bits.push(`${recipesText(sum.pending)} sent to the family's owner for approval; they stay in My box until then.`);
+        if (sum.duplicates.length > 0) bits.push(`${recipesText(sum.duplicates.length)} already in the family box, so they stayed in My box.`);
+        if (sum.photoKept.length > 0) bits.push(`${recipesText(sum.photoKept.length)} stayed in My box too: their photos couldn't be read.`);
+        if (sum.failed > 0) bits.push(`${recipesText(sum.failed)} didn't go; they're in My box. Use Select, Move to family to try again.`);
+        setSentText(bits.join(' ') || 'Done.');
+      },
+      (e: unknown) => {
+        setSending(null);
+        setSentText(`They're in My box: ${e instanceof Error ? e.message : "the family box couldn't be reached"}. Use Select, Move to family later.`);
+      },
+    );
+  }, [run, dest, familyBox, history]);
+
   // An import that is going on (or just finished) is what this screen shows, whatever else it was doing.
   if (run !== null && (state.kind === 'HandedOver' || state.kind === 'Start')) {
     return (
       <View style={[styles.fill, { backgroundColor: t.surface }]}>
         <BackBar title="Import" onBack={onClose} />
+        {(sending !== null || sentText !== null) && (
+          <View style={[styles.pad, { paddingBottom: 0 }]}>
+            {sending !== null ? <Note bold="Family box" text={sending} /> : <Note bold="Family box" text={sentText ?? ''} />}
+          </View>
+        )}
         <RunView run={run} canUndo={run.result?.batchId != null && imports.undoable(history).some((b) => b.id === run.result?.batchId)} onCancel={() => imports.cancel()} onUndo={() => {
           const b = imports.undoable(history).find((it) => it.id === run.result?.batchId);
           if (b !== undefined) askUndo(b);
@@ -597,6 +643,16 @@ export function ImportFileScreen({ data, onClose, shared, ai = null }: { data: D
       body = (
         <ScrollView contentContainerStyle={styles.pad}>
           {state.kind === 'Start' && state.message !== null && <Note text={state.message} warn />}
+          {familyActive && (
+            <View style={{ gap: space.sm }}>
+              <Text style={{ color: t.onSurface, fontWeight: '700' }}>Import into</Text>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Chip label="My box" selected={dest === 'me'} onPress={() => setDest('me')} />
+                <Chip label="Family box" selected={dest === 'family'} onPress={() => setDest('family')} />
+              </View>
+              {dest === 'family' && <Small text="The recipes go into the family box (photos too), not into My box. If you're not the family's owner, they wait for the owner's approval." />}
+            </View>
+          )}
           {history.interrupted !== null && (
             <Note bold="The last import didn't finish." text={`${history.interrupted}: Coquina was closed before it was saved, so nothing was added. You can import it again.`} warn />
           )}

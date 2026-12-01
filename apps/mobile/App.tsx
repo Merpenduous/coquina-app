@@ -309,6 +309,7 @@ export default function App() {
             initialUrl={editor.url ?? null}
             initialFile={editor.file ?? null}
             ai={cloud?.ai ?? null}
+            familyBox={cloud?.familyBox ?? null}
             onDone={(saved) => {
               setEditor(null);
               if (saved !== null) setRecipeId(saved);

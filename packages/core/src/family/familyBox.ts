@@ -104,7 +104,7 @@ export interface FetchedFamilyRecipe {
 
 export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
@@ -116,6 +116,20 @@ export interface FamilyBoxRemote {
 
 /** The server takes at most 40 a call. */
 export const FAMILY_ADD_BATCH = 40;
+/** Photos sent from the phone: at most this many a call (each up to 512 KB, so a call stays well under 10 MB). */
+export const FAMILY_PHOTO_BATCH = 8;
+/** A pending move whose photo went with it (so the personal copy may go once approved). */
+const SENT_PHOTO = '|photo';
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function bytesToBase64(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i += 3) {
+    const n = (b[i]! << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]! + (i + 1 < b.length ? B64[(n >> 6) & 63]! : '=') + (i + 2 < b.length ? B64[n & 63]! : '=');
+  }
+  return out;
+}
 
 const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : null);
 const webPhoto = (p: string | null): boolean => p !== null && /^https?:\/\//.test(p);
@@ -247,6 +261,8 @@ export interface FamilyBoxDeps {
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
   readonly pendingMoves?: PendingMoves;
+  /** A photo that is only on this phone, as a JPEG small enough to send (null when it can't be read). */
+  readonly encodePhoto?: (photo: string) => Promise<Uint8Array | null>;
 }
 
 export class FamilyBox {
@@ -376,10 +392,12 @@ export class FamilyBox {
     const waiting = new Set(got.pending.map((p) => p.id));
     const mine = new Set(this.entries.filter((e) => e.by === me).map((e) => e.i));
     const gone: string[] = [];
-    for (const [boxId, ownId] of Object.entries(moves)) {
+    for (const [boxId, value] of Object.entries(moves)) {
       if (waiting.has(boxId)) continue;
+      const photoSent = value.endsWith(SENT_PHOTO);
+      const ownId = photoSent ? value.slice(0, -SENT_PHOTO.length) : value;
       const own = this.d.recipes.get(ownId);
-      if (mine.has(boxId) && own !== null && !FamilyBoxLists.photoOnlyHere(own)) gone.push(ownId);
+      if (mine.has(boxId) && own !== null && (photoSent || !FamilyBoxLists.photoOnlyHere(own))) gone.push(ownId);
       delete moves[boxId];
     }
     if (gone.length > 0) {
@@ -437,32 +455,52 @@ export class FamilyBox {
     let failed = 0;
     const duplicates: string[] = [];
     const photoKept: string[] = [];
-    for (let at = 0; at < mine.length; at += FAMILY_ADD_BATCH) {
-      const batch = mine.slice(at, at + FAMILY_ADD_BATCH);
+    let at = 0;
+    while (at < mine.length) {
+      // Recipes whose photo is only on this phone carry it in the call (a JPEG of at most 512 KB), so fewer go at once.
+      const batch: { r: Recipe; photo: string | null }[] = [];
+      let photos = 0;
+      while (at < mine.length && batch.length < FAMILY_ADD_BATCH && photos < FAMILY_PHOTO_BATCH) {
+        const r = mine[at++]!;
+        let photo: string | null = null;
+        if (FamilyBoxLists.photoOnlyHere(r) && this.d.encodePhoto !== undefined) {
+          try {
+            const bytes = await this.d.encodePhoto(r.photo!);
+            if (bytes !== null && bytes.length > 0 && bytes.length <= 512 * 1024) photo = bytesToBase64(bytes);
+          } catch {
+            photo = null;
+          }
+        }
+        if (photo !== null) photos++;
+        batch.push({ r, photo });
+      }
       let results: { outcome: AddOutcome; id: string | null }[];
       try {
-        results = await this.d.remote.add(fid, batch.map((r) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true })));
+        results = await this.d.remote.add(
+          fid,
+          batch.map(({ r, photo }) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}) })),
+        );
       } catch (e) {
-        failed += mine.length - at;
-        if (added + updated === 0 && duplicates.length === 0) throw e;
+        failed += mine.length - (at - batch.length);
+        if (added + updated + pending === 0 && duplicates.length === 0) throw e;
         break;
       }
       const gone: string[] = [];
-      batch.forEach((r, k) => {
+      batch.forEach(({ r, photo }, k) => {
         const res = results[k]?.outcome ?? 'invalid';
+        // Safe to take out of the person's box: the photo went with it, or there is none only here.
+        const photoSafe = photo !== null || !FamilyBoxLists.photoOnlyHere(r);
         if (res === 'added') added++;
         else if (res === 'updated') updated++;
         else if (res === 'pending') {
           pending++;
           const boxId = results[k]?.id ?? null;
-          if (o.move === true && boxId !== null) waitingMoves[boxId] = r.id;
-        }
-        else if (res === 'duplicate') duplicates.push(r.title);
+          if (o.move === true && boxId !== null) waitingMoves[boxId] = photoSafe ? `${r.id}${SENT_PHOTO}` : r.id;
+        } else if (res === 'duplicate') duplicates.push(r.title);
         else failed++;
-        // A photo only on this phone (not backed up yet) can't reach the family box: that recipe stays here.
         if (o.move === true && (res === 'added' || res === 'updated')) {
-          if (FamilyBoxLists.photoOnlyHere(r)) photoKept.push(r.title);
-          else gone.push(r.id);
+          if (photoSafe) gone.push(r.id);
+          else photoKept.push(r.title);
         }
       });
       if (gone.length > 0) {
@@ -472,7 +510,7 @@ export class FamilyBox {
         });
         moved += gone.length;
       }
-      o.onProgress?.(Math.min(at + FAMILY_ADD_BATCH, mine.length), mine.length);
+      o.onProgress?.(at, mine.length);
     }
     this.moves.set(fid, waitingMoves);
     if (pending > 0) void this.refreshPending();

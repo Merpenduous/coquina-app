@@ -248,3 +248,26 @@ test('a move never removes a recipe whose photo is only on this phone; backed-up
   expect(sum.photoKept).toEqual(['Phone photo']);
   expect([...s.box.keys()]).toEqual(['a']);
 });
+
+test('with a photo encoder, a phone-only photo goes along (at most FAMILY_PHOTO_BATCH a call) and the move completes', async () => {
+  const mine = Array.from({ length: 10 }, (_, k) => recipe(`p${k}`, `P${k}`, { photo: `file:///data/files/recipe-photos/p${k}.jpg` }));
+  const remote = new FakeRemote();
+  const sent: { photoJpeg?: string }[][] = [];
+  remote.add = async (_f, rs) => {
+    sent.push(rs.map((r) => ({ photoJpeg: r.photoJpeg })));
+    return rs.map(() => ({ outcome: 'added' as AddOutcome, id: 'x' }));
+  };
+  const box = new Map(mine.map((r) => [r.id, r]));
+  const fb = new FamilyBox({
+    remote,
+    family: new MutableStateFlow<Family | null>(fam('ann')),
+    uid: new MutableStateFlow<string | null>('ann'),
+    recipes: { get: (id) => box.get(id) ?? null, all: () => [...box.values()], save: (r) => r, addNew: () => {}, delete: (id) => void box.delete(id) },
+    encodePhoto: async () => new Uint8Array([0xff, 0xd8, 1, 2, 3]),
+  });
+  fb.start();
+  const sum = await fb.add(mine.map((r) => r.id), { move: true });
+  expect(sent.map((b) => b.length)).toEqual([8, 2]);
+  expect(sent[0]![0]!.photoJpeg).toBe('/9gBAgM=');
+  expect([sum.moved, sum.photoKept.length, box.size]).toEqual([10, 0, 0]);
+});

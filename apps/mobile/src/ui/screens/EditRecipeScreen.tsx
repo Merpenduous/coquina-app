@@ -1,6 +1,7 @@
 // Add a recipe (from a link, or "Write my own": paste it all, or type it in) and the check screen they lead to, which
 // is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
 // are the core's recipeEditor and importer.
+import type { FamilyBox } from '@coquina/core';
 import {
   AdvancedFeatures,
   checkedRecipe,
@@ -64,6 +65,7 @@ export function EditRecipeScreen({
   initialUrl,
   initialFile,
   ai,
+  familyBox = null,
 }: {
   data: DataContainer;
   editingId: string | null;
@@ -74,6 +76,8 @@ export function EditRecipeScreen({
   initialFile?: SharedFile | null;
   /** Advanced features (Snap's handwritten card); null signed out or without the cloud. */
   ai?: AiGate | null;
+  /** Todd (2026-12-01): Import can send recipes straight to the family box. */
+  familyBox?: FamilyBox | null;
 }) {
   // Read once (the screen is keyed by the id), not on every keystroke: each read is a query and a JSON decode.
   const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
@@ -136,7 +140,7 @@ export function EditRecipeScreen({
         }}
       />
     );
-  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} />;
+  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} familyBox={familyBox} />;
   if (start === 'snap-cookbook' || start === 'snap-handwritten')
     return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={() => setStart('choose')} onDraft={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
