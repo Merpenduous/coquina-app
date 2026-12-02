@@ -360,3 +360,10 @@ test('entryFrom keeps courses and ease, drops unknown courses', () => {
   expect([e.c, e.e]).toEqual([['LUNCH'], 2]);
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup' })!.c).toEqual([]);
 });
+
+test('the Lifestyle chip finds a family-box recipe by its diet tag', () => {
+  const es: BoxEntry[] = [{ ...entry('1', 'Bread', 'ann'), tg: ['Bread', 'Gluten-free'] }, { ...entry('2', 'Pie', 'ann'), tg: ['Dessert'] }];
+  const tiles = FamilyBoxLists.items(es, fam('ann')).map((it) => FamilyBoxLists.tileRecipe(it));
+  const finder = new RecipeFinder(new RecipeSearchIndex());
+  expect(finder.find(tiles, { ...RecipeSearchQueries.empty, filters: [RecipeFilters.diet('Gluten-free')] }).visible.map((r) => r.title)).toEqual(['Bread']);
+});
