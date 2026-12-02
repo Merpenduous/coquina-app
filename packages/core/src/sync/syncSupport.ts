@@ -73,6 +73,11 @@ export class SyncCursors {
    * website; nothing on the server writes these collections), so it only catches a document from a very old app.
    * Was one day (Flutter): with 2,500 recipes, 2,500 reads a day for each person, the largest read cost at scale. */
   static readonly FULL_EVERY = 30 * 24 * 60 * 60 * 1000;
+  /** Privacy (2026-12-02): the server hard-deletes a tombstone 180 days after the delete (coquina
+   * firebase/functions/lib/tombstones.js PURGE_AFTER_DAYS). A collection last read whole longer ago than this is read
+   * whole again, dropping rows the server no longer has, before anything is pushed to it (FirestoreSyncService
+   * reconcile): half the purge age, so clocks and timing have 90 days of margin. */
+  static readonly RECONCILE_AFTER = 90 * 24 * 60 * 60 * 1000;
   static readonly OVERLAP_MICROS = 1;
   private byPath = new Map<string, SyncCursor>();
   private loaded = false;
