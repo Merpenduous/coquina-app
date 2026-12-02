@@ -12,7 +12,7 @@ import {
   type PlanEntry,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
@@ -20,6 +20,7 @@ import { useObserved } from '../hooks';
 import { FillWeek } from './FillWeek';
 import { FamilyWishes } from './FamilyParts';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
+import { PlanQuickAdd, type QuickAddDay } from './PlanQuickAdd';
 import { radius, space, useTheme } from '../theme';
 
 import { Icon } from '../icons';
@@ -68,6 +69,19 @@ export function PlanScreen({
   const today = LocalDate.now().toEpochDay();
   const [filling, setFilling] = useState(false);
   const [lastFill, setLastFill] = useState<PlanEntry[] | null>(null);
+  // Todd (2026-12-02): double-tap a day to add a meal (PlanQuickAdd.tsx). Two taps on the same day within DOUBLE_TAP_MS.
+  const [quickAdd, setQuickAdd] = useState<QuickAddDay | null>(null);
+  const lastTap = useRef<{ day: number; at: number } | null>(null);
+  const tapDay = (d: number): void => {
+    const now = Date.now();
+    const before = lastTap.current;
+    if (before !== null && before.day === d && now - before.at < DOUBLE_TAP_MS) {
+      lastTap.current = null;
+      setQuickAdd({ epochDay: d, label: label(d) });
+      return;
+    }
+    lastTap.current = { day: d, at: now };
+  };
   const label = (d: number): string => {
     const date = LocalDate.ofEpochDay(d);
     return `${DAY_NAMES[d - weekStart]}, ${MONTHS[date.month - 1]} ${date.dayOfMonth}`;
@@ -146,7 +160,16 @@ export function PlanScreen({
         {Array.from({ length: 7 }, (_, i) => weekStart + i).map((d) => {
           const day = entries.filter((e) => e.epochDay === d);
           return (
-            <View key={d} style={[styles.day, { borderBottomColor: t.outlineVariant }]}>
+            <Pressable
+              key={d}
+              onPress={() => tapDay(d)}
+              accessibilityRole="button"
+              accessibilityLabel={`${label(d)}. ${day.length === 0 ? 'Nothing planned' : `${day.length} planned`}`}
+              accessibilityHint="Double-tap to add a meal"
+              accessibilityActions={[{ name: 'activate', label: 'Add a meal' }]}
+              onAccessibilityAction={(e) => e.nativeEvent.actionName === 'activate' && setQuickAdd({ epochDay: d, label: label(d) })}
+              style={[styles.day, { borderBottomColor: t.outlineVariant }]}
+            >
               <Text style={[styles.dayName, { color: d === today ? t.primary : t.onSurface }]}>{label(d)}</Text>
               {day.length === 0 ? (
                 <Text style={{ color: t.onSurfaceVariant }}>Nothing planned</Text>
@@ -161,18 +184,32 @@ export function PlanScreen({
                   </Pressable>
                 ))
               )}
-            </View>
+            </Pressable>
           );
         })}
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 12, paddingHorizontal: space.lg, paddingTop: space.sm }}>Double-tap a day to add a meal.</Text>
         {entries.some((e) => e.recipeId !== null) && (
           <View style={{ padding: space.lg }}>
             <Button label="Add this week to the list" onPress={() => void addAll()} />
           </View>
         )}
       </ScrollView>
+      {quickAdd !== null && (
+        <PlanQuickAdd
+          day={quickAdd}
+          data={data}
+          family={family ?? null}
+          familyBox={familyBox}
+          onAdded={(e) => setLastFill([e])}
+          onClose={() => setQuickAdd(null)}
+        />
+      )}
     </View>
   );
 }
+
+/** Two taps on one day within this are a double-tap (Android's own double-tap timeout is 300 ms). */
+const DOUBLE_TAP_MS = 350;
 
 // ---------------------------------------------------------------------------------------------- Groups
 
