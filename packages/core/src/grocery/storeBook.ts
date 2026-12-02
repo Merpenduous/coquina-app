@@ -21,14 +21,19 @@ export const STORE_SORTS: readonly { readonly wire: StoreSort; readonly label: s
 export const storeSortFromWire = (w: unknown): StoreSort => (w === 'path' || w === 'az' || w === 'aisle' ? w : 'path');
 
 /** A store chain the app can do more with: search links, a cart API for Kroger (behind a flag), and step-through
- * shopping on the retailer's own site for Meijer and Walmart. */
-export type StoreChain = 'kroger' | 'meijer' | 'walmart' | 'other';
-export const STORE_CHAIN_LABELS: Readonly<Record<StoreChain, string>> = { kroger: 'Kroger', meijer: 'Meijer', walmart: 'Walmart', other: '' };
+ * shopping on the retailer's own site for Meijer, Walmart and Azure Standard. */
+export type StoreChain = 'kroger' | 'meijer' | 'walmart' | 'azure' | 'other';
+export const STORE_CHAIN_LABELS: Readonly<Record<StoreChain, string>> = { kroger: 'Kroger', meijer: 'Meijer', walmart: 'Walmart', azure: 'Azure Standard', other: '' };
+
+/** Stores offered when someone sets up their stores (never added for them). Azure Standard (Todd 2026-12-01: "show Azure
+ * Standard as one of the default stores to add") ships nationally to drop points, so it is offered everywhere. */
+export const SUGGESTED_STORES: readonly string[] = ['Kroger', 'Meijer', 'Walmart', 'Azure Standard'];
 export function storeChainOf(storeName: string): StoreChain {
   const n = StoreBook.norm(storeName);
   if (n.includes('kroger')) return 'kroger';
   if (n.includes('meijer')) return 'meijer';
   if (n.includes('walmart')) return 'walmart';
+  if (n.includes('azure standard') || n.includes('azurestandard')) return 'azure';
   return 'other';
 }
 

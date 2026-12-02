@@ -1,4 +1,4 @@
-// Step-through shopping (Todd 2026-11-30): on a Meijer or Walmart store's list, the app opens the retailer's own public
+// Step-through shopping (Todd 2026-11-30): on a Meijer, Walmart or Azure Standard store's list, the app opens the retailer's own public
 // search page for one item at a time; the person adds it to their cart on the retailer's page themselves and taps Next.
 //
 // The line this must not cross: both retailers' terms ban bots, scraping and unofficial endpoints. So this only ever
@@ -18,15 +18,26 @@ export const WalmartSearch = {
   urlForItem: (item: GroceryItem): string => WalmartSearch.url(MeijerSearch.query(item)),
 };
 
+/** Azure Standard has no public API, so (Todd 2026-12-01: "build step through shopping for them") it step-throughs like
+ * Walmart: one public search page per item, the person taps Add to cart. The query is a path segment, not a `?q=`:
+ * `https://www.azurestandard.com/shop/search/black%20beans` (verified in a browser 2026-12-01). Slashes and ampersands in
+ * a name are percent-encoded so they stay inside the segment. No affiliate parameters. */
+export const AzureSearch = {
+  SEARCH_URL: 'https://www.azurestandard.com/shop/search/',
+  url: (query: string): string => AzureSearch.SEARCH_URL + javaUrlEncode(kotlinTrim(query)).replace(/\+/g, '%20'),
+  urlForItem: (item: GroceryItem): string => AzureSearch.url(MeijerSearch.query(item)),
+};
+
 /** The chains step-through shopping works with. */
-export type StepShopChain = Extract<StoreChain, 'meijer' | 'walmart'>;
+export type StepShopChain = Extract<StoreChain, 'meijer' | 'walmart' | 'azure'>;
 
 export const STEP_SHOP_SITES: Readonly<Record<StepShopChain, { readonly name: string; readonly site: string }>> = {
   meijer: { name: 'Meijer', site: 'meijer.com' },
   walmart: { name: 'Walmart', site: 'walmart.com' },
+  azure: { name: 'Azure Standard', site: 'azurestandard.com' },
 };
 
-export const isStepShopChain = (c: StoreChain): c is StepShopChain => c === 'meijer' || c === 'walmart';
+export const isStepShopChain = (c: StoreChain): c is StepShopChain => c === 'meijer' || c === 'walmart' || c === 'azure';
 
 /** One item's stop: what to show, and the public search page to open. */
 export interface StepShopStop {
@@ -36,7 +47,8 @@ export interface StepShopStop {
 }
 
 export function stepShopUrl(chain: StepShopChain, item: GroceryItem): string {
-  return chain === 'meijer' ? MeijerSearch.urlForItem(item) : WalmartSearch.urlForItem(item);
+  if (chain === 'meijer') return MeijerSearch.urlForItem(item);
+  return chain === 'azure' ? AzureSearch.urlForItem(item) : WalmartSearch.urlForItem(item);
 }
 
 export function stepShopStops(chain: StepShopChain, items: readonly GroceryItem[]): StepShopStop[] {
