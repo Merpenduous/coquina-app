@@ -7,7 +7,7 @@
 import { FamilyException, FamilyOwners, FriendGroups, MutableStateFlow, type Family, type FamilyBox, type StateFlow } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { doc, getFirestore, onSnapshot, updateDoc } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import { parseFamily } from './familyRemote';
 
 export interface FriendGroup {

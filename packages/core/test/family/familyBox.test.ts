@@ -53,7 +53,7 @@ class FakeRemote implements FamilyBoxRemote {
   outcomes: (title: string) => AddOutcome = () => 'added';
   oldDeletes: string[] = [];
   pages: { id: string; fields: Record<string, unknown>; tidy?: TidyRecord | null }[][] = [];
-  sentAdds: { fields: Record<string, unknown>; tidy?: Record<string, number> }[] = [];
+  sentAdds: { fields: Record<string, unknown>; tidy?: Record<string, number>; move?: boolean; ownId?: string }[] = [];
   tidyCalls: { id: string; tidy: TidyRecord }[][] = [];
   async markTidy(_f: string, marks: readonly { id: string; tidy: TidyRecord }[]): Promise<void> {
     this.tidyCalls.push([...marks]);
@@ -81,7 +81,7 @@ class FakeRemote implements FamilyBoxRemote {
     this.pendingList = [];
     return { approved: o.approve ? n : 0, declined: o.approve ? 0 : n, duplicates: [], left: 0 };
   }
-  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; tidy?: Record<string, number> }[]) {
+  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; tidy?: Record<string, number>; ownId?: string }[]): Promise<{ outcome: AddOutcome; id: string | null }[]> {
     this.calls.push(rs.length);
     this.sentAdds.push(...rs);
     if (this.failOnCall === this.calls.length) throw new Error('offline');
@@ -111,6 +111,9 @@ function setup(mine: Recipe[], tidyOf?: (id: string) => TidyRecord | null) {
   const box = new Map(mine.map((r) => [r.id, r]));
   let txs = 0;
   const added: Recipe[] = [];
+  const cooks: [string, string][] = [];
+  // Plan follows (plan/planFollow.ts): [kind, from, to, box, the person's copy still there when called].
+  const plans: [string, string, string, string | null, boolean][] = [];
   const fb = new FamilyBox({
     remote,
     family: new MutableStateFlow<Family | null>(fam('ann', 'bob')),
@@ -137,9 +140,14 @@ function setup(mine: Recipe[], tidyOf?: (id: string) => TidyRecord | null) {
     },
     savePhoto: async () => '/mine/p.jpg',
     tidyOf,
+    moveCooks: (from, to) => void cooks.push([from, to]),
+    plan: {
+      moved: (from, to, fid) => plans.push(['moved', from, to, fid, box.has(from)]),
+      copiedBack: (from, to) => plans.push(['back', from, to, null, box.has(to)]),
+    },
   });
   fb.start();
-  return { remote, box, fb, added, txs: () => txs };
+  return { remote, box, fb, added, cooks, plans, txs: () => txs };
 }
 
 test('items: newest added first (old entries without a time after, by title); tiles carry ingredient names and the time', () => {
@@ -443,4 +451,99 @@ test('entriesOfDocs: old numbered parts and v 4 buckets alike, one entry per id,
     { nothing: true },
   ];
   expect(FamilyBoxLists.entriesOfDocs(docs).map((e) => e.i)).toEqual(['a1', 'a9']);
+});
+
+// Todd (2026-12-02): "moving to family box should move everything" (private marks, flags, notes, ratings).
+test('move sends the whole recipe with its own marks and cook history, and its id; an Add sends no id', async () => {
+  const r = recipe('a', 'Soup', { rating: 5, easeRating: 4, favorite: true, notes: 'less salt', cookedCount: 3, makeSecondsTotal: 3600, makeTimedCount: 2, tags: ['winter'] });
+  const s = setup([r, recipe('b', 'Pie')]);
+  await s.fb.add(['a'], { move: true });
+  const sent = s.remote.sentAdds[0]!;
+  expect(sent.ownId).toBe('a');
+  expect(sent.move).toBe(true);
+  for (const [k, v] of Object.entries({ rating: 5, easeRating: 4, favorite: true, notes: 'less salt', cookedCount: 3, makeSecondsTotal: 3600, makeTimedCount: 2 })) expect(sent.fields[k]).toEqual(v);
+  expect(sent.fields['tags']).toEqual(['winter']);
+  await s.fb.add(['b']);
+  expect(s.remote.sentAdds[1]!.ownId).toBeUndefined();
+});
+
+test("move: this phone's cooks follow the recipe to its id in the box; none move for a duplicate or a failed one", async () => {
+  const s = setup([recipe('a', 'Soup'), recipe('b', 'Dup'), recipe('c', 'Bad')]);
+  s.remote.add = async (_f, rs) => rs.map((x): { outcome: AddOutcome; id: string | null } => {
+    const t = String(x.fields['title']);
+    return { outcome: t === 'Dup' ? 'duplicate' : t === 'Bad' ? 'invalid' : 'added', id: t === 'Soup' ? 'boxA' : null };
+  });
+  await s.fb.add(['a', 'b', 'c'], { move: true });
+  expect(s.cooks).toEqual([['a', 'boxA']]);
+  expect([...s.box.keys()]).toEqual(['b', 'c']);
+});
+
+test("a member's approved move: its cooks follow when it leaves My box; declined, they stay", async () => {
+  const s = setup([recipe('a', 'Soup'), recipe('b', 'Pie')]);
+  s.remote.add = async (_f, rs) => rs.map((r) => ({ outcome: 'pending' as AddOutcome, id: r.fields['title'] === 'Soup' ? 'boxA' : 'boxB' }));
+  s.remote.pendingList = [
+    { id: 'boxA', title: 'Soup', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+    { id: 'boxB', title: 'Pie', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+  ];
+  await s.fb.add(['a', 'b'], { move: true });
+  await tick();
+  expect(s.cooks).toEqual([]);
+  s.remote.pendingList = [];
+  s.remote.push([entry('boxA', 'Soup', 'ann')]);
+  await tick();
+  await tick();
+  expect(s.cooks).toEqual([['a', 'boxA']]);
+  expect([...s.box.keys()]).toEqual(['b']);
+});
+
+test('copyAll brings back what a move carried: the marks with the cook history, and the cooks', async () => {
+  const s = setup([]);
+  s.remote.pages = [[{ id: 'boxA', fields: { title: 'Soup' } }, { id: 'boxB', fields: { title: 'Pie' } }]];
+  const marks = { rating: 5, easeRating: null, favorite: true, notes: 'less salt', cookedCount: 3, makeSecondsTotal: 3600, makeTimedCount: 2 };
+  await s.fb.copyAll(undefined, (id) => (id === 'boxA' ? marks : null));
+  const soup = s.added.find((r) => r.title === 'Soup')!;
+  expect([soup.rating, soup.favorite, soup.notes, soup.cookedCount, soup.makeSecondsTotal, soup.makeTimedCount]).toEqual([5, true, 'less salt', 3, 3600, 2]);
+  const pie = s.added.find((r) => r.title === 'Pie')!;
+  expect(s.cooks).toEqual([['boxA', soup.id], ['boxB', pie.id]]);
+});
+
+test("move: the plan follows the recipe to its id in the box, before the person's copy goes; not for a duplicate or a failed one", async () => {
+  const s = setup([recipe('a', 'Soup'), recipe('b', 'Dup'), recipe('c', 'Bad')]);
+  s.remote.add = async (_f, rs) => rs.map((x): { outcome: AddOutcome; id: string | null } => {
+    const t = String(x.fields['title']);
+    return { outcome: t === 'Dup' ? 'duplicate' : t === 'Bad' ? 'invalid' : 'added', id: t === 'Soup' ? 'boxA' : null };
+  });
+  await s.fb.add(['a', 'b', 'c'], { move: true });
+  expect(s.plans).toEqual([['moved', 'a', 'boxA', 'f1', true]]);
+  // An Add (no move) leaves the plan alone.
+  const t = setup([recipe('a', 'Soup')]);
+  t.remote.add = async (_f, rs) => rs.map(() => ({ outcome: 'added' as AddOutcome, id: 'boxA' }));
+  await t.fb.add(['a']);
+  expect(t.plans).toEqual([]);
+});
+
+test("a member's approved move: the plan follows when it leaves My box; declined, it stays on the person's recipe", async () => {
+  const s = setup([recipe('a', 'Soup'), recipe('b', 'Pie')]);
+  s.remote.add = async (_f, rs) => rs.map((r) => ({ outcome: 'pending' as AddOutcome, id: r.fields['title'] === 'Soup' ? 'boxA' : 'boxB' }));
+  s.remote.pendingList = [
+    { id: 'boxA', title: 'Soup', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+    { id: 'boxB', title: 'Pie', submittedBy: 'ann', submittedByName: 'ANN', move: true, ph: false },
+  ];
+  await s.fb.add(['a', 'b'], { move: true });
+  await tick();
+  expect(s.plans).toEqual([]);
+  s.remote.pendingList = [];
+  s.remote.push([entry('boxA', 'Soup', 'ann')]);
+  await tick();
+  await tick();
+  expect(s.plans).toEqual([['moved', 'a', 'boxA', 'f1', true]]);
+});
+
+test('copyAll on leaving: the plan names the copies, or the recipe My box already had', async () => {
+  const mine = recipe('m1', 'Pie');
+  const s = setup([mine]);
+  s.remote.pages = [[{ id: 'boxA', fields: { title: 'Soup' } }], [{ id: 'boxB', fields: { title: 'Pie' } }]];
+  await s.fb.copyAll();
+  const soup = s.added.find((r) => r.title === 'Soup')!;
+  expect(s.plans).toEqual([['back', 'boxA', soup.id, null, true], ['back', 'boxB', 'm1', null, true]]);
 });

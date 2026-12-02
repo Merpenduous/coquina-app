@@ -1259,7 +1259,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       if (!(await Intake.prepareJpeg(shotPath, small, 0, [0, 0, 1, 1], LabelRead.MAX_PX, LabelRead.QUALITY))) return;
       const b64 = await new File(`file://${small}`).base64();
       if (stale()) return;
-      const r = await ai.ask('LABEL', LabelRead.payload(b64));
+      const r = await ai.ask('LABEL', LabelRead.payload(b64, code));
       if (stale()) return;
       if (r.kind !== 'Ok') {
         note = r.message; // switched off, limit, paused, offline, not deployed: the gateway's own line

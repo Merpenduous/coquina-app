@@ -65,6 +65,10 @@ describe('Read the label', () => {
     const { AdvancedFeatures } = await import('../../src/cloud/advancedFeature');
     const { FunctionsAiGateway } = await import('../../src/ai/functionsAiGateway');
     expect(JSON.parse(LabelRead.payload('QUJD'))).toEqual({ images: [{ mediaType: 'image/jpeg', data: 'QUJD' }] });
+    // Todd 2026-12-02 ("build caches"): the scanned barcode goes along for the server's product cache; not a product code: left out
+    expect(JSON.parse(LabelRead.payload('QUJD', ' 036000291452 '))).toEqual({ barcode: '036000291452', images: [{ mediaType: 'image/jpeg', data: 'QUJD' }] });
+    expect(JSON.parse(LabelRead.payload('QUJD', 'abc123'))).toEqual({ images: [{ mediaType: 'image/jpeg', data: 'QUJD' }] });
+    expect(JSON.parse(LabelRead.payload('QUJD', null))).toEqual({ images: [{ mediaType: 'image/jpeg', data: 'QUJD' }] });
     expect(AdvancedFeatures.of('LABEL')).toBe('snap');
     expect(FunctionsAiGateway.serverKind('LABEL')).toBe('label');
   });

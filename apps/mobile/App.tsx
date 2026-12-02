@@ -36,10 +36,10 @@ import type { CourtCard } from '@coquina/core';
 
 import { familyDocs } from './src/services/advancedAccount';
 import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/screens/FamilyParts';
-import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
+import { classesICanAddTo, copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
 import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
 import { showingBox } from './src/services/friendGroups';
-import { currentBox } from './src/ui/boxChoice';
+import { currentBox, currentBoxName } from './src/ui/boxChoice';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -104,7 +104,7 @@ export default function App() {
   // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
   // box (Todd 2026-12-02): where a new recipe goes, the box the Recipes tab shows ('' = My box, 'family',
   // 'friends:<fid>' or a Cooking Class group's id).
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; boxName?: string; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -117,8 +117,10 @@ export default function App() {
   const [launchBox] = useState<BoxRef>(() => {
     const b = 'data' in opened ? opened.data.settings.lastBox.value : '';
     currentBox.value = b;
+    currentBoxName.value = 'data' in opened ? opened.data.settings.lastBoxName.value : '';
     return b;
   });
+  const [launchBoxName] = useState<string>(() => currentBoxName.value);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
@@ -238,14 +240,15 @@ export default function App() {
   useEffect(() => {
     if (!('data' in opened)) return;
     // What started the app goes to the box last shown before; later shares go to the box showing now.
-    const boxFor = (launch: boolean): BoxRef => (launch ? launchBox : currentBox.value);
+    const boxFor = (launch: boolean): { box: BoxRef; boxName: string } =>
+      launch ? { box: launchBox, boxName: launchBoxName } : { box: currentBox.value, boxName: currentBoxName.value };
     const open = (text: string | null, launch = false): void => {
       const url = SharedText.firstUrl(text);
       if (url === null) return;
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, url, box: boxFor(launch) });
+      setEditor({ id: null, url, ...boxFor(launch) });
     };
     open(Intake.takeSharedText(), true);
     const offText = Intake.onSharedText((t) => open(t));
@@ -255,7 +258,7 @@ export default function App() {
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, file, box: boxFor(launch) });
+      setEditor({ id: null, file, ...boxFor(launch) });
     };
     openFile(Intake.takeSharedFile(), true);
     const offFile = Intake.onSharedFile((f) => openFile(f));
@@ -266,7 +269,7 @@ export default function App() {
       offFile();
       offIos();
     };
-  }, [opened, launchBox]);
+  }, [opened, launchBox, launchBoxName]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -462,6 +465,7 @@ export default function App() {
                 ? null
                 : {
                     wanted: editor.box ?? currentBox.value,
+                    wantedName: editor.box !== undefined ? (editor.boxName ?? null) : currentBoxName.value,
                     signedIn: user !== null && cloud !== null,
                     familyBox: cloud?.familyBox ?? null,
                     friendGroups: cloud?.friendGroups ?? null,
@@ -641,7 +645,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, cloud.groups.groups.value), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
+          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, classesICanAddTo(cloud.groups.groups.value, cloud.groups)), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
         ) : foodCourt !== null && cloud !== null ? (
           // Under the recipe pages it opens (family, group, or your own), so their back comes here.
           <FoodCourtScreen
@@ -650,6 +654,9 @@ export default function App() {
             boxName={foodCourt.boxName}
             familyBox={cloud.familyBox}
             family={cloud.family}
+            groups={cloud.groups}
+            friendGroups={cloud.friendGroups}
+            myUid={user?.uid ?? null}
             onBack={() => setFoodCourt(null)}
             onOpenOwn={setRecipeId}
             onOpenFamily={openFamilyBoxItem}
@@ -662,9 +669,9 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} court={cloud?.foodCourt ?? null} family={cloud?.family ?? null} blocked={cloud?.safety.blocked ?? null} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
-        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} />;
+        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} onOpenBoxRecipe={openFamilyBoxItem} />;
       case 'Pantry':
         return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} />;
       case 'List':

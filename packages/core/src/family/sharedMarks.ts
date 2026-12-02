@@ -15,6 +15,13 @@ export interface PersonalMarks {
   readonly easeRating: number | null;
   readonly favorite: boolean;
   readonly notes: string;
+  /** Cook history the person brought with a recipe they moved into the box (Todd, 2026-12-02: "moving to family box
+   * should move everything"): how often they cooked it and their make-time average. Written by the server when the
+   * move lands (familyRecipes.js addToFamilyBox, lib/moveCarry.js); the app and website never write these, and keep
+   * them by writing their own marks with merge. Absent = none. */
+  readonly cookedCount?: number;
+  readonly makeSecondsTotal?: number;
+  readonly makeTimedCount?: number;
 }
 
 export const NO_MARKS: PersonalMarks = { rating: null, easeRating: null, favorite: false, notes: '' };
@@ -22,11 +29,15 @@ export const NO_MARKS: PersonalMarks = { rating: null, easeRating: null, favorit
 export interface SharedMarksRemote {
   /** Every mark doc of the person; called again on each change (an empty map when there are none or it fails). */
   listen(uid: string, onMarks: (marks: Map<string, PersonalMarks>) => void): Closeable;
-  /** Writes one (null = delete it: nothing left to keep). */
+  /** Writes one (null = delete it: nothing left to keep). Writes only rating, easeRating, favorite, notes and at, merged
+   * into the doc (firestore.rules sharedMarkOk), so the cook history the server put there stays. */
   put(uid: string, key: string, marks: PersonalMarks | null): Promise<void>;
 }
 
 const star = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? v : null);
+const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.trunc(v) : 0);
+/** firestore.rules sharedMarkOk: notes up to 100000 characters (a moved recipe's notes come whole). */
+export const SHARED_NOTES_MAX = 100_000;
 
 export const SharedMarkKeys = {
   family: (familyId: string, recipeId: string): string => `f_${familyId}_${recipeId}`,
@@ -36,18 +47,32 @@ export const SharedMarkKeys = {
   from(o: unknown): PersonalMarks {
     if (o === null || typeof o !== 'object') return NO_MARKS;
     const d = o as Record<string, unknown>;
-    return {
+    const marks: PersonalMarks = {
       rating: star(d['rating']),
       easeRating: star(d['easeRating']),
       favorite: d['favorite'] === true,
-      notes: typeof d['notes'] === 'string' ? d['notes'].slice(0, 4000) : '',
+      notes: typeof d['notes'] === 'string' ? d['notes'].slice(0, SHARED_NOTES_MAX) : '',
     };
+    const cooked = count(d['cookedCount']);
+    const secs = count(d['makeSecondsTotal']);
+    const timed = count(d['makeTimedCount']);
+    return { ...marks, ...(cooked > 0 ? { cookedCount: cooked } : {}), ...(secs > 0 && timed > 0 ? { makeSecondsTotal: secs, makeTimedCount: timed } : {}) };
   },
 
-  isEmpty: (m: PersonalMarks): boolean => m.rating === null && m.easeRating === null && !m.favorite && m.notes.trim() === '',
+  /** Nothing to keep: no stars, face, heart or notes, and no cook history. */
+  isEmpty: (m: PersonalMarks): boolean =>
+    m.rating === null && m.easeRating === null && !m.favorite && m.notes.trim() === '' && count(m.cookedCount) === 0 && count(m.makeTimedCount) === 0,
 
-  /** The shared recipe as you see it: your marks on it. */
-  apply: (r: Recipe, m: PersonalMarks): Recipe => copyRecipe(r, { rating: m.rating, easeRating: m.easeRating, favorite: m.favorite, notes: m.notes }),
+  /** The shared recipe as you see it: your marks on it, and your cook history on it when you brought some. */
+  apply: (r: Recipe, m: PersonalMarks): Recipe =>
+    copyRecipe(r, {
+      rating: m.rating,
+      easeRating: m.easeRating,
+      favorite: m.favorite,
+      notes: m.notes,
+      ...(count(m.cookedCount) > 0 ? { cookedCount: count(m.cookedCount) } : {}),
+      ...(count(m.makeTimedCount) > 0 && count(m.makeSecondsTotal) > 0 ? { makeSecondsTotal: count(m.makeSecondsTotal), makeTimedCount: count(m.makeTimedCount) } : {}),
+    }),
 };
 
 export class SharedMarks {

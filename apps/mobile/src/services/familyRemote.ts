@@ -40,7 +40,7 @@ import {
   where,
 
 } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 
 const WRITE_WAIT_MS = 4000;
 const CALL_TIMEOUT_S = 20;
@@ -63,7 +63,7 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | typeof LATE> {
   });
 }
 
-/** families/{fid}: {name, members: {uid: {name, photoUrl}}, memberUids, entitled, advancedOff}. */
+/** families/{fid}: {name, members: {uid: {name, photoUrl}}, memberUids, entitled, syncUntil, advancedOff}. */
 export function parseFamily(id: string, d: Readonly<Record<string, unknown>>): Family | null {
   const members = d['members'];
   if (members === null || typeof members !== 'object' || Array.isArray(members)) return null;
@@ -80,7 +80,10 @@ export function parseFamily(id: string, d: Readonly<Record<string, unknown>>): F
     return x < y ? -1 : x > y ? 1 : 0;
   });
   const name = d['name'];
-  return makeFamily(id, typeof name === 'string' && name !== '' ? name : 'Our family', list, { entitled: d['entitled'] === true, advancedOff: d['advancedOff'] === true });
+  // 2026-12-02: syncUntil (a Timestamp, written by the server) = when the family's 12-month sync window ends.
+  const until = d['syncUntil'] as { toMillis?: () => number } | null | undefined;
+  const syncUntil = until !== null && typeof until === 'object' && typeof until.toMillis === 'function' ? until.toMillis() : null;
+  return makeFamily(id, typeof name === 'string' && name !== '' ? name : 'Our family', list, { entitled: d['entitled'] === true, advancedOff: d['advancedOff'] === true, syncUntil });
 }
 
 /** The server's own sentences for the cases it explains; a fixed line for the rest. */

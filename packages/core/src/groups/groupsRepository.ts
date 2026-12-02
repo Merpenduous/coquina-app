@@ -146,6 +146,13 @@ export class GroupsRepository {
     this.emit();
   }
 
+  /** The signed-in person may add recipes to class [id] now: its teacher (Groups.canAdd). False when not signed in or
+   * not in it. */
+  canAddTo(id: string): boolean {
+    const g = this.group(id);
+    return g !== null && Groups.canAdd(g, this.auth.signedInUser.value?.uid);
+  }
+
   group(id: string): Group | null {
     return this.state.groups.find((it) => it.id === id) ?? null;
   }
@@ -306,7 +313,7 @@ export class GroupsRepository {
       return GroupResults.ok({
         group: await this.waitForGroup(r.groupId),
         // Feedback syz3YiYaQNFzoDTlE0xQ: say where the group's recipes are and how yours get there.
-        message: r.alreadyMember ? `You're already in "${r.name}".` : `You joined "${r.name}". Its recipes are under Recipes > ${r.name}. Share yours with Share recipes.`,
+        message: r.alreadyMember ? `You're already in "${r.name}".` : `You joined "${r.name}". Its recipes are under Recipes > ${r.name}. The teacher adds them; you can vote and copy any to My box.`,
       });
     });
   }
@@ -390,6 +397,11 @@ export class GroupsRepository {
     this.switchTo(user.uid);
     const g = this.group(groupId);
     if (g === null) return GroupResults.failed(GroupsRepository.gone);
+    // Teacher only (2026-12-02): a member may still update a recipe of theirs that is in the class (shared before);
+    // nothing new. firestore.rules refuse the same.
+    if (!Groups.canAdd(g, user.uid) && !this.visibleRecipes(this.state, groupId, user.uid).some((it) => it.recipe.id === recipe.id && it.ownerUid === user.uid)) {
+      return GroupResults.failed(Groups.TEACHER_ONLY);
+    }
     const now = this.clock();
     const existing = this.state.recipes[groupId]?.find((it) => it.recipe.id === recipe.id) ?? null;
     const flags = tidy === undefined ? null : TidyRecords.merge(existing?.tidy ?? null, TidyRecords.clean(tidy));
@@ -460,6 +472,16 @@ export class GroupsRepository {
       pendingVotes: [...s.pendingVotes.filter((it) => !(it.groupId === groupId && it.recipeId === recipeId)), { groupId, recipeId, stars, at: now }],
     }));
     return GroupResults.ok({ group: g });
+  }
+
+  /** Todd (2026-12-02): my Sounds good on a group's shared recipe (Rate's thumbs up), on or off, through the callable
+   * groupSoundsGood, so the group's members see who said it. Throws when it didn't reach (Rate says so). */
+  async soundsGood(groupId: string, recipeId: string, on: boolean): Promise<void> {
+    const user = this.auth.signedInUser.value;
+    if (user === null) throw new GroupsException('Sign in first.');
+    const remote = this.remote();
+    if (remote === null || remote.soundsGood === undefined) throw new GroupsException(GroupsRepository.noServer);
+    await remote.soundsGood(groupId, recipeId, on);
   }
 
   /** Todd's change (1.0.3): takes back my vote. A queued vote is dropped first (it must not recreate the doc after the
@@ -642,7 +664,7 @@ export class GroupsRepository {
     }
     for (const p of s.pendingShares.filter((it) => it.groupId === groupId)) {
       const remote = merged.get(p.recipe.id);
-      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: TidyRecords.merge(remote?.tidy ?? null, p.tidy ?? null) }));
+      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: TidyRecords.merge(remote?.tidy ?? null, p.tidy ?? null), ...(remote?.soundsGood !== undefined ? { soundsGood: remote.soundsGood } : {}) }));
     }
     for (const v of s.pendingVotes.filter((it: PendingVote) => it.groupId === groupId)) {
       const r = merged.get(v.recipeId);

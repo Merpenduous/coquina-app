@@ -140,3 +140,15 @@ test('views emit once per change; clamps and slot lists', () => {
   s.setFillSoundsGood(true);
   expect(s.fillSoundsGood.value).toBe(true);
 });
+
+// AI economics review (Todd 2026-12-02): natural voices moved from Neural2 to WaveNet. A voice saved before reads as its
+// WaveNet twin, so Cook mode keeps the person's natural voice; a new pick is kept as it is.
+test('a Neural2 cook voice saved before the WaveNet switch reads as its WaveNet twin', () => {
+  const s = settingsAt(join(dir, 'voice.preferences_pb'));
+  s.setCookVoice('en-GB-Neural2-A');
+  expect(s.cookVoice()).toBe('en-GB-Wavenet-A');
+  s.setCookVoice('en-US-Wavenet-D');
+  expect(s.cookVoice()).toBe('en-US-Wavenet-D');
+  s.setCookVoice(null);
+  expect(s.cookVoice()).toBe(null);
+});

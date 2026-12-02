@@ -25,6 +25,14 @@ export const FamilySync = {
   syncs: (serverEntitled: boolean): boolean => FamilySync.policy === 'always' || serverEntitled,
 };
 
+/**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): a family syncs for [months] after the family's LAST pack
+ * purchase by anyone in it (the server's functions/config.js FAMILY_SYNC, which writes families/{fid}.syncUntil), with a
+ * gentle reminder [remindDays] before it pauses. [maxMembers] people in one family. One value each, so a later review
+ * can retune them; keep them the same as the server's.
+ */
+export const FAMILY_SYNC = { months: 12, remindDays: 30, maxMembers: 20 } as const;
+
 export interface FamilyMember {
   readonly uid: string;
   readonly name: string;
@@ -39,6 +47,9 @@ export interface Family {
   readonly members: readonly FamilyMember[];
   /** families/{fid}.entitled, kept by the familyStatus callable. */
   readonly entitled: boolean;
+  /** 2026-12-02: families/{fid}.syncUntil (epoch ms) the family's sync window ends; null = no end date (the family
+   * allowlist) or no pack yet. Kept by the server only. */
+  readonly syncUntil: number | null;
   /** Todd's change (1.0.39): families/{fid}.advancedOff, advanced features off in every member's app. */
   readonly advancedOff: boolean;
 }
@@ -47,11 +58,43 @@ export const family = (
   id: string,
   name: string,
   members: readonly FamilyMember[],
-  f: { entitled?: boolean; advancedOff?: boolean } = {},
-): Family => ({ id, name, members, entitled: f.entitled ?? false, advancedOff: f.advancedOff ?? false });
+  f: { entitled?: boolean; advancedOff?: boolean; syncUntil?: number | null } = {},
+): Family => ({ id, name, members, entitled: f.entitled ?? false, advancedOff: f.advancedOff ?? false, syncUntil: f.syncUntil ?? null });
 
 export const copyFamily = (fam: Family, f: Partial<Omit<Family, 'id'>>): Family => ({ ...fam, ...f });
-export const familySyncs = (f: Family): boolean => FamilySync.syncs(f.entitled);
+/** Does the family share its plan and list now: the server says so, and its window (if it has one) isn't over yet, even
+ * before familyStatus has rewritten `entitled`. */
+export const familySyncs = (f: Family, now: number = Date.now()): boolean =>
+  FamilySync.syncs(f.entitled) && (FamilySync.policy === 'always' || f.syncUntil === null || f.syncUntil > now);
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type FamilySyncNoteKind = 'none' | 'on' | 'remind' | 'paused' | 'never';
+
+/** The family screen's sync line (the website's model.js familySyncNote says the same words). */
+export const FamilySyncStatus = {
+  /** "March 3, 2028" (UTC, the day the server's date falls on). */
+  date(ms: number): string {
+    const d = new Date(ms);
+    return `${MONTH_NAMES[d.getUTCMonth()]!} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+  },
+  note(f: Family, now: number = Date.now()): { readonly kind: FamilySyncNoteKind; readonly text: string | null } {
+    const until = f.syncUntil;
+    const date = until === null ? '' : FamilySyncStatus.date(until);
+    if (familySyncs(f, now)) {
+      if (until === null) return { kind: 'none', text: null };
+      if (until - now <= FAMILY_SYNC.remindDays * DAY_MS) {
+        return { kind: 'remind', text: `Family sync pauses on ${date}. Nothing will be deleted. Any pack purchase by anyone in the family keeps it on for another ${FAMILY_SYNC.months} months.` };
+      }
+      return { kind: 'on', text: `Sync on until ${date}. Any pack purchase by anyone in the family extends it.` };
+    }
+    if (until !== null) {
+      return { kind: 'paused', text: `Family sync paused on ${date}. Nothing was deleted: the family's plan and list are kept, and everyone has their own meanwhile. Any pack purchase by anyone in the family turns it back on.` };
+    }
+    return { kind: 'never', text: `Your family shares one plan and one grocery list for ${FAMILY_SYNC.months} months after anyone in it buys a feature pack. Until then, everyone keeps their own.` };
+  },
+};
 
 const memberEquals = (a: FamilyMember, b: FamilyMember): boolean => a.uid === b.uid && a.name === b.name && a.photoUrl === b.photoUrl;
 
@@ -62,6 +105,7 @@ export const familyEquals = (a: Family | null, b: Family | null): boolean =>
     a.id === b.id &&
     a.name === b.name &&
     a.entitled === b.entitled &&
+    a.syncUntil === b.syncUntil &&
     a.advancedOff === b.advancedOff &&
     a.members.length === b.members.length &&
     a.members.every((m, i) => memberEquals(m, b.members[i]!)));
@@ -274,7 +318,9 @@ export const FamilyRecipes = {
     }),
 };
 
-/** "Sounds good": families/{fid}/mealWishes/{id}. plannedFor is the epoch day it was put on (null = still a wish). */
+/** "Sounds good": families/{fid}/mealWishes/{id}. plannedFor / planEntryId: the day an older build put it on (null =
+ * never). Todd (2026-12-02, round 4): planning never takes a Sounds good off, so nothing writes them any more and
+ * readers ignore them; they stay in the format for older builds. */
 export interface MealWish {
   readonly id: string;
   readonly recipeId: string;
@@ -303,7 +349,8 @@ export const mealWish = (
   planEntryId: f.planEntryId ?? null,
 });
 
-/** Todd (2026-12-01): "Sounds good" counts as votes. Waiting wishes grouped by recipe, most votes first. */
+/** Todd (2026-12-01): "Sounds good" counts as votes. Wishes grouped by recipe, most votes first (planned ones too:
+ * Todd, round 4, "Sounds good stays until the person changes it"). */
 export interface WishVotes {
   readonly recipeId: string;
   readonly title: string;
@@ -315,7 +362,6 @@ export interface WishVotes {
 export function wishVotes(wishes: readonly MealWish[]): WishVotes[] {
   const by = new Map<string, MealWish[]>();
   for (const w of wishes) {
-    if (w.plannedFor !== null) continue;
     const list = by.get(w.recipeId) ?? [];
     list.push(w);
     by.set(w.recipeId, list);
@@ -330,7 +376,14 @@ export function wishVotes(wishes: readonly MealWish[]): WishVotes[] {
   return out.sort((a, b) => b.voters.length - a.voters.length || Math.max(...b.wishes.map((w) => w.wishedAt)) - Math.max(...a.wishes.map((w) => w.wishedAt)));
 }
 
+/** A friend group's Sounds good has one wish per person per recipe, so its id is made from both (FamilyService.wishIn):
+ * Firestore ids allow neither "/" nor the reserved "__x__" form, so anything but [A-Za-z0-9_-] becomes "_". */
+export const FamilyWishIds = {
+  of: (uid: string, recipeId: string): string => `sg-${uid}-${recipeId}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 300),
+};
+
 export const MealWishes = {
+  /** Whether an older build marked it planned (nothing reads this to hide a wish any more). */
   planned: (w: MealWish): boolean => w.plannedFor !== null,
   /** Every field (the per-field _ts and isDeleted are added by the remote). */
   fields: (w: MealWish): Record<string, unknown> => ({

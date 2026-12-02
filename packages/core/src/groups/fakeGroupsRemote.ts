@@ -193,6 +193,24 @@ export class FakeGroupsRemote implements GroupsRemote {
     this.putRecipe(copyGroupRecipe(r, { votes }));
   }
 
+  /** Like the callable groupSoundsGood: a member, their own mark, on a recipe the group still has (on). */
+  async soundsGood(groupId: string, recipeId: string, on: boolean): Promise<void> {
+    this.checkOnline();
+    const g = this.groups.get(groupId);
+    if (g === undefined || !Groups.isMember(g, this.uid())) throw new GroupsException("You're not in that group.");
+    const r = this.recipes.get(groupId)?.get(recipeId);
+    if (r === undefined) {
+      if (on) throw new GroupsException('That recipe is no longer in the group.');
+      return;
+    }
+    const sg = { ...(r.soundsGood ?? {}) };
+    if (on) sg[this.uid()] = this.now();
+    else delete sg[this.uid()];
+    const next: GroupRecipe = { ...r, soundsGood: sg };
+    if (Object.keys(sg).length === 0) delete (next as { soundsGood?: unknown }).soundsGood;
+    this.putRecipe(next);
+  }
+
   private invitesFor(uid: string): GroupInvite[] {
     return [...this.inbox.values()].filter((e) => e.toUid === uid).map((e) => e.invite);
   }

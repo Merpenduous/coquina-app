@@ -156,13 +156,13 @@ export const AI_KINDS = [
   'ASK',
   'ORGANIZE',
   'TIDY',
-  /** 1.0.10: read photos of a handwritten card or a cookbook page (2 uses on the server). */
+  /** 1.0.10: read photos of a handwritten card or a cookbook page (2 actions; 3 for three photos while on Opus). */
   'SCAN',
   /** 1.0.11: work out an unknown import file format once. */
   'LEARN_FORMAT',
-  /** 1.0.21: "Adapt to my preferences" (1 use). */
+  /** 1.0.21: "Adapt to my preferences" (2 actions while it runs on Opus, 1 on Sonnet: ActionCosts). */
   'ADAPT',
-  /** 1.0.22: Save of a "partly" Adapt answer: 1 use, no model call. */
+  /** 1.0.22: Save of a "partly" Adapt answer: the Adapt price, no model call. */
   'ADAPT_SAVE',
   /** 1.0.38: batch Clean up, up to 6 recipes per call. Last, so the older kinds keep their places. */
   'TIDY_BATCH',
@@ -191,16 +191,85 @@ export interface AiQuota {
   /** getQuota's soft daily cap (UTC day). Null when the server didn't say. */
   readonly usedToday: number | null;
   readonly dailyLimit: number | null;
-  /** 1.0.13: advanced feature actions left (bought packs; the server's ledger). Null = a server from before the ledger. */
+  /** 1.0.13: advanced feature actions left (bought packs; the server's ledger). Null = a server from before the ledger.
+   * Since 2026-12-02 it is every action the person can spend: pack actions plus one-time starter actions. */
   readonly balance: number | null;
+  /** 2026-12-02: one-time free starter actions left (getQuota starterBalance), part of balance. Null = the server didn't say. */
+  readonly starterBalance: number | null;
+  /** 2026-12-02: the server kinds the starter covers today (getQuota starterKinds, from the model each kind runs on). */
+  readonly starterKinds: readonly string[] | null;
+  /** 2026-12-02: this month's starter pool is used up; starter actions rest until this ISO date (getQuota). */
+  readonly starterPausedUntil: string | null;
+  /** AI economics review (2026-12-02): getQuota's `costs`, actions per request by server kind ('adapt', 'scan', ...),
+   * priced on the model each runs on right now. Absent = a server from before it (ActionCosts.defaults apply). */
+  readonly costs?: Readonly<Record<string, number>>;
 }
+
+/**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): what a feature costs in actions, shown before the tap
+ * ("Adapt: 2 actions"). The server is the source of truth (getQuota `costs`, from the model each kind runs on, so a
+ * switch in its config/ai changes the price with no app update); these defaults are its prices when it doesn't say.
+ * One place to retune: functions/config.js ACTION_COSTS holds the same numbers.
+ */
+export const ACTION_COST_DEFAULTS = Object.freeze({
+  simplify: 1,
+  standardize: 1,
+  compare: 1,
+  tidy: 1,
+  /** On Opus 5.5 until its side-by-side test passes on Sonnet 5.5 (then 1). */
+  adapt: 2,
+  /** Snap with up to two photos... */
+  scan: 2,
+  /** ...and with three (packs-only economics 2026-12-02: 3 on Opus; the same as `scan` on Sonnet). */
+  scan3: 3,
+  /** Learning an import file's layout: free (still needs a bought pack). */
+  learnformat: 0,
+});
+export type PricedKind = keyof typeof ACTION_COST_DEFAULTS;
+
+export const ActionCosts = {
+  defaults: ACTION_COST_DEFAULTS,
+  /** Actions one [kind] request costs: the server's price in [q], else the default. */
+  of(q: AiQuota | null | undefined, kind: PricedKind): number {
+    const n = q?.costs?.[kind];
+    return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : ACTION_COST_DEFAULTS[kind];
+  },
+  /** "free", "1 action", "2 actions". */
+  words: (n: number): string => (n <= 0 ? 'free' : n === 1 ? '1 action' : `${n} actions`),
+  /** Snap's price before the tap: "2 actions (3 for three photos)", or "2 actions" when three photos cost the same. */
+  snapWords(q: AiQuota | null | undefined): string {
+    const two = ActionCosts.of(q, 'scan');
+    const three = ActionCosts.of(q, 'scan3');
+    return three === two ? ActionCosts.words(two) : `${ActionCosts.words(two)} (${three} for three photos)`;
+  },
+  /** Actions a Snap of [photos] photos costs (the server's prices; it decides). */
+  snap: (q: AiQuota | null | undefined, photos: number): number => ActionCosts.of(q, photos >= 3 ? 'scan3' : 'scan'),
+  /** getQuota's `costs`, kept only as whole numbers of 0 or more under lowercase kind names; undefined when none. */
+  fromWire(v: unknown): Readonly<Record<string, number>> | undefined {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const out: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+      if (/^[a-z][a-z0-9]{0,31}$/.test(k) && typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1000) out[k] = n;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  },
+};
 
 export const aiQuota = (
   used: number,
   limit: number,
   resetsOn: LocalDate | null,
   plus: boolean,
-  f: { plusSource?: EntitlementSource | null; usedToday?: number | null; dailyLimit?: number | null; balance?: number | null } = {},
+  f: {
+    plusSource?: EntitlementSource | null;
+    usedToday?: number | null;
+    dailyLimit?: number | null;
+    balance?: number | null;
+    starterBalance?: number | null;
+    starterKinds?: readonly string[] | null;
+    starterPausedUntil?: string | null;
+    costs?: Readonly<Record<string, number>>;
+  } = {},
 ): AiQuota => ({
   used,
   limit,
@@ -210,17 +279,36 @@ export const aiQuota = (
   usedToday: f.usedToday ?? null,
   dailyLimit: f.dailyLimit ?? null,
   balance: f.balance ?? null,
+  starterBalance: f.starterBalance ?? null,
+  starterKinds: f.starterKinds ?? null,
+  starterPausedUntil: f.starterPausedUntil ?? null,
+  ...(f.costs !== undefined ? { costs: f.costs } : {}),
 });
+
+const sameCosts = (a: Readonly<Record<string, number>> | undefined, b: Readonly<Record<string, number>> | undefined): boolean => {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+};
 
 const ktN = (v: unknown): string => (v === null || v === undefined ? 'null' : String(v));
 
 export const AiQuotas = {
   /** The server keeps an action ledger (getQuota sent `balance`). */
   ledger: (q: AiQuota): boolean => q.balance !== null,
-  /** On the family allowlist (unlimited; never spends actions). */
+  /** On the family allowlist (never spends actions). */
   family: (q: AiQuota): boolean => q.plus && q.plusSource === 'FAMILY',
   /** `(limit - used).coerceAtLeast(0)` in 32-bit Int arithmetic, as Kotlin does it. */
   remaining: (q: AiQuota): number => Math.max((q.limit - q.used) | 0, 0),
+  /** 2026-12-02: actions a request of server kind [serverKind] can spend: pack actions, plus the starter's when it covers
+   * that kind. When the server didn't list what the starter covers, all of balance (the server decides either way). */
+  spendableFor: (q: AiQuota, serverKind: string): number => {
+    const all = Math.max(q.balance ?? 0, 0);
+    const starter = Math.max(q.starterBalance ?? 0, 0);
+    if (q.starterKinds === null || starter === 0) return all;
+    return q.starterKinds.includes(serverKind) ? all : Math.max(all - starter, 0);
+  },
   /** Helps left today, or null when the daily numbers are unknown. */
   remainingToday: (q: AiQuota): number | null =>
     q.usedToday !== null && q.dailyLimit !== null ? Math.max((q.dailyLimit - q.usedToday) | 0, 0) : null,
@@ -235,7 +323,11 @@ export const AiQuotas = {
       a.plusSource === b.plusSource &&
       a.usedToday === b.usedToday &&
       a.dailyLimit === b.dailyLimit &&
-      a.balance === b.balance),
+      a.balance === b.balance &&
+      a.starterBalance === b.starterBalance &&
+      (a.starterKinds ?? []).join() === (b.starterKinds ?? []).join() &&
+      a.starterPausedUntil === b.starterPausedUntil &&
+      sameCosts(a.costs, b.costs)),
   toString: (q: AiQuota): string =>
     `AiQuota(used=${q.used}, limit=${q.limit}, resetsOn=${ktN(q.resetsOn)}, plus=${q.plus}, plusSource=${ktN(q.plusSource)}, ` +
     `usedToday=${ktN(q.usedToday)}, dailyLimit=${ktN(q.dailyLimit)}${q.balance === null ? '' : `, balance=${q.balance}`})`,
@@ -243,10 +335,12 @@ export const AiQuotas = {
 
 /** Ok: text is the model's answer (often JSON); remaining = asks left, if known; counted false (1.0.36) when the server
  * gave the use back; givenBack (1.0.38) = recipes a batch Clean up left unchanged. LimitReached.outOfActions (1.0.13) =
- * the ledger refused. Error.reason/detail (1.0.22) = the server's refusal reason ('notAdaptable', 'consent', ...). */
+ * the ledger refused; its balance (2026-12-02) = the actions the server says are left (a request can cost more than one,
+ * so "not enough" is not always "none left"). Error.reason/detail (1.0.22) = the server's refusal reason ('notAdaptable',
+ * 'consent', ...). */
 export type AiResult =
   | { readonly kind: 'Ok'; readonly text: string; readonly remaining: number | null; readonly counted: boolean; readonly givenBack: number; readonly brand?: string; readonly category?: string }
-  | { readonly kind: 'LimitReached'; readonly message: string; readonly resetsOn: LocalDate | null; readonly outOfActions: boolean }
+  | { readonly kind: 'LimitReached'; readonly message: string; readonly resetsOn: LocalDate | null; readonly outOfActions: boolean; readonly balance?: number }
   | { readonly kind: 'Error'; readonly message: string; readonly reason: string | null; readonly detail: string | null };
 
 export const AiResults = {
@@ -261,7 +355,13 @@ export const AiResults = {
     // The label read's pantry category (Todd 2026-12-01); "" (unsure) and an older server leave it out.
     ...(f.category !== undefined && f.category !== '' ? { category: f.category } : {}),
   }),
-  limitReached: (message: string, resetsOn: LocalDate | null, outOfActions = false): AiResult => ({ kind: 'LimitReached', message, resetsOn, outOfActions }),
+  limitReached: (message: string, resetsOn: LocalDate | null, outOfActions = false, balance: number | null = null): AiResult => ({
+    kind: 'LimitReached',
+    message,
+    resetsOn,
+    outOfActions,
+    ...(balance !== null ? { balance } : {}),
+  }),
   error: (message: string, f: { reason?: string | null; detail?: string | null } = {}): AiResult => ({
     kind: 'Error',
     message,
@@ -301,73 +401,16 @@ export const entitlementActive = (e: Entitlement): boolean => e.source !== 'NONE
 export const entitlementEquals = (a: Entitlement, b: Entitlement): boolean => a.source === b.source && a.expiresAt === b.expiresAt;
 export const entitlementToString = (e: Entitlement): string => `Entitlement(source=${e.source}, expiresAt=${ktN(e.expiresAt)})`;
 
-/** Is this person on Coquina Plus, through their own Play subscription or a family member's? */
+/** Is this person on Coquina Plus (the family allowlist; there is no subscription)? */
 export interface EntitlementService {
   readonly plus: StateFlow<Entitlement>;
-  /** Re-read from Play / the server. */
+  /** Re-read from the server. */
   refresh(): Promise<void>;
 }
 
-export interface PlusOffer {
-  readonly productId: string;
-  /** Localised, e.g. "$2.99". */
-  readonly priceText: string;
-  /** ISO-8601 period, e.g. "P1M". */
-  readonly billingPeriod: string;
-}
-export const plusOffer = (productId: string, priceText: string, billingPeriod: string): PlusOffer => ({ productId, priceText, billingPeriod });
-export const plusOfferToString = (o: PlusOffer): string =>
-  `PlusOffer(productId=${o.productId}, priceText=${o.priceText}, billingPeriod=${o.billingPeriod})`;
-
-export interface PlaySubscription {
-  readonly productId: string;
-  /** Never logged or shown; the server verifies it. */
-  readonly purchaseToken: string;
-  readonly autoRenewing: boolean;
-  readonly acknowledged: boolean;
-}
-export const playSubscription = (productId: string, purchaseToken: string, autoRenewing: boolean, acknowledged: boolean): PlaySubscription => ({
-  productId,
-  purchaseToken,
-  autoRenewing,
-  acknowledged,
-});
-
-/** Unavailable = billing not available (no Play Store, not signed in to Play, product not set up yet). */
-export type PurchaseResult =
-  | { readonly kind: 'Purchased'; readonly subscription: PlaySubscription }
-  | { readonly kind: 'Cancelled' }
-  | { readonly kind: 'AlreadyOwned' }
-  | { readonly kind: 'Unavailable'; readonly message: string }
-  | { readonly kind: 'Error'; readonly message: string };
-
-/** What Google Play said about the Plus product. NotOnSale = Play answered, the product isn't active. Unreachable =
- * Play couldn't be asked (offline, service error); message is safe to show. */
-export type OfferCheck =
-  | { readonly kind: 'OnSale'; readonly offer: PlusOffer }
-  | { readonly kind: 'NotOnSale' }
-  | { readonly kind: 'Unreachable'; readonly message: string };
-
-export const PLUS_PRODUCT_ID = 'coquina_plus';
-
-export interface BillingGateway {
-  /** The current active "coquina_plus" subscription on this device's Play account, or null. */
-  readonly activeSubscription: StateFlow<PlaySubscription | null>;
-  /** Price for the Plus screen, or null when Play is unavailable / the product isn't published. */
-  plusOffer(): Promise<PlusOffer | null>;
-  /** Like plusOffer but tells "not on sale yet" from "couldn't reach Google Play". See checkOfferDefault. */
-  checkOffer(): Promise<OfferCheck>;
-  /** Shows the purchase sheet from host. */
-  launchPurchase(host: UiHost): Promise<PurchaseResult>;
-  /** Re-query purchases (app start, return from Play). */
-  refresh(): Promise<void>;
-}
-
-/** Kotlin's default checkOffer: a null offer reads as not on sale. */
-export async function checkOfferDefault(billing: Pick<BillingGateway, 'plusOffer'>): Promise<OfferCheck> {
-  const offer = await billing.plusOffer();
-  return offer !== null ? { kind: 'OnSale', offer } : { kind: 'NotOnSale' };
-}
+// AI economics review (Todd 2026-12-02): the dormant Play-subscription seam (BillingGateway, PlaySubscription, PlusOffer,
+// PurchaseResult, OfferCheck, PLUS_PRODUCT_ID "coquina_plus") is gone: nothing used it, the server no longer reads a Play
+// subscription (functions/lib/plus.js), and Coquina sells consumable packs only (billing/packs.ts). No subscription, ever.
 
 // ---------------------------------------------------------------------------------------------- Grocery store
 
@@ -376,32 +419,6 @@ export type GroceryStorePreference = 'KROGER' | 'MEIJER' | 'INSTACART';
 export const GROCERY_STORE_LABELS: Readonly<Record<GroceryStorePreference, string>> = { KROGER: 'Kroger', MEIJER: 'Meijer', INSTACART: 'Instacart' };
 export const groceryStorePreferenceFromWire = (w: string): GroceryStorePreference | null =>
   w === 'KROGER' || w === 'MEIJER' || w === 'INSTACART' ? w : null;
-
-export const OfferChecks = {
-  toString(c: OfferCheck): string {
-    if (c.kind === 'OnSale') return `OnSale(offer=${plusOfferToString(c.offer)})`;
-    if (c.kind === 'Unreachable') return `Unreachable(message=${c.message})`;
-    return 'NotOnSale';
-  },
-};
-
-export const PurchaseResults = {
-  toString(r: PurchaseResult): string {
-    switch (r.kind) {
-      case 'Purchased':
-        return (
-          `Purchased(subscription=PlaySubscription(productId=${r.subscription.productId}, purchaseToken=${r.subscription.purchaseToken}, ` +
-          `autoRenewing=${r.subscription.autoRenewing}, acknowledged=${r.subscription.acknowledged}))`
-        );
-      case 'Unavailable':
-        return `Unavailable(message=${r.message})`;
-      case 'Error':
-        return `Error(message=${r.message})`;
-      default:
-        return r.kind;
-    }
-  },
-};
 
 /** Kroger / Instacart / Walmart. Kroger needs a server-side secret, so milestone 1 is a fake (Contracts.kt). */
 export interface GroceryStoreService {

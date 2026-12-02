@@ -7,7 +7,7 @@
 // (Todd 2026-12-01: was 60 s, under the server's 180 s, so slow answers were charged and lost). Every ask sends a
 // requestId, the same one on its own retries, so a server from then on never charges a repeat twice.
 import { newId } from '../grocery/merger';
-import { AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult, type EntitlementSource } from '../cloud/cloudContracts';
+import { ActionCosts, AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult, type EntitlementSource } from '../cloud/cloudContracts';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { kotlinDoubleToInt } from '../kotlin/numbers';
 import { LocalDate } from '../kotlin/time';
@@ -118,6 +118,12 @@ export class FunctionsAiGateway implements AiServerStatus {
   static readonly notOnYetMessage = "This isn't switched on yet. Nothing was changed and no advanced feature use was counted.";
   static readonly limitFallbackMessage = "You've used this month's advanced feature uses. They come back on the 1st.";
   static readonly outOfActionsMessage = 'Advanced features need actions. See an example or get a pack in Settings > Advanced features.';
+  /** 2026-12-02: the server's words (functions/lib/starter.js NOT_COVERED_MESSAGE) for a feature the free starter actions
+   * don't cover. */
+  static readonly starterNotCoveredMessage = "Your free starter actions don't cover this feature. Get a pack in Settings > Advanced features.";
+  /** 2026-12-02: this month's starter pool is used up (getQuota starterPausedUntil); the server says the date itself. */
+  static readonly starterRestingMessage =
+    "Free starter actions are resting until next month: this month's free allowance is used up. Packs work as usual: Settings > Advanced features.";
   static readonly notAllowedMessage = 'Advanced features are off until you allow them. Nothing was sent.';
 
   private missing = false;
@@ -288,8 +294,9 @@ export const AiResponses = {
           // The daily cap clears tomorrow; the server's resetsOn is the MONTHLY reset, so it is not passed on.
           case 'daily':
             return AiResults.limitReached(message ?? FunctionsAiGateway.limitFallbackMessage, null);
+          // 2026-12-02: with the actions the server says are left (Adapt can cost 2 with 1 left: not "none left").
           case 'balance':
-            return AiResults.limitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, true);
+            return AiResults.limitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, true, int(d['balance']));
           default: {
             const reason = d['reason'];
             const why = d['why'];
@@ -345,6 +352,12 @@ export const AiResponses = {
       dailyLimit: typeof usedToday === 'number' ? int(dailyLimit) : null,
       // 1.0.13 server (action ledger); an older server sends no balance.
       balance: d['ledger'] === true ? (int(d['balance']) ?? 0) : null,
+      // 2026-12-02: the one-time starter (a server from before it sends neither).
+      starterBalance: d['ledger'] === true ? int(d['starterBalance']) : null,
+      starterKinds: Array.isArray(d['starterKinds']) ? (d['starterKinds'] as unknown[]).filter((k): k is string => typeof k === 'string') : null,
+      starterPausedUntil: typeof d['starterPausedUntil'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d['starterPausedUntil']) ? d['starterPausedUntil'] : null,
+      // AI economics review (2026-12-02): what each feature costs now; an older server sends none.
+      costs: ActionCosts.fromWire(d['costs']),
     });
   },
 

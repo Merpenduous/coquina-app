@@ -10,7 +10,8 @@
 //     soon as the server keeps the box copy, so nothing is left behind twice; it stays in My box only while it waits
 //     for the owner, when its photo can't go, or when the box couldn't be reached (then it says so).
 //   - a Cooking Class group: saved in My box and shared there (GroupsRepository.shareRecipe), the same as the group's
-//     "Add a recipe and share it here": a class's recipes are always members' own recipes, shared.
+//     "Add a recipe and share it here". Only the class's teacher adds to it (Todd, 2026-12-02): for anyone else it
+//     is not offered, and the recipe goes in My box with "Only the teacher adds recipes to <class>."
 // If the box isn't one the person can add to now (not signed in, no longer in that family or group), the recipe goes
 // in My box and the screen says why.
 import type { AddSummary, FamilyBox } from '../family/familyBox';
@@ -33,9 +34,12 @@ export interface ImportBoxes {
   /** In a family (its box is there). */
   readonly family: boolean;
   readonly friends: readonly { readonly id: string; readonly name: string }[];
-  /** Cooking Class groups; canAdd false = members can't add there (kept for a teacher-only class; today every member
-   * may share). */
+  /** Cooking Class groups; canAdd false = the person isn't its teacher, and only the teacher adds (Groups.canAdd,
+   * Todd 2026-12-02): it isn't offered, and a recipe meant for it goes to My box and says why. */
   readonly classes: readonly { readonly id: string; readonly name: string; readonly canAdd?: boolean }[];
+  /** The family and the groups are known (false right after a start: they arrive a moment later, and a box not listed
+   * yet is not one the person has left). Absent = known. */
+  readonly loaded?: boolean;
 }
 
 export interface ImportDestination {
@@ -45,7 +49,13 @@ export interface ImportDestination {
   readonly wanted: BoxRef;
   /** Why it goes to My box instead of [wanted]; null when it goes where asked. */
   readonly fallback: string | null;
+  /** The boxes are still loading and [wanted] isn't listed yet: [target] is it as remembered (its name from
+   * Settings last_box_name when known), until the boxes say whether it is there. */
+  readonly waiting?: boolean;
 }
+
+/** How long a recipe saved right after a start waits for the box it is going to to be listed (then: My box, and why). */
+export const BOX_WAIT_MS = 10_000;
 
 const FRIENDS = 'friends:';
 const ME: ImportTarget = { kind: 'me' };
@@ -85,22 +95,40 @@ export const ImportDestinations = {
     ];
   },
 
-  /** Where a recipe asked to go to [wanted] lands, and why not there when it can't. */
-  resolve(wanted: BoxRef, b: ImportBoxes): ImportDestination {
+  /** Where a recipe asked to go to [wanted] lands, and why not there when it can't. While the boxes are still loading
+   * ([b].loaded false), a box not listed yet is kept as remembered ([name]: its name as last shown), waiting. */
+  resolve(wanted: BoxRef, b: ImportBoxes, name: string | null = null): ImportDestination {
     const to = (target: ImportTarget): ImportDestination => ({ target, wanted, fallback: null });
     const instead = (why: string): ImportDestination => ({ target: ME, wanted, fallback: `${why} It goes in My recipes instead.` });
+    const waiting = (): ImportDestination | null => {
+      if (b.loaded !== false || !b.signedIn) return null;
+      const t = ImportDestinations.remembered(wanted, name);
+      return t === null ? null : { target: t, wanted, fallback: null, waiting: true };
+    };
     if (wanted === '') return to(ME);
     if (!b.signedIn) return instead('Sign in to add to a shared box.');
-    if (wanted === 'family') return b.family ? to({ kind: 'family', name: ImportDestinations.FAMILY_NAME }) : instead("You're not in a family right now.");
+    if (wanted === 'family') return b.family ? to({ kind: 'family', name: ImportDestinations.FAMILY_NAME }) : (waiting() ?? instead("You're not in a family right now."));
     const fid = BoxRefs.friendsId(wanted);
     if (fid !== null) {
       const g = b.friends.find((x) => x.id === fid);
-      return g !== undefined ? to({ kind: 'friends', id: g.id, name: g.name }) : instead("You're not in that group any more.");
+      return g !== undefined ? to({ kind: 'friends', id: g.id, name: g.name }) : (waiting() ?? instead("You're not in that group any more."));
     }
     const c = b.classes.find((x) => x.id === wanted);
-    if (c === undefined) return instead("You're not in that group any more.");
+    if (c === undefined) return waiting() ?? instead("You're not in that group any more.");
     if (c.canAdd === false) return instead(`Only the teacher adds recipes to ${c.name}.`);
     return to({ kind: 'class', id: c.id, name: c.name });
+  },
+
+  /** The box [ref] as remembered (Settings last_box, last_box_name), before the boxes have loaded: the family by its
+   * word, a group by the name it had ("your group" when none was kept). Null for My box or a ref that names nothing. */
+  remembered(ref: BoxRef, name: string | null): ImportTarget | null {
+    const n = name !== null && name.trim() !== '' ? name.trim() : 'your group';
+    if (ref === '') return null;
+    if (ref === 'family') return { kind: 'family', name: ImportDestinations.FAMILY_NAME };
+    const fid = BoxRefs.friendsId(ref);
+    if (fid !== null) return { kind: 'friends', id: fid, name: n };
+    if (ref.startsWith(FRIENDS)) return null;
+    return { kind: 'class', id: ref, name: n };
   },
 
   /** "My recipes", "Family" or the group's name. */

@@ -17,8 +17,8 @@ import {
   type FeedbackStatusReader,
   type MyFeedback,
 } from '@coquina/core';
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { diagnosticVersion } from './runningVersion';
 
 /** Writes one feedback doc (queued while offline) and says its id, which names its screenshots' folder (2026-11-30). */
 export function sendFeedbackDoc(payload: FeedbackPayload): { result: FeedbackSendResult; id: string | null } {
@@ -61,11 +61,12 @@ export const feedbackStatus: FeedbackStatusReader = {
   },
 };
 
-/** What the phone says about itself (auto-filled into feedback, never typed). */
+/** What the phone says about itself (auto-filled into feedback, never typed). appVersion names the update that is
+ * running too: "2.0.0 (1013) · update 12.02.26.9a" (runningVersion.ts). */
 export function currentDeviceInfo(): DeviceInfo {
   const c = Platform.constants as { Model?: string; Manufacturer?: string; Release?: string };
   // As Flutter's DiagnosticsChannel: "<manufacturer> <model>" (distinct, blanks dropped), "Android 16 (API 36)".
   const device = [...new Set([c.Manufacturer, c.Model].filter((s): s is string => s !== undefined && s.trim() !== ''))].join(' ');
   const os = Platform.OS === 'android' ? `Android ${c.Release ?? ''} (API ${String(Platform.Version)})` : `iOS ${String(Platform.Version)}`;
-  return deviceInfo(Constants.expoConfig?.version ?? '2.0.0', device === '' ? 'unknown' : device, os);
+  return deviceInfo(diagnosticVersion(), device === '' ? 'unknown' : device, os);
 }

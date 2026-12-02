@@ -3,7 +3,7 @@
 // forgotten on sign-out. The sign-in answer comes back as coquina://kroger/callback, which App.tsx's link intake hands
 // to KrogerCallbacks before groups and families see it.
 import { getApp } from '@react-native-firebase/app';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import { HttpKrogerApi, KrogerProblem, type AuthService, type KrogerServer } from '@coquina/core';
 import { Linking } from 'react-native';
 

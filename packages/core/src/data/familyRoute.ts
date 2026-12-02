@@ -6,7 +6,7 @@
 // the family's rows (read without it, sync would take the family's plan and list for the person's own). Tests keep it in
 // memory.
 import { GroceryLists } from '../grocery/merger';
-import { kx } from '../kotlin/jsonElement';
+import { kx, KxLiteral } from '../kotlin/jsonElement';
 import type { GroceryItem } from '../model/models';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { FileText, type FilePort } from './filePort';
@@ -140,6 +140,30 @@ export class FamilyRoute {
     return true;
   }
 
+  /** The person's OWN plan waits here while the tables hold their family's: its entries on recipe [from] name [to]
+   * instead (a recipe moved into a box, or copied back out of one: plan/planFollow.ts). Only `recipeId` changes; each
+   * changed row is marked pending, so sync sends it whole when the stash comes back (as addToOwnList). Returns how many
+   * changed (0 when nothing is stashed for uid). */
+  repointOwnPlan(uid: string, from: string, to: string, now: number): number {
+    const stash = this.stashes.get(uid);
+    if (stash === undefined || from === to) return 0;
+    let n = 0;
+    const plan = stash.plan.map((r) => {
+      if (r.deleted) return r;
+      const fields = LocalSyncStore.parseFields(r.fieldsJson);
+      const id = fields.get(PLAN_RECIPE_ID);
+      if (!(id instanceof KxLiteral) || !id.isString || id.content !== from) return r;
+      n++;
+      const next = new Map(fields);
+      next.set(PLAN_RECIPE_ID, kx.str(to));
+      return { ...r, fieldsJson: kx.toString(kx.obj(next)), pending: true, updatedAt: Math.max(now, r.updatedAt) };
+    });
+    if (n === 0) return 0;
+    this.stashes.set(uid, { ...stash, plan });
+    this.save();
+    return n;
+  }
+
   route(uid: string | null, familyId: string | null, o: { stash?: FamilyStash; dropStash?: boolean } = {}): void {
     this.routedUid = uid;
     if (uid !== null && o.stash !== undefined) this.stashes.set(uid, o.stash);
@@ -150,6 +174,9 @@ export class FamilyRoute {
 }
 
 const SHARED: readonly SyncCollection[] = ['PLAN', 'GROCERY'];
+
+/** A plan row's recipe field (PlanEntry JSON, SyncMappers.planFields). */
+const PLAN_RECIPE_ID = 'recipeId';
 
 /** Moves the plan and grocery tables between the person's own rows and their family's, without queueing anything for
  * sync (the person's own rows are in their cloud already, or wait in the stash with their pending flag). */

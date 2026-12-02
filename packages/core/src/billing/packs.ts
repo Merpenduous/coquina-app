@@ -64,6 +64,57 @@ export const PackWords = {
     'you use them, so we sell them in packs that never expire. No subscription, ever.',
   /** Todd's change (1.0.27): cloud backup comes with any pack. */
   backup: 'Packs also turn on cloud backup.',
+  /** 2026-12-02: the family allowlist's balance line. Never "unlimited" (AI economics review). */
+  family: 'Covered by your family',
+};
+
+/**
+ * 2026-12-02 (AI economics review, Todd: "your recommendations"): a one-time starter of free actions per person, granted
+ * by the server after a verified sign-in (functions/lib/starter.js, config.js STARTER.actions). This number is only for
+ * words shown before the server has answered; the server's getQuota (starterBalance) is what counts. Retune both together.
+ */
+export const STARTER_ACTIONS = 10;
+
+/** Server kinds -> the feature names people know, in the order the packs screen lists them. learnformat has no button. */
+const STARTER_FEATURES: readonly (readonly [readonly string[], string])[] = [
+  [['tidy', 'tidybatch'], 'Clean up'],
+  [['organize'], 'Organize'],
+  [['filecollections'], 'File for me'],
+  [['simplify'], 'Simplify'],
+  [['standardize'], 'Standardize'],
+  [['compare'], 'Compare'],
+  [['adapt'], 'Adapt'],
+  [['scan'], 'Snap'],
+];
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: readonly string[]): string =>
+  xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]!}`;
+
+export const StarterWords = {
+  /** Before sign-in (or before the server answered): honest, once per person, never "unlimited". */
+  offer: `Every person gets ${STARTER_ACTIONS} free actions to try, once, after signing in.`,
+  /** The feature names the starter covers today, from getQuota's starterKinds. */
+  features: (kinds: readonly string[]): string[] =>
+    STARTER_FEATURES.filter(([ks]) => ks.some((k) => kinds.includes(k))).map(([, label]) => label),
+  /** Under the balance: which of the actions are free starter ones and what they cover; null when there are none. */
+  line(q: AiQuota | null): string | null {
+    const n = q?.starterBalance ?? 0;
+    if (q === null || n <= 0) return null;
+    // This month's free allowance for everyone is used up: they rest, nothing is lost (functions/lib/starter.js).
+    if (q.starterPausedUntil !== null) {
+      const [, m, d] = q.starterPausedUntil.split('-').map(Number) as [number, number, number];
+      const when = `${MONTH_NAMES[(m - 1 + 12) % 12]!} ${d}`;
+      return `${n === 1 ? 'Your free action is' : `Your ${n} free actions are`} resting until ${when}: this month's free allowance is used up. They don't expire.`;
+    }
+    const what = q.starterKinds === null ? [] : StarterWords.features(q.starterKinds);
+    const free = n === 1 ? '1 is a free action to try' : `${n} are free actions to try`;
+    const all = (q.balance ?? 0) <= n;
+    const head = all ? (n === 1 ? 'This is a free action to try' : `These are free actions to try`) : `Of these, ${free}`;
+    return what.length > 0 ? `${head}, for ${andList(what)}. Other features need a pack.` : `${head}.`;
+  },
 };
 
 /** Nothing to sell (no RevenueCat keys in this build, or a test). */

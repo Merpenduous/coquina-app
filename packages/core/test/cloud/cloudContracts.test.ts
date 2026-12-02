@@ -12,7 +12,6 @@ import {
   AuthResults,
   AuthServiceDefaults,
   authUser,
-  checkOfferDefault,
   ENTITLEMENT_NONE,
   entitlement,
   entitlementActive,
@@ -20,10 +19,6 @@ import {
   entitlementToString,
   GROCERY_STORE_LABELS,
   groceryStorePreferenceFromWire,
-  OfferChecks,
-  PLUS_PRODUCT_ID,
-  plusOffer,
-  PurchaseResults,
   signedInUserName,
   SyncStatuses,
   type AuthService,
@@ -104,15 +99,6 @@ describe('CloudContracts', () => {
     expect(entitlementToString(ENTITLEMENT_NONE)).toBe('Entitlement(source=NONE, expiresAt=null)');
     expect(entitlementSourceFromWire('FAMILY')).toBe('FAMILY');
     expect(entitlementSourceFromWire('family')).toBeNull();
-  });
-
-  test('BillingGateway.checkOffer default: an offer is on sale, none is not on sale', async () => {
-    const offer = plusOffer(PLUS_PRODUCT_ID, '$2.99', 'P1M');
-    expect(await checkOfferDefault({ plusOffer: async () => offer })).toEqual({ kind: 'OnSale', offer });
-    expect(await checkOfferDefault({ plusOffer: async () => null })).toEqual({ kind: 'NotOnSale' });
-    expect(PLUS_PRODUCT_ID).toBe('coquina_plus');
-    expect(OfferChecks.toString({ kind: 'OnSale', offer })).toBe('OnSale(offer=PlusOffer(productId=coquina_plus, priceText=$2.99, billingPeriod=P1M))');
-    expect(PurchaseResults.toString({ kind: 'AlreadyOwned' })).toBe('AlreadyOwned');
   });
 
   test('GroceryStorePreference', () => {

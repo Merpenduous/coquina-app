@@ -155,7 +155,13 @@ export const GroupDocs = {
   unshareFields: (): Map<string, JsonElement> => new Map<string, JsonElement>([[DELETED, kx.bool(true)]]),
 
   /** A shared recipe doc (already JSON fields). Null when deleted or unreadable. */
-  parseRecipe(groupId: string, id: string, fields: ReadonlyMap<string, JsonElement>, votes: Readonly<Record<string, number>>): GroupRecipe | null {
+  parseRecipe(
+    groupId: string,
+    id: string,
+    fields: ReadonlyMap<string, JsonElement>,
+    votes: Readonly<Record<string, number>>,
+    soundsGood: Readonly<Record<string, number>> = {},
+  ): GroupRecipe | null {
     if (kx.booleanOrNull(fields.get(DELETED)) === true) return null;
     const owner = content(fields.get(GroupDocs.ownerUid));
     if (owner === null) return null;
@@ -168,6 +174,7 @@ export const GroupDocs = {
       sharedAt: SyncMappers.longOrNull(fields.get(GroupDocs.sharedAt)) ?? 0,
       votes,
       tidy: SyncMappers.tidyOf(fields),
+      soundsGood,
     });
   },
 
@@ -196,6 +203,27 @@ export const GroupDocs = {
           if (n !== null) v[uid] = n;
         }
         out.set(rid, v);
+      }
+    }
+    return out;
+  },
+
+  /**
+   * Who said Sounds good (Todd, 2026-12-02), from the same vote copy docs (recipeVotes/b0..bf {soundsGood: {recipeId:
+   * {uid: atMs}}}, written only by the groupSoundsGood callable): recipeId -> {uid: atMs}. Read whether or not the copy
+   * is built (the callable builds it first anyway); anything that is not a number is left out.
+   */
+  parseSoundsGoodCopy(docs: readonly { readonly id: string; readonly data: Readonly<Record<string, unknown>> }[]): Map<string, Record<string, number>> {
+    const out = new Map<string, Record<string, number>>();
+    for (const d of docs) {
+      if (d.id === 'meta') continue;
+      const sg = d.data['soundsGood'];
+      if (sg === null || typeof sg !== 'object') continue;
+      for (const [rid, byUid] of Object.entries(sg as Record<string, unknown>)) {
+        if (byUid === null || typeof byUid !== 'object') continue;
+        const v: Record<string, number> = { ...(out.get(rid) ?? {}) };
+        for (const [uid, at] of Object.entries(byUid as Record<string, unknown>)) if (typeof at === 'number' && Number.isFinite(at)) v[uid] = at;
+        if (Object.keys(v).length > 0) out.set(rid, v);
       }
     }
     return out;

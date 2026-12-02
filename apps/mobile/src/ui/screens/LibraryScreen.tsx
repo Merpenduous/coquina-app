@@ -6,6 +6,8 @@ import {
   box as makeBox,
   FamilyBoxLists,
   GroupRecipes,
+  Groups,
+  type Group,
   NO_MARKS,
   SharedMarkKeys,
   type PersonalMarks,
@@ -48,6 +50,14 @@ import {
   type RecipeFilter,
   type RecipeSearchQuery,
   type RecipeSearchResult,
+  SoundsGood,
+  type CourtDay,
+  type Family,
+  type FamilyService,
+  type FoodCourt,
+  type MealWish,
+  type SoundsGoodPerson,
+  type StateFlow,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -66,11 +76,17 @@ import { PendingRecipeSheet } from './PendingRecipeScreen';
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
 const narrowScreen = Dimensions.get('window').width < 360;
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+const NO_CLASSES = new MutableStateFlow<readonly Group[]>([]);
 const NO_BOX_REQUEST = new MutableStateFlow<string | null>(null);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
 const NOT_ACTIVE = new MutableStateFlow(false);
 const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
+const NO_DAYS = new MutableStateFlow<readonly CourtDay[]>([]);
+const NO_WISHES = new MutableStateFlow<readonly MealWish[]>([]);
+const NO_FAMILY = new MutableStateFlow<Family | null>(null);
+const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
+const NO_WHO: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 /** The Family chip's box id: not a group id and not a recipe box id. */
 const FAMILY_BOX_ID = '__family_box__';
 const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
@@ -100,7 +116,16 @@ export function LibraryScreen({
   onGroupAdd,
   onFoodCourt,
   onCollection,
+  court = null,
+  family = null,
+  blocked = null,
 }: {
+  /** Rate's answers: your thumbs up are your Sounds good (the Filters sheet's Sounds good section). */
+  court?: FoodCourt | null;
+  /** The family's Sounds good (and a friend group's, listened to while the filter needs it). */
+  family?: FamilyService | null;
+  /** People the signed-in person blocked: never offered in the Sounds good filter, and their marks don't count. */
+  blocked?: StateFlow<ReadonlyMap<string, string>> | null;
   /** My collection (Todd, 2026-12-01): the dashboard and the time machine of My box. */
   onCollection?: () => void;
   /** Rate (Todd 2026-12-01, first built as Food "Court"): beside the sort. Hands over the box showing, in the tab's
@@ -134,6 +159,8 @@ export function LibraryScreen({
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  // Who teaches each class (only the teacher adds to one; a Make owner changes who): redraws when that changes.
+  useStateFlow(groups?.groups ?? NO_CLASSES);
   const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
   const friends = useStateFlow(friendGroups?.groups ?? NO_FRIENDS);
   // The Family chip (the family's own box) sits right after My box whenever the person is in a family, then one chip
@@ -147,14 +174,21 @@ export function LibraryScreen({
   // the groups load a moment after start); a box the person picks first wins, and a box they've left stays My box.
   const defaultBox = useStateFlow(data.settings.defaultBox);
   const userPicked = useRef(false);
+  // The box showing is the one the person is in (picked, or the default box once it is there), not the stand-in My box
+  // the tab shows while the default box loads: only then is it remembered as the last box (Settings last_box).
+  const [settled, setSettled] = useState(false);
   const setBoxId = useCallback((id: string) => {
     userPicked.current = true;
+    setSettled(true);
     setPickedBox(id);
   }, []);
   useEffect(() => {
     if (userPicked.current) return;
     const want = defaultBoxId(defaultBox);
-    if (boxes.some((b) => b.id === want)) setPickedBox(want);
+    if (boxes.some((b) => b.id === want)) {
+      setPickedBox(want);
+      setSettled(true);
+    }
   }, [defaultBox, boxes]);
   // After joining a group, Groups asks for its box; switch once the box is listed (it can arrive a moment later).
   const wantedBox = useStateFlow(groups?.requestedBox ?? NO_BOX_REQUEST);
@@ -173,9 +207,9 @@ export function LibraryScreen({
   // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02); remembered on the phone too, for a recipe
   // shared in while Coquina was closed.
   useEffect(() => {
-    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings);
+    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings, box.name, settled);
     showingBox.value = activeBox;
-  }, [box.id, activeBox, data]);
+  }, [box.id, box.name, activeBox, data, settled]);
   const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
   const onShared = box.id !== MY_BOX;
   // The Me | Group button goes back to the shared box last looked at.
@@ -203,7 +237,53 @@ export function LibraryScreen({
   const [query, setQuery] = useState<RecipeSearchQuery>(RecipeSearchQueries.empty);
   const index = useMemo(() => new RecipeSearchIndex(), []);
   const finder = useMemo(() => new RecipeFinder(index), [index]);
-  const result = useMemo(() => finder.find(recipes, query), [finder, recipes, query]);
+  // Todd (2026-12-02): "sounds good filter by people in family or group". Who said Sounds good on each recipe of the box
+  // showing (core plan/soundsGood.ts whoInBox): your Rate thumbs up on that box's cards, the family's or friend group's
+  // Sounds good, a Cooking Class's from its vote copy. Rate's answers (and a friend group's wishes) are listened to only
+  // while the Filters sheet is open or a Sounds good filter is on.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const soundsGoodOn = query.filters.some((f) => f.kind === 'SoundsGood');
+  const needSoundsGood = (sheetOpen || soundsGoodOn) && myUid !== null;
+  useEffect(() => {
+    if (!needSoundsGood || court === null) return;
+    const h = court.open();
+    return () => h.close();
+  }, [needSoundsGood, court]);
+  const courtDays = useStateFlow(court?.days ?? NO_DAYS);
+  const courtLoaded = useStateFlow(court?.loaded ?? NOT_ACTIVE);
+  const familyNow = useStateFlow(family?.family ?? NO_FAMILY);
+  const familyWishes = useStateFlow(family?.wishes ?? NO_WISHES);
+  const blockedMap = useStateFlow(blocked ?? NO_BLOCKED);
+  const friendId = friend?.id ?? null;
+  const [friendWishes, setFriendWishes] = useState<readonly MealWish[]>([]);
+  useEffect(() => {
+    setFriendWishes([]);
+    if (!needSoundsGood || friendId === null || family === null) return;
+    const h = family.listenWishesOf(friendId, setFriendWishes);
+    return () => h.close();
+  }, [needSoundsGood, friendId, family]);
+  const boxWishes = friend !== null ? friendWishes : isFamily ? (familyNow !== null && familyNow.id === fid ? familyWishes : []) : familyWishes;
+  const who = useMemo((): ReadonlyMap<string, ReadonlySet<string>> => {
+    if (!needSoundsGood) return NO_WHO;
+    const blockedSet = new Set(blockedMap.keys());
+    const raw = box.isGroup
+      ? SoundsGood.whoInBox({ kind: 'group', groupId: box.id }, { me: myUid, days: courtDays, groupMarks: new Map(shared.flatMap((g) => (g.soundsGood !== undefined ? [[g.recipe.id, g.soundsGood] as const] : []))) })
+      : SoundsGood.whoInBox(isFamily ? { kind: 'family', familyId: fid } : { kind: 'own' }, { me: myUid, days: courtDays, wishes: boxWishes });
+    return SoundsGood.withoutBlocked(raw, blockedSet);
+  }, [needSoundsGood, blockedMap, box.isGroup, box.id, myUid, courtDays, shared, isFamily, fid, boxWishes]);
+  const soundsGoodPeople = useMemo((): SoundsGoodPerson[] => {
+    if (!sheetOpen) return [];
+    const names = new Map<string, string>();
+    for (const w of boxWishes) if (w.wishedByName !== '') names.set(w.wishedBy, w.wishedByName);
+    const members = friend !== null ? friend.family.members : box.isGroup ? (groups?.group(box.id)?.members ?? []) : (familyNow?.members ?? []);
+    for (const m of members) if (m.name.trim() !== '') names.set(m.uid, m.name);
+    return SoundsGood.people(who, myUid, names, new Set(blockedMap.keys()));
+  }, [sheetOpen, boxWishes, friend, box.isGroup, box.id, groups, familyNow, who, myUid, blockedMap]);
+  // The people belong to the box they were picked in: switching box drops them.
+  useEffect(() => {
+    setQuery((q) => (q.filters.some((f) => f.kind === 'SoundsGood') ? { ...q, filters: q.filters.filter((f) => f.kind !== 'SoundsGood') } : q));
+  }, [box.id]);
+  const result = useMemo(() => finder.find(recipes, query, who), [finder, recipes, query, who]);
   // The search text of every recipe (each step folded) is not needed to draw the list, and working it out for a big
   // box held the first draw up for half a second. It is made a few recipes at a time once the list is up, so the
   // first letter typed into the search box still answers at once. A search before it is finished makes the rest.
@@ -366,7 +446,9 @@ export function LibraryScreen({
   const familyPending = useStateFlow(activeBox?.pending ?? NO_PENDING);
   const [approvals, setApprovals] = useState(false);
   const plus = (): void => {
-    if (box.isGroup && onGroupAdd !== undefined) return onGroupAdd(box.id, box.name);
+    // Only a class's teacher adds to it (Todd, 2026-12-02): anyone else's + adds a recipe to My box, and the add
+    // screen says why ("Only the teacher adds recipes to <class>. It goes in My recipes instead.").
+    if (box.isGroup) return groups?.canAddTo(box.id) === true && onGroupAdd !== undefined ? onGroupAdd(box.id, box.name) : onAdd(box.id);
     // A friend group's box: a new recipe goes straight in (Todd, 2026-12-02), or pick some from My box (Select, Add).
     if (friend !== null) {
       return Alert.alert(`Add to ${friend.family.name}`, undefined, [
@@ -422,7 +504,15 @@ export function LibraryScreen({
           </View>
         }
       />
-      <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null} />
+      <SearchControls
+        result={result}
+        query={query}
+        setQuery={setQuery}
+        shownCount={shown.length}
+        haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null}
+        soundsGood={myUid === null ? null : { people: soundsGoodPeople, loading: court !== null && !courtLoaded }}
+        onSheet={setSheetOpen}
+      />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
         <Text style={{ color: t.onSurfaceVariant, flex: 1 }} numberOfLines={1}>
@@ -474,7 +564,10 @@ export function LibraryScreen({
         ) : isFamily ? (
           <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
         ) : box.isGroup ? (
-          <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
+          <Empty
+            title={`Nothing in ${box.name} yet`}
+            body={groups?.canAddTo(box.id) === true ? 'No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours.' : `No recipes yet. ${Groups.TEACHER_ONLY}`}
+          />
         ) : (
           <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
         )
@@ -576,6 +669,8 @@ function SearchControls({
   setQuery,
   shownCount,
   haveEverything,
+  soundsGood,
+  onSheet,
 }: {
   result: RecipeSearchResult;
   query: RecipeSearchQuery;
@@ -583,9 +678,17 @@ function SearchControls({
   shownCount: number;
   /** The one-tap "Have everything" chip under the search box; null hides it (empty pantry, or Pantry hidden). */
   haveEverything: { on: boolean; toggle: () => void } | null;
+  /** The Filters sheet's Sounds good section (null while signed out: no section). */
+  soundsGood: SoundsGoodSection | null;
+  /** The sheet opened or closed (Recipes listens for who said Sounds good only while it is open). */
+  onSheet?: (open: boolean) => void;
 }) {
   const t = useTheme();
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheetState] = useState(false);
+  const setSheet = (open: boolean): void => {
+    setSheetState(open);
+    onSheet?.(open);
+  };
   const [focused, setFocused] = useState(false);
   // Guessing every recipe's protein reads all their ingredients: only while the Filters sheet is open, not again for
   // every recipe saved or synced while the list is merely on screen (or kept alive under another screen).
@@ -682,18 +785,25 @@ function SearchControls({
           })}
         </View>
       </Animated.View>
-      <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} onClose={() => setSheet(false)} />
+      <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} soundsGood={soundsGood} onClose={() => setSheet(false)} />
     </>
   );
 }
 
 const TICKS_HEIGHT = 48;
 
+/** The people the Sounds good section offers (Anyone, You, then everyone else who said Sounds good in the box). */
+interface SoundsGoodSection {
+  readonly people: readonly SoundsGoodPerson[];
+  /** Your Rate answers are still on their way. */
+  readonly loading: boolean;
+}
+
 /** Flutter's filters_panel.dart, in Todd's order (2026-11-30): Course, Ease, Time, Protein, Lifestyle, Ingredient
  * (with its own search) and Tags, the last two folded shut until tapped. "Clear all" keeps only Favorites (the heart
  * on the main row), and the button says how many recipes match. Ease and Time hold one choice each (tap again to take
  * it off); Protein can be several at once, meaning any of them. */
-function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; proteins: readonly string[]; onClose: () => void }) {
+function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, soundsGood, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; proteins: readonly string[]; soundsGood: SoundsGoodSection | null; onClose: () => void }) {
   const t = useTheme();
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({ Ingredient: false, Tags: false });
@@ -719,6 +829,12 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
   const ingredients = result.ingredientChips.filter((c) => c.selected || needle === '' || c.label.toLowerCase().includes(needle));
   const shownIngredients = [...ingredients.filter((c) => c.selected), ...ingredients.filter((c) => !c.selected)].slice(0, MAX_INGREDIENT_CHIPS);
   const tags = result.chips.filter((c) => c.filter.kind !== 'Favorites');
+  // Todd (2026-12-02): "sounds good filter by people in family or group". Several people mean any of them.
+  const pickedPeople = query.filters.flatMap((f) => (f.kind === 'SoundsGood' ? [f] : []));
+  const peopleChips: FilterChipUi[] = soundsGood === null ? [] : [
+    ...soundsGood.people.map((p) => ({ ...one(RecipeFilters.soundsGood(p.uid, p.name)), label: p.name })),
+    ...pickedPeople.filter((f) => f.kind === 'SoundsGood' && !soundsGood.people.some((p) => p.uid === f.uid)).map((f) => ({ filter: f, label: f.kind === 'SoundsGood' ? f.name : '', selected: true })),
+  ];
   /** A section's heading folds it open or shut; shut, it still says how many of its choices are on. */
   const heading = (title: string, on: number) => {
     const shown = isOpen(title);
@@ -746,7 +862,7 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
       ) : (
         <View style={styles.wrap}>
           {chips.map((c) => (
-            <Chip key={`${c.filter.kind}:${c.label}`} label={c.label} selected={c.selected} onPress={() => onPick(c)} />
+            <Chip key={`${RecipeFilters.toString(c.filter)}:${c.label}`} label={c.label} selected={c.selected} onPress={() => onPick(c)} />
           ))}
         </View>
       )}
@@ -764,6 +880,7 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
           {section('Course', result.courseChips)}
+          {soundsGood !== null && section('Sounds good', peopleChips, soundsGood.loading ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.')}
           {section('Ease', easeChips, undefined, pickOne)}
           {section('Time', timeChips, undefined, pickOne)}
           {section('Protein', proteinChips, 'No recipes in your box yet')}
@@ -930,8 +1047,10 @@ function familySummary(sum: AddSummary, move: boolean, where = 'the family box')
   const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
   if (sum.added > 0) parts.push(n(sum.added, `added to ${where}.`));
   if (sum.updated > 0) parts.push(n(sum.updated, `updated in ${where} (you'd added them before).`));
-  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
-  if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  // Todd (2026-12-02): "moving to family box should move everything": the mover's own part goes along (server
+  // functions/lib/moveCarry.js), so say so.
+  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved, with your stars, notes and cook history.' : ''}`);
+  if (move && sum.moved > 0) parts.push(`${n(sum.moved, 'moved out of your box.')} Your stars, notes and cook history went with ${sum.moved === 1 ? 'it' : 'them'}.`);
   if (move && sum.photoKept.length > 0) {
     parts.push(`${n(sum.photoKept.length, 'stayed in your box too')} because their photos aren't backed up yet (Account, Photo backup). Move them again once it finishes.`);
   }

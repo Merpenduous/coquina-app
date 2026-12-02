@@ -3,6 +3,7 @@
 // recipe with the group's votes; and sharing a recipe of yours into a group. Same words as Flutter.
 import {
   displayFull,
+  familySyncs,
   GroupRecipes,
   Groups,
   InviteCodes,
@@ -47,7 +48,8 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
 import { useObserved, useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
@@ -325,7 +327,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
     const startup = (): void => (onSetStartupBox?.(g.id), go());
     Alert.alert(
       `Welcome to ${g.name}!`,
-      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. To add yours, open the group and use Share recipes.` +
+      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. The teacher adds them; copy any you like to My box.` +
         (onSetStartupBox !== undefined ? `\n\nOpen Coquina on ${g.name}'s recipes every time it starts? You can change this in Settings > Recipe box on startup.` : ''),
       onSetStartupBox !== undefined
         ? [{ text: 'Not now', style: 'cancel', onPress: go }, { text: 'Yes, on startup', onPress: startup }]
@@ -432,7 +434,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                     <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{fam.name || 'Family'}</Text>
                     <Text style={{ color: t.onSurfaceVariant }}>
                       {fam.members.length} {fam.members.length === 1 ? 'member' : 'members'} ·{' '}
-                      {fam.entitled ? 'sharing one meal plan and grocery list' : 'sharing starts once someone has a feature pack'}
+                      {familySyncs(fam) ? 'sharing one meal plan and grocery list' : fam.syncUntil !== null ? 'family sync paused' : 'sharing starts once someone has a feature pack'}
                     </Text>
                   </>
                 ) : (
@@ -608,7 +610,9 @@ export function GroupDetailScreen({
       </View>
     );
   }
-  if (sharing) return <ShareRecipesScreen groups={groups} data={data} group={g} shared={recipes} onBack={() => setSharing(false)} onDone={(m) => (setSharing(false), setMessage(m))} />;
+  // Only the class's teacher adds recipes (Todd, 2026-12-02); a Make owner hands that on.
+  const teacher = Groups.canAdd(g, user.uid);
+  if (sharing && teacher) return <ShareRecipesScreen groups={groups} data={data} group={g} shared={recipes} onBack={() => setSharing(false)} onDone={(m) => (setSharing(false), setMessage(m))} />;
 
   const owner = Groups.isOwner(g, user.uid);
   const valid = Groups.inviteValid(g, Date.now());
@@ -629,12 +633,12 @@ export function GroupDetailScreen({
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {g !== null && top?.(g)}
         {message !== null && <Note text={message} />}
-        <Button label="Share recipes" onPress={() => setSharing(true)} />
+        {teacher ? <Button label="Share recipes" onPress={() => setSharing(true)} /> : <Text style={{ color: t.onSurfaceVariant }}>{Groups.TEACHER_ONLY}</Text>}
         {/* Groups make cookbooks too (Todd, 2026-12-01): anyone in the group, from every shared recipe or one tag. */}
         {recipes.length > 0 && <Button label={GROUP_COOKBOOK_LABEL} kind="outlined" onPress={() => setCookbook(true)} />}
         {cookbook && <CookbookDialog group={groupRecipesCookbook(recipes.map((r) => r.recipe), g.name)} onClose={() => setCookbook(false)} />}
         {recipes.length === 0 ? (
-          <Text style={{ color: t.onSurfaceVariant }}>No recipes shared yet. Tap Share recipes to add some of yours.</Text>
+          <Text style={{ color: t.onSurfaceVariant }}>{teacher ? 'No recipes shared yet. Tap Share recipes to add some of yours.' : 'No recipes yet.'}</Text>
         ) : (
           recipes.map((r) => (
             <Pressable key={r.recipe.id} onPress={() => onOpenRecipe(r.recipe.id)} accessibilityRole="button" style={styles.recipeRow}>

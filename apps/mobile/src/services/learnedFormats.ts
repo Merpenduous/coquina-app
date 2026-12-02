@@ -3,7 +3,7 @@
 // saveImportFormat function). One book for the app, so the shared list is fetched once per run.
 import { getApp } from '@react-native-firebase/app';
 import { collection, getDocs, getFirestore, limit, query } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import { LearnedFormat, LearnedFormatBook, type LearnedFormatsRemote } from '@coquina/core';
 import { expoFiles } from '../data/expoFiles';
 import { phonePaths } from '../data/phonePaths';

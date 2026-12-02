@@ -85,7 +85,7 @@ test('join by code, leave, and owner admin', async () => {
   expect(await groups.join('nope')).toEqual(GroupResults.failed(GroupResults.BAD_CODE_MESSAGE));
   expect((await groups.join('ZZZZ2345')).kind).toBe('Failed');
   const joined = await groups.join(InviteCodes.display(code).toLowerCase());
-  expect(joined.kind === 'Ok' && joined.message).toBe('You joined "Supper Club". Its recipes are under Recipes > Supper Club. Share yours with Share recipes.');
+  expect(joined.kind === 'Ok' && joined.message).toBe('You joined "Supper Club". Its recipes are under Recipes > Supper Club. The teacher adds them; you can vote and copy any to My box.');
   expect(groups.group(g.id)).not.toBeNull();
   expect((await groups.rename(g.id, 'Mine')).kind).toBe('Failed');
   expect((await groups.regenerateInvite(g.id)).kind).toBe('Failed');
@@ -245,6 +245,41 @@ test("the owner may take out anyone's copy; another member may not", async () =>
   sub2.close();
 });
 
+test('only the teacher adds to a Cooking Class; a member keeps their earlier recipes and can still update them', async () => {
+  // Todd (2026-12-02): "cooking class - add recipe is teacher only".
+  remote.seedGroup(
+    group('g1', 'Supper Club', 'ann', {
+      members: [groupMember('ann', 'Ann', { role: 'OWNER' }), groupMember('bob', 'Bob')],
+      inviteCode: 'ABCD2345',
+      inviteExpiresAt: 9007199254740991,
+    }),
+  );
+  // Bob shared Stew before the change: it stays, and he may still update it.
+  remote.putRecipe(groupRecipe('g1', recipe('old', 'Stew', { boxId: 'g1' }), 'bob', { ownerName: 'Bob', sharedAt: 5 }));
+  auth.setUser(bob);
+  const sub = groups.observeRecipes('g1', () => {});
+  const g = groups.group('g1')!;
+  expect(Groups.canAdd(g, 'bob')).toBe(false);
+  expect(Groups.canAdd(g, 'ann')).toBe(true);
+  expect(Groups.canAdd(g, null)).toBe(false);
+  expect(groups.canAddTo('g1')).toBe(false);
+  expect(groups.canAddTo('nope')).toBe(false);
+  const before = data.db.syncOutbox.count();
+  expect(await groups.shareRecipe('g1', recipe('new', 'Pie'))).toEqual(GroupResults.failed('Only the teacher adds recipes to this class.'));
+  expect(data.db.syncOutbox.count()).toBe(before); // nothing queued for the server to refuse
+  expect(groups.recipesNow('g1').map((r) => r.recipe.id)).toEqual(['old']);
+  expect((await groups.shareRecipe('g1', recipe('old', 'Stew, better'))).kind).toBe('Ok');
+  expect(data.db.syncOutbox.count()).toBe(before + 1);
+  // Taken out, it is gone: putting it back is adding it again, so it is the teacher's to do.
+  expect((await groups.unshareRecipe('g1', 'old')).kind).toBe('Ok');
+  expect(await groups.shareRecipe('g1', recipe('old', 'Stew'))).toEqual(GroupResults.failed(Groups.TEACHER_ONLY));
+  sub.close();
+  // The teacher adds.
+  auth.setUser(ann);
+  expect(groups.canAddTo('g1')).toBe(true);
+  expect((await groups.shareRecipe('g1', recipe('t1', 'Bread'))).kind).toBe('Ok');
+});
+
 test('unshare and clearVote need sign-in and a group on this phone', async () => {
   expect(await groups.unshareRecipe('g', 'r')).toEqual(GroupResults.needsSignIn);
   expect(await groups.clearVote('g', 'r')).toEqual(GroupResults.needsSignIn);
@@ -386,4 +421,26 @@ test("Tidy up flags on a group's copy: only the sharer's own, only the tidy fiel
   expect(parsed.tidy).toEqual({ organize: 7 });
   expect(GroupDocs.shareFields(parsed).has('tidy')).toBe(false); // a re-share never overwrites the flags
   expect(groupRecipeFromJson(groupRecipeToJson(parsed)).tidy).toEqual({ organize: 7 });
+});
+
+// Todd (2026-12-02): "sounds good filter by people in family or group". Rate's thumbs up on a Cooking Class recipe.
+test('Sounds good on a group recipe: on and off through the remote, shown on the recipe, members only', async () => {
+  auth.setUser(ann);
+  const g = ok(await groups.create('Family'));
+  const r = recipe('r1', 'Pie');
+  await groups.shareRecipe(g.id, r);
+  const sub = groups.observeRecipes(g.id, () => {});
+  remote.putRecipe(groupRecipe(g.id, copyRecipe(r, { boxId: g.id }), 'ann', { ownerName: 'Ann', sharedAt: 1, soundsGood: { cat: 5 } }));
+  await groups.soundsGood(g.id, 'r1', true);
+  expect(groups.recipesNow(g.id)[0]!.soundsGood).toEqual({ cat: 5, ann: 1700000000000 });
+  await groups.soundsGood(g.id, 'r1', false);
+  expect(groups.recipesNow(g.id)[0]!.soundsGood).toEqual({ cat: 5 });
+  await expect(groups.soundsGood(g.id, 'gone', true)).rejects.toThrow('no longer in the group');
+  auth.setUser(bob);
+  await expect(groups.soundsGood(g.id, 'r1', true)).rejects.toThrow();
+  // kept through the JSON cache
+  const round = groupRecipeFromJson(groupRecipeToJson(groupRecipe(g.id, r, 'ann', { soundsGood: { x: 2 } })));
+  expect(round.soundsGood).toEqual({ x: 2 });
+  expect(groupRecipeFromJson(groupRecipeToJson(groupRecipe(g.id, r, 'ann'))).soundsGood).toBeUndefined();
+  sub.close();
 });

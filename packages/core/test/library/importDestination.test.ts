@@ -162,3 +162,24 @@ test('sentToBoxText: many recipes, a friend group by name', () => {
     "4 recipes added to Supper Club. 1 recipe already in Supper Club. 2 recipes didn't go; they're in My recipes. Use Select, Move to try again.",
   );
 });
+
+// Todd (2026-12-02): "shared recipe open in the last box you used". Right after a start the family and groups load a
+// moment later; the box remembered from last time waits for them instead of counting as gone.
+test('resolve while the boxes load: the remembered box waits (named as last shown); once loaded, it is there or falls back', () => {
+  const none: ImportBoxes = { signedIn: true, family: false, friends: [], classes: [], loaded: false };
+  expect(ImportDestinations.resolve('family', none)).toEqual({ target: { kind: 'family', name: 'Family' }, wanted: 'family', fallback: null, waiting: true });
+  expect(ImportDestinations.resolve(BoxRefs.friends('fg1'), none, 'Supper Club')).toEqual({ target: { kind: 'friends', id: 'fg1', name: 'Supper Club' }, wanted: 'friends:fg1', fallback: null, waiting: true });
+  expect(ImportDestinations.resolve('c1', none).target).toEqual({ kind: 'class', id: 'c1', name: 'your group' });
+  // My box never waits; signed out never waits
+  expect(ImportDestinations.resolve('', none).waiting).toBeUndefined();
+  expect(ImportDestinations.resolve('family', { ...none, signedIn: false }).fallback).toBe('Sign in to add to a shared box. It goes in My recipes instead.');
+  // there as soon as it is listed, even before everything has loaded
+  expect(ImportDestinations.resolve('family', { ...none, family: true })).toEqual({ target: { kind: 'family', name: 'Family' }, wanted: 'family', fallback: null });
+  // loaded and not there: My box, and why (a box left since)
+  expect(ImportDestinations.resolve('family', { ...none, loaded: true }).fallback).toBe("You're not in a family right now. It goes in My recipes instead.");
+  expect(ImportDestinations.resolve(BoxRefs.friends('gone'), { ...none, loaded: true }, 'Old Club').target).toEqual({ kind: 'me' });
+  // a teacher-only class never waits once it is listed
+  expect(ImportDestinations.resolve('c2', { ...boxes, loaded: false }).fallback).toBe('Only the teacher adds recipes to Teacher Only. It goes in My recipes instead.');
+  expect(ImportDestinations.remembered('friends:', null)).toBeNull();
+  expect(ImportDestinations.remembered('', 'x')).toBeNull();
+});

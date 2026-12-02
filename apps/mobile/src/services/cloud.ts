@@ -4,7 +4,9 @@
 // and back (start / stop).
 import { reportCallFailure, startCrashReports } from './crashReports';
 import { startAppCheck } from './appCheck';
+import { diagnosticVersion } from './runningVersion';
 import {
+  PlanFollow,
   SharedMarks,
   FoodCourt,
   BoxTidy,
@@ -61,9 +63,8 @@ import {
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, doc, getDoc, getDocFromServer, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import { expoFiles } from '../data/expoFiles';
 import { firestoreSharedMarksRemote } from './sharedMarksRemote';
 import { firestoreFoodCourtRemote } from './foodCourtRemote';
@@ -191,7 +192,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     return null; // no Firebase in this build: everything stays on the phone
   }
   startAppCheck(); // before the first Firestore / Functions call; a no-op without the native module (until the next store build)
-  startCrashReports(); // audit item 12: release builds only, a no-op without the native module
+  startCrashReports(diagnosticVersion()); // audit item 12: release builds only, a no-op without the native module
   const gate = new CloudSyncGate(auth, data.settings, (uid) =>
     CloudSyncGate.ask({
       family: async () => familyFromQuota((await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'getQuota')(null)).data),
@@ -295,6 +296,16 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const familyPhotoEncoder = jpegPhotoEncoder(expoFiles);
   const familyBoxRemote = firestoreFamilyBoxRemote();
   const pendingMoves = new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir));
+  // Plan entries follow a recipe moved into a box (Todd, 2026-12-02: "plan entries moved to family box should point at
+  // family box"), and come back to the copies when the person leaves a box with Copy all.
+  const planFollow = new PlanFollow({
+    plan: data.plan,
+    route: data.familyRoute,
+    uid: () => signedInUid.value,
+    now: data.clock,
+    recipes: data.recipes,
+    shareSnapshot: (fid, r, id) => void family.shareSnapshotAs(fid, r, id),
+  });
   const boxOver = (over: StateFlow<Family | null>): FamilyBox =>
     new FamilyBox({
       remote: familyBoxRemote,
@@ -309,6 +320,9 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       tidyOf: (id) => data.tidyMarks.get(id),
       // A copy into My box keeps the flags it had (Todd, 2026-12-02: "pull flags and everything as-is").
       adoptTidy: (id, t) => data.tidyMarks.adopt(id, t, data.clock()),
+      // Moving into the box (Todd, 2026-12-02: "move everything"): this phone's cooks of the recipe follow it.
+      moveCooks: (from, to) => data.recipes.moveAllCooks(from, to),
+      plan: planFollow,
     });
   const familyBox = boxOver(family.family);
   familyBox.start();
@@ -364,7 +378,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     exists: async (u, id) => (await getDocFromServer(doc(getFirestore(), `users/${u}/consents/${id}`))).exists(),
     create: (u, id, fields) => setDoc(doc(getFirestore(), `users/${u}/consents/${id}`), { ...fields, acceptedAt: serverTimestamp() }),
   };
-  const adaptConsent = new AdaptConsentStore(expoFiles, AdaptConsentStore.fileIn(paths.filesDir), consentRemote, () => Platform.OS, () => `${Constants.expoConfig?.version ?? ''}`);
+  const adaptConsent = new AdaptConsentStore(expoFiles, AdaptConsentStore.fileIn(paths.filesDir), consentRemote, () => Platform.OS, diagnosticVersion);
   const safety = new Safety(auth, () => safetyRemote);
   safety.blocked.subscribe((m) => groups.setBlocked(new Set(m.keys())));
   // After each sign-in, meal-train rows still waiting to sync are queued again for that account (Flutter cloud_services).

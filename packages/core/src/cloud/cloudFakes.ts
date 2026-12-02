@@ -11,14 +11,10 @@ import {
   AuthResults,
   authUser,
   authUserEquals,
-  checkOfferDefault,
   EmailSignInMessages,
   ENTITLEMENT_NONE,
   entitlement,
   entitlementEquals,
-  PLUS_PRODUCT_ID,
-  playSubscription,
-  plusOffer,
   SyncStatuses,
   type AiGateway,
   type AiKind,
@@ -27,15 +23,10 @@ import {
   type AuthResult,
   type AuthService,
   type AuthUser,
-  type BillingGateway,
   type Entitlement,
   type EntitlementService,
   type EntitlementSource,
   type GroceryStoreService,
-  type OfferCheck,
-  type PlaySubscription,
-  type PlusOffer,
-  type PurchaseResult,
   type SyncService,
   type SyncStatus,
   type UiHost,
@@ -254,43 +245,9 @@ export class FakeEntitlementService implements EntitlementService {
     this.state.value = value;
   }
 
-  grant(source: EntitlementSource = 'PLAY'): void {
+  grant(source: EntitlementSource = 'FAMILY'): void {
     this.state.value = entitlement(source);
   }
-}
-
-const subscriptionEquals = (a: PlaySubscription | null, b: PlaySubscription | null): boolean =>
-  a === b ||
-  (a !== null && b !== null && a.productId === b.productId && a.purchaseToken === b.purchaseToken && a.autoRenewing === b.autoRenewing && a.acknowledged === b.acknowledged);
-
-/** Play unavailable by default (no product, purchase answers Unavailable). available = true gives a demo offer and a
- * purchase that succeeds immediately. */
-export class FakeBillingGateway implements BillingGateway {
-  available: boolean;
-  private readonly sub = new MutableStateFlow<PlaySubscription | null>(null, subscriptionEquals);
-  readonly activeSubscription: StateFlow<PlaySubscription | null> = this.sub.asStateFlow();
-
-  constructor(o: { available?: boolean } = {}) {
-    this.available = o.available ?? false;
-  }
-
-  async plusOffer(): Promise<PlusOffer | null> {
-    return this.available ? plusOffer(PLUS_PRODUCT_ID, '$2.99', 'P1M') : null;
-  }
-
-  checkOffer(): Promise<OfferCheck> {
-    return checkOfferDefault(this);
-  }
-
-  async launchPurchase(_host: UiHost): Promise<PurchaseResult> {
-    if (!this.available) return { kind: 'Unavailable', message: "Coquina Plus isn't on sale yet." };
-    if (this.sub.value !== null) return { kind: 'AlreadyOwned' };
-    const s = playSubscription(PLUS_PRODUCT_ID, 'fake-token', true, true);
-    this.sub.value = s;
-    return { kind: 'Purchased', subscription: s };
-  }
-
-  async refresh(): Promise<void> {}
 }
 
 /** A UiHost for tests (Kotlin `object FakeUiHost`). */
