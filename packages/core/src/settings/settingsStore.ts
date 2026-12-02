@@ -116,6 +116,7 @@ export const SettingsKeys = {
   readingTextPercent: 'reading_text_percent',
   cloudSyncEntitledUid: 'cloud_sync_entitled_uid',
   syncCursors: 'sync_cursors',
+  familyDeltaCursors: 'family_delta_cursors',
   familyNotifyOn: 'family_notify_on',
   familyNotifyRegistered: 'family_notify_registered',
   cookVoice: 'cook_voice',
@@ -363,6 +364,9 @@ export class SettingsStore {
   /** Delta sync (1.0.36): the per-collection read cursors as one JSON string, or null. */
   syncCursors = (): string | null => PrefRead.string(this.p, SettingsKeys.syncCursors);
   setSyncCursors = (json: string | null): void => this.put(SettingsKeys.syncCursors, json === null ? null : pref.string(json));
+  /** db review CP-4: the family recipe snapshots' and meal wishes' read cursors (FamilyDeltaCursors) as one JSON string. */
+  familyDeltaCursors = (): string | null => PrefRead.string(this.p, SettingsKeys.familyDeltaCursors);
+  setFamilyDeltaCursors = (json: string | null): void => this.put(SettingsKeys.familyDeltaCursors, json === null ? null : pref.string(json));
 
   /** Family shopping notify (1.0.37): the Settings switch, default on, and the last device doc written. */
   familyNotifyOn = (): boolean => PrefRead.boolean(this.p, SettingsKeys.familyNotifyOn) ?? true;
