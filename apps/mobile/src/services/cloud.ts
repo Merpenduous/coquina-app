@@ -32,8 +32,10 @@ import {
   fromFirestore,
   CloudSyncGate,
   FamilyNotifyDevices,
+  FamilyPantrySync,
   FamilyService,
   FamilyTables,
+  familySyncs,
   FileGroupsCache,
   GroupsRepository,
   OrganizeController,
@@ -122,6 +124,8 @@ export interface Cloud {
   readonly groups: GroupsRepository;
   /** Family: one plan and one grocery list for a household (follows the signed-in account). */
   readonly family: FamilyService;
+  /** Family pantry (2026-12-01): sends and listens to families/{fid}/pantry while the app is in front. */
+  readonly familyPantry: FamilyPantrySync;
   /** Todd's change (2026-12-01): every member's recipes in one family box, each pulled into your own box on demand. */
   readonly familyBox: FamilyBox;
   /** Friend Groups (2026-12-01): groups that share only a recipe box, each with a FamilyBox of its own. */
@@ -273,6 +277,11 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  // Family pantry (Todd 2026-12-01: "family should share a pantry"): there while the current family syncs, as the
+  // family list (FamilyService routes the list the same way); synced on its own (pantry/familyPantry.ts).
+  family.family.subscribe((f) => data.pantryPlaces.setFamily(f !== null && familySyncs(f) ? { id: f.id, name: f.name } : null));
+  let pantryRemote: ReturnType<typeof firestoreRemote> | null = null;
+  const familyPantry = new FamilyPantrySync(data.familyPantry, () => (pantryRemote ??= firestoreRemote()), data.pantryPlaces.familyId);
   // Family recipe box (Todd 2026-12-01): the family's own box; members add, move, pull and remove (familyRecipes.js).
   const signedInUid = new MutableStateFlow<string | null>(null);
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
@@ -459,6 +468,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     });
     return made;
   };
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyPantry, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }

@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { barcodeNames } from './src/services/scanner';
@@ -167,14 +167,19 @@ export default function App() {
     cloud.ai.onOutOfActions = () => setPacks(true);
     // Todd (2026-11-30): the "Get more advanced feature actions" link on every advanced features page opens the same screen.
     setPacksLink({ open: () => setPacks(true), quota: () => cloud.ai.remaining() });
-    if (AppState.currentState === 'active') cloud.sync.start();
+    if (AppState.currentState === 'active') {
+      cloud.sync.start();
+      cloud.familyPantry.start();
+    }
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         cloud.sync.start();
+        cloud.familyPantry.start();
         cloud.scheduler.resume();
         void cloud.gate.recheck();
       } else if (state === 'background') {
         cloud.sync.stop();
+        cloud.familyPantry.stop();
       }
     });
     // Todd's change (1.0.37): a family grocery notification that arrives while the app is open shows on screen.
@@ -328,7 +333,14 @@ export default function App() {
     setTidy('HOME');
   }, []);
   const openGroupRecipe = useCallback((gid: string, rid: string) => setGroupView({ id: gid, recipeId: rid, fromLibrary: true }), []);
-  const openStarter = useCallback(() => setStarter(true), []);
+  // Family pantry (2026-12-01): the starter and the Pantry scanner write into the pantry the Pantry tab shows (Me or
+  // Family), taken when they open.
+  const [pantryData, setPantryData] = useState<DataContainer | null>(null);
+  const takePantry = useCallback(() => setPantryData('data' in opened ? withPantry(opened.data, opened.data.pantryPlaces.current()) : null), [opened]);
+  const openStarter = useCallback(() => {
+    takePantry();
+    setStarter(true);
+  }, [takePantry]);
   const openCollection = useCallback(() => {
     setCollection(true);
     if ('data' in opened) countOpen(opened.data, 'collection');
@@ -337,7 +349,10 @@ export default function App() {
     setFoodCourt({ cards, boxName });
     if ('data' in opened) countOpen(opened.data, 'rate');
   }, [opened]);
-  const scanPantry = useCallback(() => setScan('pantry'), []);
+  const scanPantry = useCallback(() => {
+    takePantry();
+    setScan('pantry');
+  }, [takePantry]);
   const scanGrocery = useCallback(() => setScan('grocery'), []);
   const krogerEnabled = krogerStatus.enabled;
   const krogerForList = useMemo(
@@ -415,7 +430,7 @@ export default function App() {
     return (
       <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: navBarInset }]}>
         <StatusBar style="auto" />
-        <StarterScreen data={data} onDone={() => setStarter(false)} onClose={() => setStarter(false)} />
+        <StarterScreen data={pantryData ?? data} onDone={() => setStarter(false)} onClose={() => setStarter(false)} />
       </View>
     );
   }
@@ -666,7 +681,7 @@ export default function App() {
         {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
-        {scan !== null && <AboveNavBar><BarcodeScanScreen data={data} target={scan} onBack={() => setScan(null)} /></AboveNavBar>}
+        {scan !== null && <AboveNavBar><BarcodeScanScreen data={scan === 'pantry' ? (pantryData ?? data) : data} target={scan} onBack={() => setScan(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
         {packs && cloud !== null && <AboveNavBar><PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} /></AboveNavBar>}
