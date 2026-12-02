@@ -5,6 +5,7 @@ import { family, familyMember, type Family } from '../../src/family/family';
 import { FAMILY_ADD_BATCH, FamilyBox, FamilyBoxLists, type AddOutcome, type BoxEntry, type FamilyBoxRemote, type FetchedFamilyRecipe, type PendingFamilyRecipe } from '../../src/family/familyBox';
 import { MutableStateFlow } from '../../src/kotlin/stateFlow';
 import { recipe, type Recipe } from '../../src/model/models';
+import { RecipeFilters, RecipeFinder, RecipeSearchIndex, RecipeSearchQueries } from '../../src/search/recipeSearch';
 import { IngredientParser } from '../../src/parse/parsing';
 
 const ing = (raw: string) => IngredientParser.parse(raw);
@@ -12,7 +13,7 @@ const fam = (...uids: string[]): Family => family('f1', 'Clarks', uids.map((u) =
 const entry = (i: string, t: string, by: string | null): BoxEntry => ({ i, t, tg: [], m: null, s: null, ph: false, by });
 
 test('entryFrom, items (by title, with who added it), members', () => {
-  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob', g: [], a: null });
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob', g: [], a: null, c: [], e: null });
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', g: ['onion', 2], a: 99 })).toMatchObject({ g: ['onion'], a: 99 });
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: ' ' })).toBeNull();
   const es = [entry('1', 'zucchini', 'bob'), entry('2', 'Apple pie', 'gone'), entry('3', 'Mine', 'ann')];
@@ -335,4 +336,27 @@ test('photosOf asks 12 at a time and keeps what came back', async () => {
   expect(asked).toEqual([12, 2]);
   expect(got.size).toBe(13);
   expect(got.get('x0')).toEqual({ url: 'https://e.com/x0.jpg' });
+});
+
+// Todd (2026-12-01): on the Group button, "Show 951 recipes", then Course > Lunch gave "No recipes match".
+test('the Course and Ease chips find family-box recipes: saved courses (c) and course tags both count', () => {
+  const es: BoxEntry[] = [
+    { ...entry('1', 'Chili', 'ann'), c: ['LUNCH'], e: 5 },
+    { ...entry('2', 'Wrap', 'ann'), tg: ['Lunch Recipes'] },
+    { ...entry('3', 'Roast', 'ann'), c: ['DINNER'], e: 3 },
+    { ...entry('4', 'Old index entry', 'ann') },
+  ];
+  const tiles = FamilyBoxLists.items(es, fam('ann')).map((it) => FamilyBoxLists.tileRecipe(it));
+  const finder = new RecipeFinder(new RecipeSearchIndex());
+  const titles = (f: Parameters<typeof RecipeFilters.ease>[0] | null, course?: 'LUNCH' | 'DINNER') =>
+    finder.find(tiles, { ...RecipeSearchQueries.empty, filters: [course !== undefined ? RecipeFilters.byCourse(course) : RecipeFilters.ease(f!)] }).visible.map((r) => r.title).sort();
+  expect(titles(null, 'LUNCH')).toEqual(['Chili', 'Wrap']);
+  expect(titles(null, 'DINNER')).toEqual(['Roast']);
+  expect(titles('easy')).toEqual(['Chili']);
+});
+
+test('entryFrom keeps courses and ease, drops unknown courses', () => {
+  const e = FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', c: ['LUNCH', 'BRUNCH', 5], e: 2 })!;
+  expect([e.c, e.e]).toEqual([['LUNCH'], 2]);
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup' })!.c).toEqual([]);
 });
