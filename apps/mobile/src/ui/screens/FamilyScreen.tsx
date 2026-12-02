@@ -15,7 +15,6 @@ import {
   MutableStateFlow,
   type AuthService,
   countByAdder,
-  memberRecipeCountFor,
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyInvite,
@@ -32,9 +31,12 @@ import { CookbookDialog, familyBoxCookbook, GROUP_COOKBOOK_LABEL } from './Cookb
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
+import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
 
 /** A member's first name, for the short label above their switch ("Todd Clark" -> "Todd"). */
 const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
+/** Every switch on the screen sits in a column this wide at the row's end. */
+const SWITCH_COL_WIDTH = 92;
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 
 const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
@@ -168,51 +170,48 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
                 )}
 
                 <Text style={[styles.h2, { color: t.onSurface }]}>People</Text>
-                {f.members.map((m) => (
-                  <View key={m.uid} style={styles.memberRow}>
-                    <Text style={{ color: t.onSurface, flex: 1 }}>
-                      {m.uid === me ? `${m.name} (you)` : m.name}
-                      {m.uid === owner ? <Text style={{ color: t.onSurfaceVariant }}> · owner</Text> : null}
-                      {!iOwn && m.uid !== owner && offUids.includes(m.uid) ? <Text style={{ color: t.onSurfaceVariant }}> · advanced off</Text> : null}
-                    </Text>
-                    {familyBox !== undefined && familyBox.familyId === f.id && (
-                      <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
-                    )}
-                    {/* Todd (2026-12-01): only the owner removes people (leaveFamily refuses anyone else). */}
-                    {iOwn && m.uid !== me && (
-                      <Pressable
-                        onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
-                        accessibilityRole="button"
-                        hitSlop={8}
-                      >
-                        <Text style={{ color: t.error }}>Remove</Text>
-                      </Pressable>
-                    )}
-                    {iOwn && m.uid !== me && (
-                      // Todd (2026-12-01): "make it clear that you are toggling off advanced features for the person".
-                      // The switch says whose it is, and turning it off asks first, naming them. Todd (2026-12-01): every
-                      // switch on this screen sits centred in the same fixed column at the row's end, so they line up.
-                      <View style={styles.switchCol}>
-                        <Text style={[styles.switchLabel, { color: t.onSurfaceVariant }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{offUids.includes(m.uid) ? `Off for ${firstName(m.name)}` : `AI for ${firstName(m.name)}`}</Text>
-                        <Switch
-                          value={!offUids.includes(m.uid)}
-                          disabled={busy}
-                          accessibilityLabel={`Advanced features for ${m.name} only`}
-                          onValueChange={(on) =>
-                            on
-                              ? void act(() => setMemberAdvanced(f.id, m.uid, true), `Advanced features are back on for ${m.name}.`)
-                              : confirm(
-                                  `Turn off advanced features for ${m.name}?`,
-                                  `Only ${m.name} is affected: clean up, simplify, organize and the other AI helpers disappear from their phones and the website. Everyone else in the family keeps them. ${m.name} can't turn them back on; you can, here.`,
-                                  `Turn off for ${firstName(m.name)}`,
-                                  () => void act(() => setMemberAdvanced(f.id, m.uid, false), `Advanced features are off for ${m.name} only.`),
-                                )
-                          }
-                        />
-                      </View>
-                    )}
-                  </View>
-                ))}
+                {/* Todd (2026-12-02): the recipes each person added to the family box, in one column everyone lines up
+                    in. Only the owner removes people (leaveFamily refuses anyone else). The switch says whose it is,
+                    and turning it off asks first, naming them; every switch on this screen sits centred in the same
+                    fixed column at the row's end, so they line up (Todd, 2026-12-01). */}
+                <MemberTable
+                  counts={familyBox !== undefined && familyBox.familyId === f.id ? memberCounts : null}
+                  actionsWidth={(sc) => (iOwn ? MEMBER_REMOVE_WIDTH * sc + space.md + SWITCH_COL_WIDTH : 0)}
+                  members={f.members.map((m) => ({
+                    uid: m.uid,
+                    name: m.uid === me ? `${m.name} (you)` : m.name,
+                    badge: m.uid === owner ? ' · owner' : !iOwn && offUids.includes(m.uid) ? ' · advanced off' : null,
+                    actions: iOwn && m.uid !== me && (
+                      <>
+                        <Pressable
+                          onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
+                          accessibilityRole="button"
+                          hitSlop={8}
+                        >
+                          <Text style={{ color: t.error }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
+                        </Pressable>
+                        <View style={styles.switchCol}>
+                          <Text style={[styles.switchLabel, { color: t.onSurfaceVariant }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{offUids.includes(m.uid) ? `Off for ${firstName(m.name)}` : `AI for ${firstName(m.name)}`}</Text>
+                          <Switch
+                            value={!offUids.includes(m.uid)}
+                            disabled={busy}
+                            accessibilityLabel={`Advanced features for ${m.name} only`}
+                            onValueChange={(on) =>
+                              on
+                                ? void act(() => setMemberAdvanced(f.id, m.uid, true), `Advanced features are back on for ${m.name}.`)
+                                : confirm(
+                                    `Turn off advanced features for ${m.name}?`,
+                                    `Only ${m.name} is affected: clean up, simplify, organize and the other AI helpers disappear from their phones and the website. Everyone else in the family keeps them. ${m.name} can't turn them back on; you can, here.`,
+                                    `Turn off for ${firstName(m.name)}`,
+                                    () => void act(() => setMemberAdvanced(f.id, m.uid, false), `Advanced features are off for ${m.name} only.`),
+                                  )
+                            }
+                          />
+                        </View>
+                      </>
+                    ),
+                  }))}
+                />
                 {iOwn && f.members.length > 1 && (
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>As the family&apos;s owner, the switch beside a name turns advanced features off for that one person only. They can&apos;t turn them back on themselves. To turn them off for everyone, use Advanced features for the whole family below.</Text>
                 )}
@@ -423,7 +422,7 @@ const styles = StyleSheet.create({
   note: { borderRadius: radius.md, padding: space.md },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
   /** One width for every switch on the screen, each centred in it, so the switches form a single column. */
-  switchCol: { width: 92, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  switchCol: { width: SWITCH_COL_WIDTH, alignItems: 'center', justifyContent: 'center', gap: 2 },
   switchLabel: { fontSize: 11, textAlign: 'center', alignSelf: 'stretch' },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
   scrim: { flex: 1, justifyContent: 'center', padding: space.lg, backgroundColor: 'rgba(0,0,0,0.4)' },

@@ -778,12 +778,12 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-/** Under the Family chip: what the family box holds and who added it. */
+/** Under the Family chip: what to do with the family box. Who added how many is on the group's page, not here (Todd,
+ * 2026-12-02: "on recipes page don't show how many recipes everyone has added, I just mean in the groups page"). */
 function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
   const t = useTheme();
-  const added = members.filter((m) => m.count !== null);
-  const text = added.length > 0
-    ? `Added by ${added.map((m) => `${m.name} (${m.count})`).join(', ')}. Tap a recipe to look, then pull a copy into your box.`
+  const text = members.some((m) => m.count !== null)
+    ? 'Tap a recipe to look, then pull a copy into your box.'
     : 'The family\'s own recipe box. Add recipes from My box with Select.';
   return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{text}</Text>;
 }

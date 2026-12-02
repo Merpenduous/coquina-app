@@ -15,7 +15,6 @@ import {
   ContentReports,
   GroupResults,
   countByAdder,
-  memberRecipeCountFor,
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
@@ -51,6 +50,7 @@ import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
+import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
 import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
@@ -193,25 +193,25 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Anyone in the group can invite. Joining never takes anyone out of their family.</Text>
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members ({g.family.members.length})</Text>
-        {g.family.members.map((m) => (
-          <View key={m.uid} style={styles.memberRow}>
-            <Text style={{ color: t.onSurface, flex: 1 }}>
-              {m.name}
-              {m.uid === user.uid ? ' (you)' : ''}
-              {m.uid === g.ownerUid ? ' · started it' : ''}
-            </Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
-            {iStarted && m.uid !== user.uid && (
+        {/* Todd (2026-12-02): the recipes each member added, in one column every member lines up in. */}
+        <MemberTable
+          counts={memberCounts}
+          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          members={g.family.members.map((m) => ({
+            uid: m.uid,
+            name: m.uid === user.uid ? `${m.name} (you)` : m.name,
+            badge: m.uid === g.ownerUid ? ' · started it' : null,
+            actions: iStarted && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, 'They keep their own account and recipes, and can be invited back later.', 'Remove', () => void run(() => friendGroups.leave(g.id, m.uid), `${m.name} was removed.`))}
                 accessibilityRole="button"
                 hitSlop={8}
               >
-                <Text style={{ color: t.primary, fontWeight: '700' }}>Remove</Text>
+                <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
-            )}
-          </View>
-        ))}
+            ),
+          }))}
+        />
 
         {renaming !== null ? (
           <View style={{ gap: space.sm }}>
@@ -664,25 +664,25 @@ export function GroupDetailScreen({
         )}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members</Text>
-        {Groups.sortedMembers(g).map((m) => (
-          <View key={m.uid} style={styles.memberRow}>
-            <Text style={{ color: t.onSurface, flex: 1 }}>
-              {m.name}
-              {m.role === 'OWNER' ? ' (owner)' : ''}
-              {m.uid === user.uid ? ' (you)' : ''}
-            </Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
-            {owner && m.uid !== user.uid && (
+        {/* Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in. */}
+        <MemberTable
+          counts={memberCounts}
+          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          members={Groups.sortedMembers(g).map((m) => ({
+            uid: m.uid,
+            name: m.uid === user.uid ? `${m.name} (you)` : m.name,
+            badge: m.role === 'OWNER' ? ' (owner)' : null,
+            actions: owner && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', () => void run(groups.removeMember(g.id, m.uid)))}
                 accessibilityRole="button"
                 hitSlop={8}
               >
-                <Text style={{ color: t.error }}>Remove</Text>
+                <Text style={{ color: t.error }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
-            )}
-          </View>
-        ))}
+            ),
+          }))}
+        />
 
         {owner &&
           (renaming === null ? (
