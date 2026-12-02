@@ -2,10 +2,14 @@
 // couldn't listen" on a Pixel 9 with GrapheneOS): the listening loop. It keeps listening through timeouts and failures
 // (a short, growing pause between tries, capped), stops listening while a step is read aloud so it never hears itself,
 // and only stops for good when there is no recognizer or no microphone permission. A phone with no recognizer uses the
-// offline voice pack when it is installed.
+// offline voice pack when it is installed. Todd 2026-12-01 (GrapheneOS again, as in Say it): the phone's recognizer
+// counts as broken, for this run, on any error but the microphone being refused, or on an empty answer sooner than a
+// person could have spoken (core systemFailed, the rule Say it uses); the loop then moves to the pack, or, with no
+// pack, keeps trying with a growing pause and finally offers the download.
 import { VoiceCommands, type VoiceCommand } from './voiceCommands';
 import { VoicePack } from './voicePack';
 import { VoiceProblem, type VoiceIO } from './voice';
+import { systemFailed } from '../grocery/barcode';
 
 export type HandsFreeEngine = 'system' | 'offline';
 
@@ -99,6 +103,7 @@ export class HandsFree {
     readonly io: VoiceIO,
     readonly pack: HandsFreePack | null = null,
     private readonly wait: (ms: number) => Promise<void> = sleep,
+    private readonly now: () => number = Date.now,
   ) {}
 
   get on(): boolean {
@@ -189,8 +194,23 @@ export class HandsFree {
         continue;
       }
       let heard: string[];
+      const started = this.now();
       try {
         heard = await this.io.listen(this._engine === 'offline' ? { modelDir: model!, phrases } : null);
+        const ms = this.now() - started;
+        if (this._engine === 'system' && alive() && this.quiet === null && systemFailed({ heard, ms })) {
+          // Answered empty before anyone could speak: it never really listened.
+          if (await toOffline()) {
+            failures = 0;
+            continue;
+          }
+          if (++failures > HandsFree.MAX_FAILURES) {
+            end('keepsFailing');
+            return;
+          }
+          await this.wait(HandsFree.backoffMs(failures));
+          continue;
+        }
         failures = 0;
         noStarts = 0;
         worked = true;
@@ -205,6 +225,10 @@ export class HandsFree {
         if (code === 'offline') {
           end('packBroken');
           return;
+        }
+        if (this._engine === 'system' && code !== 'offline' && systemFailed({ error: code }) && (await toOffline())) {
+          failures = 0;
+          continue;
         }
         if (code === 'unavailable') {
           if (await toOffline()) continue;

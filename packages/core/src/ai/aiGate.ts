@@ -7,6 +7,8 @@
 //
 // AiGate: the one door every advanced feature goes through.
 //  1. No actions left (the server's ledger says 0, not on the family allowlist): nothing is sent; onOutOfActions.
+//     Not for `label`: the server charges it 1 action per 50 reads, so a person who paid for a block and has 0 left can
+//     still use the rest of it; the server alone refuses ('balance') when a new block would start at 0.
 //  2. Consent: before a person's first real use, askConsent. "Not now" = nothing is sent. Kept per account.
 //  3. Then the request goes to the server, which still decides and charges nothing for a failure.
 import { AiQuotas, AiResults, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../cloud/cloudContracts';
@@ -179,7 +181,7 @@ export class AiGate implements AiServerStatus {
         q = null;
       }
     }
-    if (q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && (q.balance ?? 0) <= 0) {
+    if (kind !== 'LABEL' && q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && (q.balance ?? 0) <= 0) {
       this.onOutOfActions?.();
       return AiResults.limitReached(FunctionsAiGateway.outOfActionsMessage, null, true);
     }
