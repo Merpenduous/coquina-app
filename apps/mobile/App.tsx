@@ -533,7 +533,7 @@ export default function App() {
         ) : tidy === 'CLEAN_UP' && cloud !== null && tidyRuns !== null ? (
           <CleanUpScreen vm={tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
-          <TidyUpScreen data={boxTidy?.box.data ?? data} box={boxTidy?.box ?? null} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} />
+          <TidyUpScreen data={boxTidy?.box.data ?? data} box={boxTidy?.box ?? null} onBack={() => setTidy(null)} onOpen={setTidy} advanced={advanced && cloud !== null} ai={cloud?.ai ?? null} />
         ) : cooking !== null && cloud !== null && (!cooking.host || cooking.along === true) ? (
           <CookTogetherCookScreen ct={cloud.cookTogether} data={data} groupId={cooking.groupId} sessionId={cooking.sessionId} onClose={() => setCooking(cooking.host ? { ...cooking, along: false } : null)} />
         ) : cooking !== null && cloud !== null ? (

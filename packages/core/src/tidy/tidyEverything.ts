@@ -27,7 +27,7 @@ import { CleanUpLogic, type CleanedText } from './cleanUp';
 import { OrganizeLogic, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
 import { tidyConfirmText, type TidyFlagTool } from './tidyMarks';
-import { AiQuotas } from '../cloud/cloudContracts';
+import { ACTION_COST_DEFAULTS, ActionCosts, AiQuotas } from '../cloud/cloudContracts';
 import { usesLeft } from '../ai/tidyAi';
 import { BackgroundLoop, TidyBatchWords, TidyJobRequests, backgroundActions, type BackgroundView, type TidyBackground, type TidyBatchCollected, type TidyBatchTool, type TidyJobStatus, type TidyWay } from './tidyBatch';
 import type { BackgroundReady } from './aiTidyRun';
@@ -54,7 +54,7 @@ export const passFor = (s: SimplifyStrength): 1 | 2 | 3 => (s === 'aggressive' ?
 export type SimplifyLevel = 'off' | SimplifyStrength;
 export const SIMPLIFY_LEVELS: readonly { readonly level: SimplifyLevel; readonly label: string; readonly note: string }[] = [
   { level: 'off', label: 'Off', note: 'Leaves the steps as they are.' },
-  ...SIMPLIFY_STRENGTHS.map((x) => ({ level: x.strength, label: x.label, note: `${x.note} 1 use per recipe.` })),
+  ...SIMPLIFY_STRENGTHS.map((x) => ({ level: x.strength, label: x.label, note: `${x.note} 1 action per recipe.` })),
 ];
 
 /** WAITING: Tidy in the background (2026-12-02, tidyBatch.ts), for TIDY_BATCH_MIN_RECIPES or more recipes. */
@@ -86,10 +86,13 @@ export const EverythingPlans = {
   empty: (level: SimplifyLevel = 'simplify'): EverythingPlan => ({ cleanUp: [], organize: [], simplifyNew: [], simplifyHave: [], level }),
   recipes: (p: EverythingPlan): number => new Set([...p.cleanUp, ...p.organize, ...p.simplifyNew, ...p.simplifyHave].map((r) => r.id)).size,
   cleanUpUses: (p: EverythingPlan): number => p.cleanUp.filter((r) => TidyAi.canCleanUp(r)).length,
-  organizeUses: (p: EverythingPlan): number => OrganizeLogic.usesFor(p.organize.length),
+  /** Organize's part: [perGroup] for every started 20 recipes (ActionCosts.perGroup: the server's 3 actions, or 1 use on
+   *  a family account). Todd 2026-12-02: it was counted as 1 per 20 while a pack buyer paid 3. */
+  organizeUses: (p: EverythingPlan, perGroup: number = ACTION_COST_DEFAULTS.organize): number => perGroup * OrganizeLogic.usesFor(p.organize.length),
   simplifyUses: (p: EverythingPlan): number => (p.level === 'off' ? 0 : p.simplifyNew.length + p.simplifyHave.length),
   /** The most it can cost. Uses that change nothing are given back by the server, so it is often less. */
-  uses: (p: EverythingPlan): number => EverythingPlans.cleanUpUses(p) + EverythingPlans.organizeUses(p) + EverythingPlans.simplifyUses(p),
+  uses: (p: EverythingPlan, perGroup: number = ACTION_COST_DEFAULTS.organize): number =>
+    EverythingPlans.cleanUpUses(p) + EverythingPlans.organizeUses(p, perGroup) + EverythingPlans.simplifyUses(p),
 };
 
 /** What Apply wrote: recipes changed per tool, the ones edited meanwhile (left alone), and the undo entries. */
@@ -303,7 +306,16 @@ export class TidyEverythingController {
 
   /** The actions a background run of [plan] sets aside (tidyBatch.ts backgroundActions). */
   backgroundActions(plan: EverythingPlan = this.flow.value.plan): number {
-    return backgroundActions(EverythingPlans.cleanUpUses(plan), plan.organize.length, EverythingPlans.simplifyUses(plan));
+    const r = this.flow.value.readiness;
+    const quota = r !== null && r.kind === 'Ready' ? r.quota : null;
+    return backgroundActions(EverythingPlans.cleanUpUses(plan), plan.organize.length, EverythingPlans.simplifyUses(plan), ActionCosts.of(quota, 'organize'));
+  }
+
+  /** What Organize's requests of up to 20 recipes count for this account (ActionCosts.perGroup); the screens pass it to
+   *  EverythingPlans.organizeUses / uses. */
+  get organizePerGroup(): number {
+    const r = this.flow.value.readiness;
+    return ActionCosts.perGroup(r !== null && r.kind === 'Ready' ? r.quota : null, 'organize');
   }
 
   /** "Check now". */
@@ -409,7 +421,7 @@ export class TidyEverythingController {
     const family = s.readiness !== null && s.readiness.kind === 'Ready' && AiQuotas.family(s.readiness.quota);
     // A background tidy always asks (it sets actions aside), and says it runs in the background.
     if (this.wayFor(s.plan) === 'background') return TidyBatchWords.confirm(EverythingPlans.recipes(s.plan), this.backgroundActions(s.plan), family);
-    return tidyConfirmText(EverythingPlans.recipes(s.plan), EverythingPlans.uses(s.plan), family);
+    return tidyConfirmText(EverythingPlans.recipes(s.plan), EverythingPlans.uses(s.plan, this.organizePerGroup), family);
   }
 
   /** redo: every recipe, as if no tool had done any (the explicit "Redo recipes already tidied"). */
@@ -476,7 +488,7 @@ export class TidyEverythingController {
 
   get canStart(): boolean {
     const s = this.flow.value;
-    return s.stage === 'PICK' && s.loaded && canRun(s.readiness, EverythingPlans.uses(s.plan)) && !(this.busyElsewhere?.() ?? false);
+    return s.stage === 'PICK' && s.loaded && canRun(s.readiness, EverythingPlans.uses(s.plan, this.organizePerGroup)) && !(this.busyElsewhere?.() ?? false);
   }
 
   stopRun(): void {

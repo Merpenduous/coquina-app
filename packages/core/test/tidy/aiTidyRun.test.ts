@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { FunctionsAiGateway } from '../../src/ai/functionsAiGateway';
 import { TidyAi } from '../../src/ai/tidyAi';
 import { authUser } from '../../src/cloud/cloudContracts';
-import { AiResults, aiQuota, type AiGateway, type AiQuota, type AiResult } from '../../src/cloud/cloudContracts';
+import { ActionCosts, AiResults, aiQuota, type AiGateway, type AiQuota, type AiResult } from '../../src/cloud/cloudContracts';
 import { FakeAuthService } from '../../src/cloud/cloudFakes';
 import { DataContainer } from '../../src/data/dataContainer';
 import { copyRecipe, recipe, type Recipe } from '../../src/model/models';
@@ -20,7 +20,9 @@ import {
   CleanUpController,
   fnv1a64,
   MANY_BATCHES_MESSAGE,
+  OrganizeController,
   runSizeLabel,
+  TidyCostWords,
   TidyDoneStore,
   TidyRunFile,
   timeLeftLabel,
@@ -51,8 +53,11 @@ test('labels: recipe ranges, the run size and time left', () => {
   expect(batchProgressLabel(158, 159, 6, 951)).toBe('Recipes 949–951 of 951');
   expect(batchProgressLabel(0, 1, 20, 12)).toBeNull();
   expect(batchProgressLabel(0, 0, 20, 0)).toBeNull();
-  expect(runSizeLabel(940, 47)).toBe('940 recipes, about 47 uses');
-  expect(runSizeLabel(1, 1)).toBe('1 recipe, about 1 use');
+  // Todd 2026-12-02: in actions; a family account's own uses stay uses.
+  expect(runSizeLabel(940, 141)).toBe('940 recipes, about 141 actions');
+  expect(runSizeLabel(1, 1)).toBe('1 recipe, about 1 action');
+  expect(runSizeLabel(940, 47, true)).toBe('940 recipes, about 47 uses');
+  expect(runSizeLabel(1, 1, true)).toBe('1 recipe, about 1 use');
   expect(timeLeftLabel(0, 1, 0)).toBeNull();
   expect(timeLeftLabel(0, 47, 0)).toBe('About 16 minutes left');
   expect(timeLeftLabel(10, 47, 80_000)).toBe('About 5 minutes left');
@@ -155,6 +160,73 @@ async function started(gateway: AiGateway, o: { done?: TidyDoneStore; runFile?: 
   await until(() => vm.state.value.loaded && vm.state.value.readiness?.kind === 'Ready');
   return vm;
 }
+
+/** Answers Organize for every recipe sent, with [quota] (getQuota, `costs` included) for the price. */
+class Organizer implements AiGateway {
+  asked = 0;
+  constructor(private readonly quota: AiQuota) {}
+  async ask(_k: unknown, payload: string): Promise<AiResult> {
+    this.asked++;
+    const n = (JSON.parse(payload) as { recipes: unknown[] }).recipes.length;
+    return AiResults.ok(`{"recipes":[${Array.from({ length: n }, (_, i) => `{"id":"${i + 1}","courses":["Dinner"],"tags":["Quick"],"cuisine":""}`).join(',')}]}`, 5);
+  }
+  async remaining(): Promise<AiQuota | null> {
+    return this.quota;
+  }
+}
+
+// Todd 2026-12-02: the instant Organize screen said "1 use per 20" while the server takes 3 actions per 20 recipes.
+test('Organize prices a run at the server price: getQuota costs, else 3 actions per 20; a family 1 use per 20', async () => {
+  for (let i = 0; i < 55; i++) data.recipes.save(recipe('', `soup ${i}`, { ingredients: [IngredientParser.parse('1 egg')], steps: [step('Cook.')] }));
+  const make = async (q: AiQuota): Promise<OrganizeController> => {
+    const vm = new OrganizeController({ data, auth, tidyAi: new TidyAi(new Organizer(q), () => true) });
+    await until(() => vm.state.value.loaded && vm.state.value.readiness?.kind === 'Ready');
+    vm.selectOnly(vm.state.value.recipes);
+    return vm;
+  };
+  const packs = await make(aiQuota(0, 500, null, false, { balance: 500 }));
+  const all = packs.picked();
+  expect(all.length).toBe(55);
+  expect(packs.needed(packs.state.value)).toBe(9); // 3 groups of up to 20, 3 actions each
+  expect(packs.confirmText(all)).toBe('Tidy 55 recipes? This uses about 9 actions.');
+  expect(packs.backgroundActions(all)).toBe(9);
+  const priced = await make(aiQuota(0, 500, null, false, { balance: 500, costs: { organize: 4 } }));
+  expect(priced.needed(priced.state.value)).toBe(12);
+  expect(priced.backgroundActions(all)).toBe(12);
+  const family = await make(aiQuota(0, 300, null, true, { plusSource: 'FAMILY', costs: { organize: 3 } }));
+  expect(family.needed(family.state.value)).toBe(3);
+  expect(family.confirmText(all)).toBe('Tidy 55 recipes?');
+  // What a finished run says it used is the same price.
+  await priced.run(true);
+  await until(() => priced.state.value.stage === 'REVIEW');
+  expect(priced.state.value.used).toBe(12);
+  for (const vm of [packs, priced, family]) vm.close();
+});
+
+test('the price words: actions, or a family account\'s own uses', () => {
+  const ready = (q: AiQuota) => ({ kind: 'Ready' as const, quota: q });
+  const packs = ready(aiQuota(0, 30, null, false, { balance: 30 }));
+  const few = ready(aiQuota(26, 30, null, false, { balance: 4 }));
+  const family = ready(aiQuota(0, 300, null, true, { plusSource: 'FAMILY' }));
+  expect(TidyCostWords.price(packs, 9)).toBe('Uses 9 actions.');
+  expect(TidyCostWords.price(few, 9)).toBe('Uses up to 4 actions.');
+  expect(TidyCostWords.price(family, 3)).toBe('Uses 3 advanced feature uses.');
+  expect(TidyCostWords.price(null, 1)).toBe('Uses 1 action.');
+  expect(TidyCostWords.tooMany(9, 4)).toBe('All of these would take 9 actions. You have 4 actions left, so it will stop after that many.');
+  expect(TidyCostWords.used(3)).toBe('Used 3 actions.');
+  expect(TidyCostWords.used(1, true)).toBe('Used 1 advanced feature use.');
+  expect(TidyCostWords.organizeIntro(3)).toBe('Suggests courses, tags and cuisine (saved as a tag). 3 actions per 20 recipes.');
+  expect(TidyCostWords.organizeIntro(1, true)).toBe('Suggests courses, tags and cuisine (saved as a tag). 1 advanced feature use per 20 recipes.');
+  expect(TidyCostWords.cleanUpIntro()).toBe('Or pick recipes to clean up. 1 action per recipe.');
+  expect(TidyCostWords.noneLeft()).toBe('You have no actions left for now.');
+  expect([TidyCostWords.family(family), TidyCostWords.family(packs), TidyCostWords.family(null)]).toEqual([true, false, false]);
+  // ActionCosts.perGroup: the server's price, the default when it sent none, 1 on a family account.
+  expect(ActionCosts.perGroup(packs.quota)).toBe(3);
+  expect(ActionCosts.perGroup(aiQuota(0, 30, null, false, { costs: { organize: 5, filecollections: 2 } }))).toBe(5);
+  expect(ActionCosts.perGroup(aiQuota(0, 30, null, false, { costs: { organize: 5, filecollections: 2 } }), 'filecollections')).toBe(2);
+  expect(ActionCosts.perGroup(null)).toBe(3);
+  expect(ActionCosts.perGroup(family.quota)).toBe(1);
+});
 
 test('one tap runs every recipe; the next tap skips the done ones, edited or not', async () => {
   seed(['aple pie', 'bean sop', 'carrot cake']);

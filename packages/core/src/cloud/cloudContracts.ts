@@ -168,7 +168,7 @@ export const AI_KINDS = [
   'TIDY_BATCH',
   /** Todd 2026-12-01 (item 8): Standardize one recipe's ingredient list (1 use). */
   'STANDARDIZE',
-  /** Todd 2026-12-01 (collector build plan): "File these for me", nested collections (3 uses per 20 recipes). */
+  /** Todd 2026-12-01 (collector build plan): "File these for me", nested collections (3 actions per 20 recipes). */
   'FILE_COLLECTIONS',
   /** Todd 2026-12-01 (collector build plan): the comparison lab's "What makes each one different?" (1 use). */
   'COMPARE',
@@ -224,8 +224,14 @@ export const ACTION_COST_DEFAULTS = Object.freeze({
   scan3: 3,
   /** Learning an import file's layout: free (still needs a bought pack). */
   learnformat: 0,
+  /** Organize, per request of up to 20 recipes (ACTION_COSTS.organizePerBatch): "3 actions per 20 recipes". */
+  organize: 3,
+  /** File these for me, per request of up to 20 recipes (priced like Organize). */
+  filecollections: 3,
 });
 export type PricedKind = keyof typeof ACTION_COST_DEFAULTS;
+/** The kinds priced per request of up to 20 recipes. */
+export type GroupPricedKind = 'organize' | 'filecollections';
 
 export const ActionCosts = {
   defaults: ACTION_COST_DEFAULTS,
@@ -242,6 +248,14 @@ export const ActionCosts = {
     const three = ActionCosts.of(q, 'scan3');
     return three === two ? ActionCosts.words(two) : `${ActionCosts.words(two)} (${three} for three photos)`;
   },
+  /**
+   * What one request of up to 20 recipes of [kind] counts for this account: the server's price in actions (getQuota
+   * `costs`, else the default: 3), or 1 on a family account, which never spends actions (the server counts a family's
+   * Organize and File these for me as 1 use per request). Todd 2026-12-02: the instant Organize screens said "1 use per
+   * 20" while a pack buyer paid 3 actions.
+   */
+  perGroup: (q: AiQuota | null | undefined, kind: GroupPricedKind = 'organize'): number =>
+    q !== null && q !== undefined && AiQuotas.family(q) ? 1 : ActionCosts.of(q, kind),
   /** Actions a Snap of [photos] photos costs (the server's prices; it decides). */
   snap: (q: AiQuota | null | undefined, photos: number): number => ActionCosts.of(q, photos >= 3 ? 'scan3' : 'scan'),
   /** getQuota's `costs`, kept only as whole numbers of 0 or more under lowercase kind names; undefined when none. */

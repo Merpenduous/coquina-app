@@ -2,6 +2,7 @@
 // full Clean up pantry (not only the merge), on the pantry on screen (Me or Family); Tidy everything ends with the same
 // preview only when it has changes; each has its own Undo.
 import { describe, expect, test } from 'vitest';
+import { aiQuota } from '../../src/cloud/cloudContracts';
 import { DataContainer } from '../../src/data/dataContainer';
 import { pantryItem, type PantryItem } from '../../src/model/models';
 import { pantryCleanUpEditKey, planPantryCleanUp } from '../../src/pantry/pantryCleanUp';
@@ -185,5 +186,21 @@ describe('Tidy up\'s words', () => {
     expect(TidyUpWords.everything(false).body).not.toContain('pantry');
     expect(TidyUpWords.pantry).toMatchObject({ title: 'Tidy pantry', cost: 'Free, works offline' });
     for (const w of ['brands', 'sizes', 'shelf', 'listed twice']) expect(TidyUpWords.pantry.body).toContain(w);
+  });
+
+  // Todd 2026-12-02: Organize costs 3 actions per 20 recipes (ACTION_COSTS on the server); it said "1 use per 20".
+  test('the prices are in actions, at the server\'s price; a family account\'s stay its own uses', () => {
+    expect(TidyUpWords.organize.cost).toBe('3 actions per 20 recipes');
+    expect(TidyUpWords.cleanUp.cost).toBe('1 action per recipe');
+    expect(TidyUpWords.everything(true).cost).toBe('Shows the actions before it starts. The pantry part is free.');
+    expect(TidyUpWords.everything(false).cost).toBe('Shows the actions before it starts');
+    const priced = TidyUpWords.forQuota(aiQuota(0, 0, null, false, { balance: 10, costs: { organize: 4 } }));
+    expect(priced.organize.cost).toBe('4 actions per 20 recipes');
+    expect(priced.pantry).toEqual(TidyUpWords.pantry);
+    expect(TidyUpWords.forQuota(null).organize).toEqual(TidyUpWords.organize);
+    const family = TidyUpWords.forQuota(aiQuota(0, 30, null, true, { plusSource: 'FAMILY', costs: { organize: 3 } }));
+    expect([family.organize.cost, family.cleanUp.cost]).toEqual(['1 advanced feature use per 20 recipes', '1 advanced feature use per recipe']);
+    expect(family.everything(false).cost).toBe('Shows the uses before it starts');
+    for (const w of [TidyUpWords, priced]) expect(JSON.stringify([w.organize, w.cleanUp, w.everything(true)])).not.toMatch(/\buses?\b/);
   });
 });

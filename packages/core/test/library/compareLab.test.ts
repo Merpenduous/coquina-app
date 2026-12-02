@@ -53,6 +53,7 @@ test('file these for me: unfiled recipes, cost, request and answer', () => {
   expect(FileCollections.cost(1)).toBe(3);
   expect(FileCollections.cost(41)).toBe(9);
   expect(FileCollections.cost(500)).toBe(15);
+  expect(FileCollections.cost(41, 4)).toBe(12); // getQuota costs.filecollections, when the server says 4
   const p = JSON.parse(FileCollections.payload(recipes.slice(0, 1), ['Winter/Stews']));
   expect(p).toEqual({ collections: ['Winter/Stews'], recipes: [{ id: 'x', title: 'Soup', ingredients: [], tags: ['Winter'], source: '' }] });
   expect(FileCollections.parse(JSON.stringify({ recipes: [{ id: 'x', path: ' Winter / Soups ' }, { id: 'q', path: 'A' }, { id: 'z', path: '' }] }), recipes)).toEqual([{ id: 'x', path: 'Winter/Soups' }]);

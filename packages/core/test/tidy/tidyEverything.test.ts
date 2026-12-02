@@ -95,17 +95,21 @@ test('the estimate: every recipe for Clean up and Organize, Simplify skips a one
   const vm = await started();
   const light = vm.state.value.plan;
   expect(light.cleanUp.length).toBe(3);
-  expect(EverythingPlans.organizeUses(light)).toBe(1); // 20 recipes per use
+  // Todd 2026-12-02: Organize is 3 actions per 20 recipes (the server's price), not 1 use.
+  expect(EverythingPlans.organizeUses(light)).toBe(3);
+  expect(vm.organizePerGroup).toBe(3); // the fake server sends no costs: the default
+  expect(EverythingPlans.organizeUses(light, 1)).toBe(1); // a family account: 1 use per 20
   expect(light.simplifyNew.length).toBe(2);
-  expect(EverythingPlans.uses(light)).toBe(3 + 1 + 2);
+  expect(EverythingPlans.uses(light)).toBe(3 + 3 + 2);
+  expect(EverythingPlans.uses(light, 5)).toBe(3 + 5 + 2); // getQuota costs.organize, when it says 5
   expect(server.asks.size).toBe(0); // nothing is sent for an estimate
   // Todd (2026-11-30): every strength is one answer per recipe, so one use each.
   for (const level of ['aggressive', 'ruthless'] as const) {
     vm.setLevel(level);
-    expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 1 + 2);
+    expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 3 + 2);
   }
   vm.setLevel('off');
-  expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 1);
+  expect(EverythingPlans.uses(vm.state.value.plan)).toBe(3 + 3);
 });
 
 test('Ruthless: one review of all three, nothing changed until Apply, Undo takes it all back', async () => {
@@ -192,6 +196,7 @@ test('a run over 50 recipes waits for a yes; the question gives the count and th
   const n = EverythingPlans.recipes(vm.state.value.plan);
   expect(n).toBe(63);
   expect(vm.confirmText()).toBe(`Tidy 63 recipes? This uses about ${EverythingPlans.uses(vm.state.value.plan)} actions.`);
+  expect(EverythingPlans.uses(vm.state.value.plan)).toBe(63 + 3 * 4); // Clean up 1 a recipe, Organize 3 a group of 20
   await vm.run();
   expect(vm.state.value.stage).toBe('PICK');
   expect(server.asks.size).toBe(0);

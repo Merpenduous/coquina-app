@@ -2,8 +2,8 @@
 // AI suggests a nested collection for recipes that aren't in one yet (kind FILE_COLLECTIONS, 3 actions per 20 recipes,
 // at most 100 recipes a run). Nothing is filed until the person approves; each suggestion can be unticked. An advanced
 // feature, under Organize's switch. Opened from My collection > Collections.
-import { Collections, FILE_BATCH, FILE_RUN_MAX, FileCollections, type AiGateway, type DataContainer, type FileSuggestion, type Recipe } from '@coquina/core';
-import { useMemo, useState } from 'react';
+import { ActionCosts, Collections, FILE_BATCH, FILE_RUN_MAX, FileCollections, type AiGateway, type AiQuota, type DataContainer, type FileSuggestion, type Recipe } from '@coquina/core';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Button } from '../components';
 import { Checkbox } from '../faces';
@@ -21,6 +21,16 @@ export function FileForMe({ data, ai, recipes, onClose }: { data: DataContainer;
   const [message, setMessage] = useState<string | null>(null);
   const [outOfActions, setOutOfActions] = useState(false);
   const titleOf = useMemo(() => new Map(recipes.map((r) => [r.id, r.title])), [recipes]);
+  // Todd 2026-12-02: the server's price (getQuota `costs.filecollections`, 3 actions per 20 recipes until it answers).
+  const [quota, setQuota] = useState<AiQuota | null>(null);
+  useEffect(() => {
+    let live = true;
+    ai.remaining().then((q) => live && q !== null && setQuota(q)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ai]);
+  const perGroup = ActionCosts.of(quota, 'filecollections');
 
   const suggest = async (): Promise<void> => {
     setMessage(null);
@@ -76,7 +86,7 @@ export function FileForMe({ data, ai, recipes, onClose }: { data: DataContainer;
                   ? 'Every recipe is already in a collection.'
                   : `${unfiled.length} ${unfiled.length === 1 ? 'recipe is' : 'recipes are'} not in a collection yet. Coquina suggests one for ${run.length === unfiled.length ? (run.length === 1 ? 'it' : 'each') : `the first ${run.length}`}, using your collections where they fit. You approve before anything moves.`}
               </Text>
-              {run.length > 0 && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>An advanced feature: about {FileCollections.cost(run.length)} actions (3 for every 20 recipes).</Text>}
+              {run.length > 0 && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{`An advanced feature: about ${ActionCosts.words(FileCollections.cost(run.length, perGroup))} (${perGroup} for every 20 recipes).`}</Text>}
               {busy !== null ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
                   <ActivityIndicator color={t.primary} />

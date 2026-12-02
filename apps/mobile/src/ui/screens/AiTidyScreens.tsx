@@ -24,10 +24,11 @@ import {
   FunctionsAiGateway,
   recipeEquals,
   runSizeLabel,
+  TidyCostWords,
   TidyFilters,
   timeLeftLabel,
   usesLeft,
-  type AiReadiness,
+  ActionCosts,
   type AiRow,
   type AiTidyController,
   type AiTidyState,
@@ -62,16 +63,12 @@ import { Icon } from '../icons';
 
 const TIDY_SIGN_IN = 'Sign in to use advanced features.';
 const TIDY_OFFLINE = "Can't reach advanced features right now. Connect to the internet and try again.";
-const TIDY_NONE_LEFT = 'You have no advanced feature uses left for now.';
 const TIDY_NOT_ON = "This isn't switched on yet.";
 const KEEPS_GOING = 'You can leave this screen. It keeps going, and what is done so far is kept even if Coquina is closed.';
 
-const uses = (n: number): string => (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`);
 const recipeCount = (n: number): string => (n === 1 ? '1 recipe' : `${n} recipes`);
-function priceOf(r: AiReadiness | null, needed: number): string {
-  const left = r !== null && r.kind === 'Ready' ? usesLeft(r.quota) : needed;
-  return left >= 1 && left < needed ? `Uses up to ${uses(left)}.` : `Uses ${uses(needed)}.`;
-}
+// Todd 2026-12-02: prices in actions at the server's price (Organize 3 per 20 recipes), core TidyCostWords.
+const priceOf = TidyCostWords.price;
 
 function Note({ bold, text, warn }: { bold?: string | undefined; text: string; warn?: boolean }) {
   const t = useTheme();
@@ -117,13 +114,14 @@ function Tick({ on, label, onPress }: { on: boolean; label: string; onPress: () 
 /** What a run costs, or why it can't run (Flutter AiCost). */
 function AiCost<T>({ vm, s, needed, onSignIn }: { vm: AiTidyController<T>; s: AiTidyState<T>; needed: number; onSignIn: () => void }) {
   const r = s.readiness;
-  if (r === null) return <Muted>Checking how many advanced feature uses you have…</Muted>;
+  if (r === null) return <Muted>{TidyCostWords.checking}</Muted>;
   if (r.kind === 'SignedOut') return <Problem text={TIDY_SIGN_IN} button="Sign in" onPress={onSignIn} />;
   if (r.kind === 'Offline') return <Problem text={TIDY_OFFLINE} button="Try again" onPress={() => vm.check()} />;
   if (r.kind === 'NotOnYet') return <Problem text={TIDY_NOT_ON} button="Try again" onPress={() => vm.check()} />;
   const left = usesLeft(r.quota);
+  const family = TidyCostWords.family(r);
   const text =
-    left <= 0 ? TIDY_NONE_LEFT : needed === 0 ? 'Pick some recipes first.' : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+    left <= 0 ? TidyCostWords.noneLeft(family) : needed === 0 ? 'Pick some recipes first.' : needed > left ? TidyCostWords.tooMany(needed, left, family) : '';
   return (
     <>
       <Note bold={needed > 0 ? priceOf(r, needed) : ''} text={text} warn={needed > left || left <= 0} />
@@ -313,7 +311,7 @@ function Pick<T>({ vm, s, header, onSignIn }: { vm: AiTidyController<T>; s: AiTi
     <>
       <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
       {header}
-      {s.selected.size > 0 && <Text>{runSizeLabel(s.selected.size, needed)}</Text>}
+      {s.selected.size > 0 && <Text>{runSizeLabel(s.selected.size, needed, TidyCostWords.family(s.readiness))}</Text>}
       <AiCost vm={vm} s={s} needed={needed} onSignIn={onSignIn} />
       <WayNote way={vm.wayFor(vm.picked(s))} recipes={s.selected.size} />
       <ShortNote short={vm.backgroundShort(s)} />
@@ -365,7 +363,7 @@ function Review<T>({ vm, s, header, button, row, onDone, report }: {
     <>
       <ReadyNote ready={s.ready} />
       {stoppedText !== null && <Note bold="Stopped early." text={s.rows.length > 0 ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
-      <Muted>Used {uses(s.used)}. Nothing has been changed yet.</Muted>
+      <Muted>{`${TidyCostWords.used(s.used, TidyCostWords.family(s.readiness))} Nothing has been changed yet.`}</Muted>
       {s.rows.length === 0 && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
       {s.rows.length > 0 && header}
       {s.error !== null && <Text style={{ color: t.error }}>{s.error}</Text>}
@@ -453,7 +451,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
           header={
             <>
               <OneTapRun vm={vm} s={s} verb="Organize" />
-              <Text style={{ color: t.onSurface }}>Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.</Text>
+              <Text style={{ color: t.onSurface }}>{TidyCostWords.organizeIntro(ActionCosts.perGroup(s.readiness?.kind === 'Ready' ? s.readiness.quota : null, 'organize'), TidyCostWords.family(s.readiness))}</Text>
               <View style={styles.row}>
                 <Chip label={`Missing details (${missing.length})`} selected={sameSet(s.selected, missing)} onPress={() => vm.selectOnly(missing)} />
                 <Chip label={`All (${s.recipes.length})`} selected={sameSet(s.selected, s.recipes)} onPress={() => vm.selectOnly(s.recipes)} />
@@ -511,7 +509,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
           header={
             <>
               <OneTapRun vm={vm} s={s} verb="Clean up" />
-              <Text style={{ color: t.onSurface }}>Or pick recipes to clean up. 1 advanced feature use per recipe.</Text>
+              <Text style={{ color: t.onSurface }}>{TidyCostWords.cleanUpIntro(TidyCostWords.family(s.readiness))}</Text>
               <Pressable onPress={() => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])} accessibilityRole="button" hitSlop={8}>
                 <Text style={{ color: t.primary }}>{s.selected.size === 0 ? 'Select all' : 'Select none'}</Text>
               </Pressable>
@@ -643,21 +641,24 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
   }, [vm]);
   const p = s.plan;
   const [open, setOpen] = useState<ReadonlySet<EverythingPhase>>(new Set());
-  const line = (what: string, n: number, u: number): string => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${uses(u)}`}`;
+  const family = TidyCostWords.family(s.readiness);
+  const line = (what: string, n: number, u: number): string => `${what}: ${recipeCount(n)}${n === 0 ? '' : `, ${TidyCostWords.amount(u, family)}`}`;
   const leave = (): void => {
     if (s.stage === 'DONE') vm.reset();
     onBack();
   };
   const r = s.readiness;
-  const needed = EverythingPlans.uses(p);
+  // Organize's part at the server's price (ActionCosts.perGroup: 3 actions per 20 recipes, 1 use on a family account).
+  const perGroup = vm.organizePerGroup;
+  const needed = EverythingPlans.uses(p, perGroup);
   const cost =
-    r === null ? <Muted>Checking how many advanced feature uses you have…</Muted>
+    r === null ? <Muted>{TidyCostWords.checking}</Muted>
     : r.kind === 'SignedOut' ? <Problem text={TIDY_SIGN_IN} button="Sign in" onPress={onSignIn} />
     : r.kind === 'Offline' ? <Problem text={TIDY_OFFLINE} button="Try again" onPress={() => vm.check()} />
     : r.kind === 'NotOnYet' ? <Problem text={TIDY_NOT_ON} button="Try again" onPress={() => vm.check()} />
     : (() => {
         const left = usesLeft(r.quota);
-        const text = left <= 0 ? TIDY_NONE_LEFT : needed > left ? `All of these would take ${uses(needed)}. You have ${uses(left)} left, so it will stop after that many.` : '';
+        const text = left <= 0 ? TidyCostWords.noneLeft(family) : needed > left ? TidyCostWords.tooMany(needed, left, family) : '';
         return (
           <>
             {needed > 0 && <Note bold={priceOf(r, needed)} text={text} warn={needed > left || left <= 0} />}
@@ -726,9 +727,9 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
         ) : (
           <>
             <Text style={{ color: t.onSurface }}>{line('Clean up', p.cleanUp.length, EverythingPlans.cleanUpUses(p))}</Text>
-            <Text style={{ color: t.onSurface }}>{line('Organize', p.organize.length, EverythingPlans.organizeUses(p))}</Text>
+            <Text style={{ color: t.onSurface }}>{line('Organize', p.organize.length, EverythingPlans.organizeUses(p, perGroup))}</Text>
             {p.level !== 'off' && <Text style={{ color: t.onSurface }}>{line('Simplify', p.simplifyNew.length + p.simplifyHave.length, EverythingPlans.simplifyUses(p))}</Text>}
-            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{runSizeLabel(EverythingPlans.recipes(p), needed).replace('about', 'at most')}</Text>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{runSizeLabel(EverythingPlans.recipes(p), needed, family).replace('about', 'at most')}</Text>
             <Muted>{"Answers that change nothing don't count, so it usually takes fewer."}</Muted>
           </>
         )}
@@ -766,7 +767,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
       <>
         <ReadyNote ready={s.ready} />
         {stoppedText !== null && <Note bold="Stopped early." text={EverythingStates.hasRows(s) ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
-        <Muted>{`Used ${uses(s.used)}. Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`}</Muted>
+        <Muted>{`${TidyCostWords.used(s.used, family)} Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`}</Muted>
         {!EverythingStates.hasRows(s) && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
         {s.error !== null && <Text style={{ color: t.error }}>{s.error}</Text>}
         {EverythingStates.hasRows(s) && (
