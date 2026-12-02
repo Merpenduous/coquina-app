@@ -15,6 +15,9 @@ apps/mobile/ios/
 # Firebase config and signing keys: copied in locally, never committed
 google-services.json
 GoogleService-Info.plist
+# Staging (APP_ENV=staging, eas.json profile "staging"): the staging project's files, never committed either
+google-services.staging.json
+GoogleService-Info.staging.plist
 *.keystore
 *.jks
 *.p8
