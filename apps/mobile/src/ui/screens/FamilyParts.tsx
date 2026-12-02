@@ -6,6 +6,7 @@ import {
   displayFull,
   FamilyBoxLists,
   FamilyException,
+  familyRecipeGone,
   FamilyRecipes,
   IngredientFormatter,
   LocalDate,
@@ -25,8 +26,8 @@ import {
   type Recipe,
   type TidyRecord,
 } from '@coquina/core';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip, Empty } from '../components';
 import { useStateFlow } from '../hooks';
@@ -204,8 +205,34 @@ export async function addOneToFamily(familyBox: FamilyBox, recipe: Recipe): Prom
   }
 }
 
+/** What a family box recipe page shows: the recipe, its Tidy up flags, whether only the tile is known yet (loading), and
+ * a revision that goes up when a newer copy replaces the one shown. */
+interface BoxShown {
+  readonly key: string;
+  readonly recipe: Recipe;
+  readonly tidy: TidyRecord | null;
+  readonly loading: boolean;
+  readonly revision: number;
+}
+
+/** Faster recipe pages (Todd, 2026-12-02: "it's taking a long time to load stuff"): what the page shows the moment it
+ * opens, from this phone alone. The copy kept from the last open (FamilyRecipeCache), else the tile itself (its title,
+ * time, servings and photo; the ingredient names the tile carries for search are not the recipe's lines, so none show). */
+function shownAtOnce(familyBox: FamilyBox, item: FamilyBoxItem): BoxShown {
+  const kept = familyBox.cachedRecipe(item);
+  if (kept !== null) return { key: item.key, recipe: kept.recipe, tidy: kept.tidy, loading: false, revision: 0 };
+  return { key: item.key, recipe: copyRecipe(FamilyBoxLists.tileRecipe(item), { ingredients: [] }), tidy: null, loading: true, revision: 0 };
+}
+
+/** The same recipe, flags and all (a fresh copy that changed nothing keeps the page as it is). */
+const sameShown = (a: BoxShown, recipe: Recipe, tidy: TidyRecord | null): boolean =>
+  !a.loading && JSON.stringify(a.recipe) === JSON.stringify(recipe) && JSON.stringify(a.tidy) === JSON.stringify(tidy);
+
 /** Todd's change (2026-12-01): a recipe in the family's own box. Only this one recipe is fetched (the server checks you
- * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost). */
+ * are in the family), then shown on the same recipe page as your own (RecipeScreen with a FamilyRecipeHost).
+ * Faster recipe pages (2026-12-02): the page no longer waits on a spinner for that call. It shows at once what the phone
+ * has (the copy kept from the last open, else the tile with its photo), and the call, one per open as before, fills in
+ * the rest or brings a kept copy up to date. Offline, a kept copy stays on show. */
 export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, myUid, isOwner, onBack, onOpenOwn, onEdit, page, sharedMarks, groupName = null, homeBox = null }: {
   /** On a friend group's recipe: the family's own box (Copy to's Family box). */
   homeBox?: FamilyBox | null;
@@ -233,9 +260,10 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   const boxName = groupName === null ? 'the family box' : groupName;
   const removeFrom = groupName === null ? 'family recipes' : groupName;
   const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
-  const [r, setR] = useState<Recipe | null>(null);
-  // Its Tidy up flags (2026-12-02): a copy to another box or a plan snapshot carries them.
-  const [tidy, setTidy] = useState<TidyRecord | null>(null);
+  // The recipe and its Tidy up flags (2026-12-02: a copy to another box or a plan snapshot carries them).
+  const [got, setGot] = useState<BoxShown>(() => shownAtOnce(familyBox, item));
+  const gotNow = useRef(got);
+  gotNow.current = got;
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
@@ -254,32 +282,39 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   }, [fidNow, item.key]);
   useEffect(() => {
     let live = true;
-    setR(null);
-    setTidy(null);
+    // Another recipe in the same page (it is not keyed): start over from what the phone has for that one.
+    if (gotNow.current.key !== item.key) setGot(shownAtOnce(familyBox, item));
     setError(null);
     familyBox.openWithTidy(item).then(
       (x) => {
         if (!live) return;
-        setTidy(x.tidy);
-        setR(x.recipe);
+        setGot((g) => (g.key === item.key && sameShown(g, x.recipe, x.tidy) ? g : { key: item.key, recipe: x.recipe, tidy: x.tidy, loading: false, revision: g.revision + 1 }));
       },
-      (e: unknown) => live && setError(e instanceof Error ? e.message : "That didn't work. Try again."),
+      (e: unknown) => {
+        if (!live) return;
+        const gone = familyRecipeGone(e);
+        if (gone) familyBox.forget(item);
+        // Offline with a copy kept from before: that copy stays on show. Gone from the box, or nothing but the tile: say so.
+        if (gone || gotNow.current.loading) setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+      },
     );
     return () => {
       live = false;
     };
   }, [familyBox, item]);
-  if (error !== null || r === null) {
+  const r = got.recipe;
+  const tidy = got.tidy;
+  // The family box photo, the same one its tile shows (FamilyPhotos), unless the recipe has a web photo of its own. One
+  // object per copy shown, so the page takes up a newer copy only when there is one (RecipeScreen, host.revision).
+  const shown = useMemo(() => {
+    const tile = FamilyBoxLists.tileRecipe(item);
+    return copyRecipe(r, { photoRef: tile.photoRef, photo: r.photo !== null && /^https?:\/\//.test(r.photo) ? r.photo : null });
+  }, [r, item]);
+  if (error !== null) {
     return (
       <View style={[styles.fill, { backgroundColor: t.background }]}>
         <BackBar title="Family recipe" onBack={onBack} />
-        {error !== null ? (
-          <Empty title="This recipe is not available." body={error} />
-        ) : (
-          <View style={{ padding: space.xl, alignItems: 'center' }}>
-            <ActivityIndicator color={t.primary} />
-          </View>
-        )}
+        <Empty title="This recipe is not available." body={error} />
       </View>
     );
   }
@@ -292,9 +327,6 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
         onPress: () => familyBox.remove(item).then(onBack, (e: unknown) => Alert.alert("Couldn't remove it", e instanceof Error ? e.message : "That didn't work. Try again.")),
       },
     ]);
-  // The family box photo, the same one its tile shows (FamilyPhotos), unless the recipe has a web photo of its own.
-  const tile = FamilyBoxLists.tileRecipe(item);
-  const shown = copyRecipe(r, { photoRef: tile.photoRef, photo: r.photo !== null && /^https?:\/\//.test(r.photo) ? r.photo : null });
   // Todd (2026-12-01): "add remove and owner approval to the plus sign".
   const menu: MenuItem[] = [];
   if (canChange) menu.push({ icon: 'delete_outline_rounded', label: `Remove from ${removeFrom}`, run: remove });
@@ -302,6 +334,8 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   const markKey = SharedMarkKeys.family(familyBox.familyId ?? '', item.key);
   const host: SharedRecipeHost = {
     recipe: shown,
+    loading: got.loading,
+    revision: got.revision,
     byline: `In ${boxName}, added by ${item.addedByName}.`,
     ratingNote: null,
     marks: allMarks.get(markKey) ?? NO_MARKS,

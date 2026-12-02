@@ -76,6 +76,13 @@ export interface SharedRecipeHost {
   /** Todd (2026-12-01): "show everyone else's" at the bottom: the other members' stars, faces and hearts (null while
    * loading; notes are never shared). */
   readonly others?: readonly OthersMarks[] | null;
+  /** Faster recipe pages (Todd, 2026-12-02: "it's taking a long time to load stuff"): true while the page shows only
+   * what the box's tile knows (title, time, servings, photo) and the recipe itself is on its way from the server. The
+   * ingredients show a spinner; the steps, Cook mode, the + and the edit buttons wait for it. */
+  readonly loading?: boolean;
+  /** Goes up when the host has a newer copy than the one on show (the server's, after the one kept on the phone or the
+   * tile): the page takes it up. A host that never changes its copy leaves it out. */
+  readonly revision?: number;
 }
 export interface OthersMarks {
   readonly uid: string;
@@ -129,6 +136,14 @@ export function RecipeScreen({
   const own = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
   // A family recipe isn't in your box: it is the copy the family box sent, plus a Simplify made on this screen.
   const [familyRecipe, setFamilyRecipe] = useState<Recipe | null>(family?.recipe ?? null);
+  // A newer copy from the host (the server's after the kept one or the tile): shown in place of the one on show.
+  const revision = family?.revision ?? 0;
+  const [shownRevision, setShownRevision] = useState(revision);
+  if (family !== null && revision !== shownRevision) {
+    setShownRevision(revision);
+    setFamilyRecipe(family.recipe);
+  }
+  const loading = family?.loading === true;
   const recipe = family !== null ? (familyRecipe === null ? null : SharedMarkKeys.apply(familyRecipe, family.marks)) : own;
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const units = useStateFlow(data.settings.unitSystem);
@@ -141,7 +156,7 @@ export function RecipeScreen({
   const adaptOff = advancedOff.has('adapt');
   // Experience > Advanced features > "Simplify and standardize" off hides Simplify and Standardize here, as Adapt's own
   // switch hides Adapt; saved simplified steps can still be shown, as with Advanced features off.
-  const simplifyOn = advanced && !advancedOff.has('simplify');
+  const simplifyOn = advanced && !advancedOff.has('simplify') && !loading;
   const [servings, setServings] = useState<number | null>(null);
   // The recipe page's photo: the medium thumbnail (768 px) when it is downloaded, not the original (2026-12-02).
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
@@ -429,6 +444,7 @@ export function RecipeScreen({
               )
             )}
           </View>
+          {loading && <ActivityIndicator color={t.primary} accessibilityLabel="Loading the recipe" style={{ alignSelf: 'flex-start', marginVertical: space.md }} testID="recipe-loading" />}
           {recipe.ingredients.map((ing, i) => {
             const on = ticked.has(i);
             const toggle = (): void => {
@@ -447,14 +463,14 @@ export function RecipeScreen({
             );
           })}
 
-          <View style={styles.sectionHead}>
+          {!loading && <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
             {!simplifyOn && recipe.simplifiedSteps !== null && (
               <Pressable onPress={() => setSimplified(!simplified)} accessibilityRole="switch" accessibilityState={{ checked: simplified }}>
                 <Text style={{ color: t.primary }}>{simplified ? 'Show original' : 'Show simplified'}</Text>
               </Pressable>
             )}
-          </View>
+          </View>}
           {simplifyOn && (
             <Pressable
               onLongPress={() => { if (!simplifying) setMenu(true); }}
@@ -572,7 +588,7 @@ export function RecipeScreen({
               ))}
             </>
           )}
-          <View style={styles.actions}>
+          {!loading && <View style={styles.actions}>
             {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
             {!madeItHidden && <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />}
             {extra?.(recipe)}
@@ -583,7 +599,7 @@ export function RecipeScreen({
                 <Text style={{ color: t.error }}>{family !== null ? family.removeLabel : 'Delete recipe'}</Text>
               </Pressable>
             )}
-          </View>
+          </View>}
           {/* Cooking lab (Todd, 2026-12-01): your own recipes' attempts, each with its notes. */}
           {family === null && !hiddenLab && <CookingLabSection data={data} recipe={recipe} />}
         </View>
@@ -601,7 +617,7 @@ export function RecipeScreen({
       <StandardizeReview lines={review?.lines ?? null} changes={review?.changes ?? []} onSave={saveStandardized} onCancel={() => setReview(null)} />
       {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}
-      <View style={styles.fabs} pointerEvents="box-none">
+      {!loading && <View style={styles.fabs} pointerEvents="box-none">
         <RecipeActions
           data={data}
           recipe={recipe}
@@ -630,7 +646,7 @@ export function RecipeScreen({
             </Pressable>
           </CookInvite>
         )}
-      </View>
+      </View>}
     </View>
   );
 }

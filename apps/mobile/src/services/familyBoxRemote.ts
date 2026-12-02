@@ -25,7 +25,8 @@ async function call(name: string, data: Record<string, unknown>): Promise<Record
     const d = (await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), name, { timeout: CALL_TIMEOUT_MS })(data)).data;
     return d !== null && typeof d === 'object' ? (d as Record<string, unknown>) : {};
   } catch (e) {
-    throw new Error(messageOf(e));
+    // The server's code goes along (core familyRecipeGone): a recipe gone from the box is not the same as offline.
+    throw Object.assign(new Error(messageOf(e)), { code: String((e as { code?: unknown })?.code ?? '').replace(/^functions\//, '') });
   }
 }
 
