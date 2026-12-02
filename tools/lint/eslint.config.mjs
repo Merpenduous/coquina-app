@@ -27,4 +27,13 @@ export default tseslint.config(
       'no-loss-of-precision': 'warn',
     },
   },
+  // The minimum-version gate (2026-12-02): every callable goes through src/services/callables.ts, which adds the build
+  // to the request and turns the server's "update required" into the update screen.
+  {
+    files: ['apps/mobile/**/*.{ts,tsx}'],
+    ignores: ['apps/mobile/src/services/callables.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: '@react-native-firebase/functions', message: "Import getFunctions / httpsCallable from src/services/callables.ts (it adds the app's build to every request)." }] }],
+    },
+  },
 );

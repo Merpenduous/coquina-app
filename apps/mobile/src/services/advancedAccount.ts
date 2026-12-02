@@ -153,7 +153,7 @@ export function startAdvancedAccountSync(auth: AuthService, settings: SettingsSt
 /** The owner's switch for one other member (server setMemberAdvanced). Throws the server's plain-English message. */
 export async function setMemberAdvanced(familyId: string, memberUid: string, on: boolean): Promise<void> {
   const { getApp } = await import('@react-native-firebase/app');
-  const { getFunctions, httpsCallable } = await import('@react-native-firebase/functions');
+  const { getFunctions, httpsCallable } = await import('./callables');
   try {
     await httpsCallable(getFunctions(getApp(), 'us-central1'), 'setMemberAdvanced')({ familyId, uid: memberUid, on });
   } catch (e) {

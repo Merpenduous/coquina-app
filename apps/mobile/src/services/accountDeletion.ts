@@ -4,7 +4,7 @@
 // a reload is not possible, the Welcome flow is shown over the emptied data).
 import { getApp } from '@react-native-firebase/app';
 import { clearPersistence, getFirestore, terminate } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import {
   AccountDeleter,
   AccountDeletionRunner,
