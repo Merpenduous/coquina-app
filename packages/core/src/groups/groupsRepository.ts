@@ -9,7 +9,8 @@
 //
 // The cache and the outbox are synchronous here, so switching accounts needs no lock: it runs to the end at once.
 import type { AuthService, AuthUser } from '../cloud/cloudContracts';
-import type { SyncOutboxWriter } from '../data/syncOutboxWriter';
+import { SyncMappers, type SyncOutboxWriter } from '../data/syncOutboxWriter';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import type { Closeable } from '../cooktogether/cookTogether';
 import { EmailInviteText } from '../family/family';
 import { KotlinRandom } from '../kotlin/random';
@@ -399,6 +400,22 @@ export class GroupsRepository {
     return GroupResults.ok({ group: g, message: `Shared with "${g.name}".` });
   }
 
+  /** Tidy up's flags on recipes the person shared here (tidy/tidyMarks.ts, 2026-12-01): the `tidy` field of their
+   * own copies, queued like a share (firestore.rules let the sharer write their copy; nothing else changes). */
+  markTidy(groupId: string, marks: readonly (readonly [string, TidyRecord])[]): GroupResult {
+    const user = this.auth.signedInUser.value;
+    if (user === null) return GroupResults.needsSignIn;
+    this.switchTo(user.uid);
+    const g = this.group(groupId);
+    if (g === null) return GroupResults.failed(GroupsRepository.gone);
+    const now = this.clock();
+    for (const [id, tidy] of marks) {
+      const mine = this.visibleRecipes(this.state, groupId, user.uid).some((it) => it.recipe.id === id && it.ownerUid === user.uid);
+      if (mine) this.outbox.enqueue(GroupDocs.recipesPath(groupId), id, new Map([[TidyRecords.field, SyncMappers.tidyElement(tidy)]]), now);
+    }
+    return GroupResults.ok({ group: g, message: '' });
+  }
+
   /** Takes recipeId back out of the group's box: allowed for the member who shared it and the group's owner (exactly
    * what firestore.rules let write the isDeleted tombstone). Queued like a share, and hidden at once. */
   async unshareRecipe(groupId: string, recipeId: string): Promise<GroupResult> {
@@ -618,7 +635,7 @@ export class GroupsRepository {
     }
     for (const p of s.pendingShares.filter((it) => it.groupId === groupId)) {
       const remote = merged.get(p.recipe.id);
-      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes }));
+      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: remote?.tidy ?? p.tidy ?? null }));
     }
     for (const v of s.pendingVotes.filter((it: PendingVote) => it.groupId === groupId)) {
       const r = merged.get(v.recipeId);

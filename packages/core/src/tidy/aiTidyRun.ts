@@ -2,10 +2,10 @@
 // (tidy_parts.dart): the view-model half of Organize and Clean up. Pick -> run (server AI) -> review -> apply -> undo.
 //
 // The controllers live as long as the app (as Flutter's TidyRuns), not as long as the screen, so a run keeps going
-// when the screen is left. Each answer is saved (TidyRunFile), so a run cut short by a killed app comes back as a
-// review; and which recipes a tool already did is remembered by content (TidyDoneStore), so "run on new and edited"
-// skips them until they change. Both files are the Flutter app's own (files/tidy-run-<tool>.json,
-// files/tidy_done_<tool>.json), so a review or the done marks carry over the takeover.
+// when the screen is left. Each answer is saved (TidyRunFile, the Flutter app's own files/tidy-run-<tool>.json), so a
+// run cut short by a killed app comes back as a review. Which recipes a tool already did is the recipe's own synced
+// flag (TidyDoneStore over tidyMarks.ts, 2026-12-01), so the one-tap run skips them on every device, edited or not; the
+// old files/tidy_done_<tool>.json only seeds those flags once.
 import type { AuthService } from '../cloud/cloudContracts';
 import { TidyAi, usesLeft, type AiReadiness, type AiRun } from '../ai/tidyAi';
 import { FunctionsAiGateway } from '../ai/functionsAiGateway';
@@ -18,6 +18,8 @@ import { CourseLogic, recipeEquals, recipeFromJson, recipeToJson, type Course, t
 import { CleanUpLogic, cleanedText, type CleanedText } from './cleanUp';
 import { OrganizeLogic, organizeSuggestion, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
+import { MemoryTidyMarks, TidyRecords, tidyConfirmText, type TidyMarks, type TidyFlagTool } from './tidyMarks';
+import { AiQuotas } from '../cloud/cloudContracts';
 
 // ------------------------------------------------------------------------------------------------ TidyDoneStore
 
@@ -76,16 +78,33 @@ export function fnv1a64(text: string): bigint {
  * without]. Every tool asks about every recipe at startup and again after each run. */
 const fingerprints = new WeakMap<Recipe, [string | null, string | null]>();
 
-/** Which recipes a tool already did, by a fingerprint of their content (an edit makes one new again). */
+/**
+ * Which recipes a tool already did. Since 2026-12-01 this is the recipe's own synced flag (tidyMarks.ts: Todd, "tidy up
+ * needs to have a flag on every recipe for what's been done. We don't want people accidentally re-running 10000
+ * recipes over and over again"; and "don't have editing a recipe count as new again"): once a tool has looked at a
+ * recipe it is done for that tool, edited or not, on every device and for every member of a shared box.
+ *
+ * The phone's old done file (files/tidy_done_<tool>.json: recipe id -> content fingerprint) is read once as the source
+ * of a migration: a recipe it lists with the fingerprint it has now gets its synced flag, so work done before counts.
+ * The file itself is left as it was (nothing writes it any more).
+ */
 export class TidyDoneStore {
-  private done: Map<string, string> | null = null;
+  private legacy: Map<string, string> | null = null;
+  readonly marks: TidyMarks;
+  readonly tool: TidyFlagTool;
+  private readonly clock: () => number;
 
-  /** withTags: Organize also reads tags and courses; Clean up does not, so an Organize change is not "new" for it. */
+  /** withTags: the old fingerprint of Organize also read tags and courses; Clean up's did not (the migration only). */
   constructor(
     private readonly files: FilePort | null = null,
     private readonly path: string | null = null,
     readonly withTags = true,
-  ) {}
+    o: { marks?: TidyMarks; tool?: TidyFlagTool; clock?: () => number } = {},
+  ) {
+    this.marks = o.marks ?? new MemoryTidyMarks();
+    this.tool = o.tool ?? (withTags ? 'organize' : 'cleanup');
+    this.clock = o.clock ?? (() => Date.now());
+  }
 
   static fileIn(filesDir: string, tool: string): string {
     return `${filesDir}/tidy_done_${tool}.json`;
@@ -93,7 +112,8 @@ export class TidyDoneStore {
 
   /** FNV-1a 64-bit over the fields a tool reads, hex; byte for byte the Flutter fingerprint (Dart enum names). Dart's
    * `toUnsigned(64)` is a no-op on its 64-bit int, so Flutter wrote a hash with the top bit set as NEGATIVE hex
-   * ("-731f6e5933ac7a4e"); the same is written here, or every recipe Flutter marked done would read as new. */
+   * ("-731f6e5933ac7a4e"); the same is written here, or every recipe Flutter marked done would read as new. Only the
+   * migration of the old done files reads it now. */
   static fingerprintOf(r: Recipe, withTags = true): string {
     let known = fingerprints.get(r);
     if (known === undefined) fingerprints.set(r, (known = [null, null]));
@@ -113,8 +133,9 @@ export class TidyDoneStore {
     return TidyDoneStore.fingerprintOf(r, this.withTags);
   }
 
-  private load(): Map<string, string> {
-    if (this.done !== null) return this.done;
+  /** The old done file, read once (id -> fingerprint). */
+  private legacyList(): Map<string, string> {
+    if (this.legacy !== null) return this.legacy;
     const m = new Map<string, string>();
     if (this.files !== null && this.path !== null) {
       try {
@@ -124,47 +145,49 @@ export class TidyDoneStore {
           for (const [k, v] of Object.entries(j as Record<string, unknown>)) if (typeof v === 'string') m.set(k, v);
         }
       } catch {
-        // A broken file: everything counts as new (a run costs uses, but nothing is lost).
+        // A broken file: nothing to bring over.
       }
     }
-    return (this.done = m);
+    return (this.legacy = m);
   }
 
-  /** The recipes a "run on new and edited" would take: never done, or changed since. */
+  /** First look at each recipe: one the old done file lists with the content it has now is flagged done (synced). */
+  private migrate(recipes: readonly Recipe[]): void {
+    const old = this.legacyList();
+    if (old.size === 0) return;
+    const up: string[] = [];
+    for (const r of recipes) {
+      const fp = old.get(r.id);
+      if (fp === undefined) continue;
+      old.delete(r.id); // looked at once
+      if (!TidyRecords.has(this.marks.get(r.id), this.tool) && fp === this.fingerprint(r)) up.push(r.id);
+    }
+    if (up.length === 0) return;
+    try {
+      this.marks.mark(up, [this.tool], this.clock());
+    } catch {
+      // tried again next start (the file is still there)
+    }
+  }
+
+  /** The recipes a default run takes: never done by this tool. */
   notDone(recipes: readonly Recipe[]): Recipe[] {
-    const d = this.load();
-    return recipes.filter((r) => d.get(r.id) !== this.fingerprint(r));
+    this.migrate(recipes);
+    return recipes.filter((r) => !TidyRecords.has(this.marks.get(r.id), this.tool));
   }
 
   isDone(r: Recipe): boolean {
-    return this.load().get(r.id) === this.fingerprint(r);
+    this.migrate([r]);
+    return TidyRecords.has(this.marks.get(r.id), this.tool);
   }
 
   markDone(recipes: Iterable<Recipe>): void {
-    const d = this.load();
-    let any = false;
-    for (const r of recipes) {
-      const fp = this.fingerprint(r);
-      if (d.get(r.id) !== fp) {
-        d.set(r.id, fp);
-        any = true;
-      }
-    }
-    if (!any || this.files === null || this.path === null) return;
+    const ids = [...recipes].map((r) => r.id);
+    if (ids.length === 0) return;
     try {
-      FileText.writeAtomic(this.files, this.path, JSON.stringify(Object.fromEntries(d)));
+      this.marks.mark(ids, [this.tool], this.clock());
     } catch {
       // Not remembered this time: the next run just offers them again.
-    }
-  }
-
-  /** "Start over": every recipe counts as new again. */
-  forgetAll(): void {
-    this.done = new Map();
-    try {
-      if (this.files !== null && this.path !== null && this.files.exists(this.path)) this.files.delete(this.path);
-    } catch {
-      // already gone
     }
   }
 }
@@ -254,6 +277,11 @@ export interface AiTidyState<T> {
   readonly result: ApplyResult | null;
   readonly undone: UndoResult | null;
   readonly error: string | null;
+  /** Todd (2026-12-01): "Redo recipes already tidied". Off by default and never remembered: only then do "select
+   * all", the one-tap run and Organize's "Missing details" include recipes this tool already did. */
+  readonly redo: boolean;
+  /** The recipes this tool already did (shown as such in the pick list). */
+  readonly doneIds: ReadonlySet<string>;
 }
 
 const initial = <T>(readiness: AiReadiness | null = null): AiTidyState<T> => ({
@@ -273,6 +301,8 @@ const initial = <T>(readiness: AiReadiness | null = null): AiTidyState<T> => ({
   result: null,
   undone: null,
   error: null,
+  redo: false,
+  doneIds: new Set(),
 });
 
 export interface AiTidyDeps {
@@ -299,6 +329,8 @@ export abstract class AiTidyController<T> {
   private runStarted: number | null = null;
   private closed = false;
   private readonly userSub: { close(): void };
+  /** Recipes ticked one by one: kept when Redo is switched off again. */
+  private readonly explicit = new Set<string>();
   /** 1.0.39: true while Tidy everything is sending (the same recipes would go twice). */
   blockedBy: (() => boolean) | null = null;
 
@@ -323,7 +355,7 @@ export abstract class AiTidyController<T> {
     return this.flow;
   }
 
-  /** [new or edited, already done] for the one-tap button. */
+  /** [not done by this tool yet, already done] for the one-tap button. */
   get doneCounts(): StateFlow<readonly [number, number]> {
     return this.countsFlow;
   }
@@ -368,8 +400,11 @@ export abstract class AiTidyController<T> {
     if (this.closed) return;
     try {
       const all = this.data.recipes.all();
-      const fresh = this.done.notDone(all).length;
-      this.countsFlow.value = [fresh, all.length - fresh];
+      const fresh = new Set(this.done.notDone(all).map((r) => r.id));
+      this.countsFlow.value = [fresh.size, all.length - fresh.size];
+      const doneIds = new Set(all.filter((r) => !fresh.has(r.id)).map((r) => r.id));
+      const was = this.flow.value.doneIds;
+      if (was.size !== doneIds.size || [...doneIds].some((id) => !was.has(id))) this.update((s) => ({ ...s, doneIds }));
     } catch {
       // The box closed meanwhile: the counts just stay as they were.
     }
@@ -382,7 +417,8 @@ export abstract class AiTidyController<T> {
       return x < y ? -1 : x > y ? 1 : 0;
     });
     this.countDone();
-    this.update((s) => ({ ...s, loaded: true, recipes: all, selected: new Set(all.filter((r) => this.startSelected(r)).map((r) => r.id)) }));
+    // Recipes this tool already did are never ticked to start with (Todd, 2026-12-01: no accidental re-runs).
+    this.update((s) => ({ ...s, loaded: true, recipes: all, selected: new Set(this.bulk(all.filter((r) => this.startSelected(r)), s.redo).map((r) => r.id)) }));
     this.restore();
   }
 
@@ -449,17 +485,68 @@ export abstract class AiTidyController<T> {
     })();
   }
 
+  /** One recipe ticked or unticked by hand: the only way (besides Redo) to pick one this tool already did. */
   toggle(id: string): void {
     this.update((s) => {
       const next = new Set(s.selected);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(id)) {
+        next.delete(id);
+        this.explicit.delete(id);
+      } else {
+        next.add(id);
+        this.explicit.add(id);
+      }
       return { ...s, selected: next };
     });
   }
 
+  /** What a bulk pick may take: without Redo, only recipes this tool has not done. */
+  private bulk(recipes: readonly Recipe[], redo: boolean): Recipe[] {
+    if (redo) return [...recipes];
+    try {
+      return this.done.notDone(recipes);
+    } catch {
+      return [...recipes];
+    }
+  }
+
+  /** A bulk pick ("Select all", "All", "Missing details"): recipes already done stay out unless Redo is on. */
   selectOnly(recipes: readonly Recipe[]): void {
-    this.update((s) => ({ ...s, selected: new Set(recipes.map((r) => r.id)) }));
+    this.explicit.clear();
+    this.update((s) => ({ ...s, selected: new Set(this.bulk(recipes, s.redo).map((r) => r.id)) }));
+  }
+
+  /** "Redo recipes already tidied" (off by default, forgotten on leaving). Switched off, the done recipes a bulk pick
+   * took are unticked again (ones ticked by hand stay). */
+  setRedo(on: boolean): void {
+    const s = this.flow.value;
+    if (s.stage !== 'PICK' || s.redo === on) return;
+    this.update((it) => ({
+      ...it,
+      redo: on,
+      selected: on ? it.selected : new Set([...it.selected].filter((id) => !it.doneIds.has(id) || this.explicit.has(id))),
+    }));
+  }
+
+  /** The recipes the one-tap run takes: new to this tool, or every recipe with Redo on. */
+  allNew(): Recipe[] {
+    return this.bulk(this.data.recipes.all(), this.flow.value.redo);
+  }
+
+  /** Is the person on a family account (count only in the confirm)? */
+  private get family(): boolean {
+    const r = this.flow.value.readiness;
+    return r !== null && r.kind === 'Ready' && AiQuotas.family(r.quota);
+  }
+
+  /** The question to ask before a run of these recipes (over TIDY_CONFIRM_OVER), or null to go straight on. */
+  confirmText(recipes: readonly Recipe[]): string | null {
+    return tidyConfirmText(recipes.length, this.usesFor(recipes), this.family);
+  }
+
+  /** The picked recipes, as a run would send them. */
+  picked(s: AiTidyState<T> = this.flow.value): Recipe[] {
+    return s.recipes.filter((r) => s.selected.has(r.id));
   }
 
   setReplace(on: boolean): void {
@@ -481,13 +568,17 @@ export abstract class AiTidyController<T> {
     this.update((s) => ({ ...s, stopping: true }));
   }
 
-  /** Todd's change (1.0.34): one tap runs every recipe that is new or edited since this tool last did it. */
-  runAllNew(): void {
-    if (this.flow.value.stage !== 'PICK') return;
-    const fresh = new Set(this.done.notDone(this.data.recipes.all()).map((r) => r.id));
-    if (fresh.size === 0) return;
-    this.selectOnly(this.flow.value.recipes.filter((r) => fresh.has(r.id)));
-    this.run();
+  /** Todd's change (1.0.34): one tap runs every recipe this tool has not done yet (all of them with Redo on). Over
+   * TIDY_CONFIRM_OVER recipes it only starts once the person said yes to confirmText (confirmed). */
+  runAllNew(confirmed = false): boolean {
+    if (this.flow.value.stage !== 'PICK') return false;
+    const fresh = this.allNew();
+    if (fresh.length === 0 || (this.confirmText(fresh) !== null && !confirmed)) return false;
+    const ids = new Set(fresh.map((r) => r.id));
+    this.explicit.clear();
+    this.update((s) => ({ ...s, selected: new Set(s.recipes.filter((r) => ids.has(r.id)).map((r) => r.id)) }));
+    void this.run(true);
+    return true;
   }
 
   /** Tidy everything marked recipes done in the same store: the "new" count is read again. */
@@ -507,16 +598,12 @@ export abstract class AiTidyController<T> {
     this.load();
   }
 
-  /** "Start over": every recipe counts as new again. */
-  forgetDone(): void {
-    this.done.forgetAll();
-    this.countDone();
-  }
-
-  /** Resolves when the run it starts has reached its review (at once when it cannot start). */
-  run(): Promise<void> {
+  /** Resolves when the run it starts has reached its review (at once when it cannot start). A run over
+   * TIDY_CONFIRM_OVER recipes needs confirmed (the person said yes to confirmText). */
+  run(confirmed = false): Promise<void> {
     const s = this.flow.value;
     if (s.stage !== 'PICK' || !canRun(s.readiness, this.needed(s)) || (this.blockedBy?.() ?? false)) return Promise.resolve();
+    if (!confirmed && this.confirmText(this.picked(s)) !== null) return Promise.resolve();
     this.runStarted = this.clock();
     this.update((it) => ({ ...it, stage: 'RUNNING', progress: [0, 0], stopping: false, error: null }));
     return (async () => {

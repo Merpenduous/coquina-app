@@ -214,7 +214,11 @@ export function LibraryScreen({
   // Todd (2026-12-01): "in recipes, add a filter at the top for recipes where you have everything you need to make it".
   // Not offered with an empty pantry or with the Pantry feature hidden (Settings > Experience); not remembered, like
   // the other filters here. Worked out apart from the list (a big box froze an old "You can make"), only while it is on.
-  const pantry = useObserved<PantryItem[] | null>((cb) => data.pantry.observe(cb), null, [data]);
+  // Family pantry (Todd 2026-12-01): the pantry the Pantry tab's Me | Family switch shows is the kitchen you cook in,
+  // so Have everything checks that one (pantry/familyPantry.ts PantryPlaces).
+  const pantrySide = useStateFlow(data.pantryPlaces.place).side;
+  const pantryInUse = data.pantryPlaces.pantryFor(pantrySide);
+  const pantry = useObserved<PantryItem[] | null>((cb) => pantryInUse.observe(cb), null, [pantryInUse]);
   const pantryHidden = useHidden(data).has('pantry');
   const haveEverythingOffered = !pantryHidden && pantry !== null && pantry.length > 0;
   const [haveEverythingOn, setHaveEverythingOn] = useState(false);

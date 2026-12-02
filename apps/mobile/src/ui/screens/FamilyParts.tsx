@@ -6,6 +6,7 @@ import {
   displayFull,
   FamilyBoxLists,
   FamilyException,
+  FamilyPantryWords,
   FamilyRecipes,
   IngredientFormatter,
   LocalDate,
@@ -21,6 +22,7 @@ import {
   type FamilyService,
   type GroupsRepository,
   type MealWish,
+  type PantrySide,
   type PendingFamilyRecipe,
   type Recipe,
 } from '@coquina/core';
@@ -73,6 +75,35 @@ export function FamilyToggle({ family }: { family: FamilyService }) {
     <View style={[styles.toggle, { borderColor: t.primary }]}>
       {segment('Me', current === null, () => void pick(null))}
       {segment(choices.length > 1 ? `${shown.name} ▾` : shown.name, current !== null, onFamily)}
+    </View>
+  );
+}
+
+/** Me | Family on the Pantry tab (Todd 2026-12-01: "family should share a pantry (you should switch between 'Me' and
+ * 'Family' in pantry)"): the same look as the Plan and List toggle, but it only changes which pantry this phone shows
+ * (remembered on the phone); it never switches the account's current family. */
+export function PantrySideToggle({ side, familyName, onPick }: { side: PantrySide; familyName: string; onPick: (side: PantrySide) => void }) {
+  const t = useTheme();
+  const segment = (label: string, value: PantrySide) => {
+    const selected = side === value;
+    return (
+      <Pressable
+        onPress={() => onPick(value)}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        accessibilityLabel={value === 'me' ? 'My pantry' : `${familyName}'s pantry`}
+        style={[styles.segment, { backgroundColor: selected ? t.primary : 'transparent' }]}
+      >
+        <Text style={{ color: selected ? t.onPrimary : t.primary, fontWeight: '600' }} numberOfLines={1}>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={[styles.toggle, { borderColor: t.primary }]} accessibilityLabel={FamilyPantryWords.switchLabel}>
+      {segment(FamilyPantryWords.me, 'me')}
+      {segment(familyName, 'family')}
     </View>
   );
 }

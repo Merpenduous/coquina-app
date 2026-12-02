@@ -1,5 +1,6 @@
 // Port of coquina_flutter lib/features/tidy/tidy_everything.dart (Todd's change 1.0.39, "Tidy everything"): one button
-// that runs Clean up, Organize and (at the level picked) Simplify on every recipe that is new or edited since, with ONE
+// that runs Clean up, Organize and (at the level picked) Simplify on every recipe a tool has not done yet (its synced
+// flag, tidyMarks.ts: an edit does not make a recipe new again; "Redo recipes already tidied" includes them), with ONE
 // review at the end. Nothing changes until the review is applied; every change goes into Tidy up's undo list (one entry
 // per tool), and Undo here takes back all of them. The estimate (recipes and uses) shows before anything is sent.
 //
@@ -25,6 +26,8 @@ import { AiTidyController, canRun, cleanedFromJson, cleanedToJson, organizeFromJ
 import { CleanUpLogic, type CleanedText } from './cleanUp';
 import { OrganizeLogic, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
+import { tidyConfirmText, type TidyFlagTool } from './tidyMarks';
+import { AiQuotas } from '../cloud/cloudContracts';
 
 /**
  * The Simplify strengths, the same three as the recipe page's Simplify menu (Todd, 2026-11-30: "Simplify should match
@@ -113,6 +116,10 @@ export interface EverythingState {
   readonly applied: EverythingApplied | null;
   readonly undone: UndoResult | null;
   readonly error: string | null;
+  /** "Redo recipes already tidied" (Todd, 2026-12-01): off by default, never remembered. */
+  readonly redo: boolean;
+  /** How many more recipes the run would take with Redo on (the ones already tidied). */
+  readonly redoExtra: number;
 }
 
 const initialState = (o: Partial<EverythingState> = {}): EverythingState => ({
@@ -134,6 +141,8 @@ const initialState = (o: Partial<EverythingState> = {}): EverythingState => ({
   applied: null,
   undone: null,
   error: null,
+  redo: false,
+  redoExtra: 0,
   ...o,
 });
 
@@ -203,11 +212,14 @@ export class TidyEverythingController {
     this.data = deps.data;
     this.tidyAi = deps.tidyAi;
     this.runFile = deps.runFile ?? new TidyRunFile();
-    this.cleanUpDone = deps.cleanUpDone ?? new TidyDoneStore(null, null, false);
-    this.organizeDone = deps.organizeDone ?? new TidyDoneStore();
-    this.simplifyDone = deps.simplifyDone ?? new TidyDoneStore(null, null, false);
-    this.aggressiveDone = deps.aggressiveDone ?? new TidyDoneStore(null, null, false);
-    this.furtherDone = deps.furtherDone ?? new TidyDoneStore(null, null, false);
+    // Without stores of its own (tests): the box's flags, if it has them.
+    const marks = deps.data.tidyMarks;
+    const store = (tool: TidyFlagTool, withTags: boolean): TidyDoneStore => new TidyDoneStore(null, null, withTags, { marks, tool, clock: deps.clock });
+    this.cleanUpDone = deps.cleanUpDone ?? store('cleanup', false);
+    this.organizeDone = deps.organizeDone ?? store('organize', true);
+    this.simplifyDone = deps.simplifyDone ?? store('simplify', false);
+    this.aggressiveDone = deps.aggressiveDone ?? store('simplify_aggressive', false);
+    this.furtherDone = deps.furtherDone ?? store('simplify_further', false);
     this.busyElsewhere = deps.busyElsewhere ?? null;
     this.onMarked = deps.onMarked ?? null;
     this.clock = deps.clock ?? (() => Date.now());
@@ -245,16 +257,36 @@ export class TidyEverythingController {
   /** Works out the plan for the box as it is now and the level picked. */
   replan(): void {
     const level = this.flow.value.level;
+    const redo = this.flow.value.redo;
     let plan: EverythingPlan;
+    let redoExtra = 0;
     try {
-      plan = this.planFor(this.data.recipes.all(), level);
+      const all = this.data.recipes.all();
+      plan = this.planFor(all, level, redo);
+      redoExtra = EverythingPlans.recipes(redo ? plan : this.planFor(all, level, true)) - EverythingPlans.recipes(redo ? this.planFor(all, level, false) : plan);
     } catch {
       plan = EverythingPlans.empty(level);
     }
-    this.update((s) => ({ ...s, loaded: true, plan }));
+    this.update((s) => ({ ...s, loaded: true, plan, redoExtra }));
   }
 
-  planFor(all: readonly Recipe[], wanted: SimplifyLevel): EverythingPlan {
+  /** "Redo recipes already tidied": off (the default), only recipes a tool has not done yet go in. */
+  setRedo(on: boolean): void {
+    if (this.flow.value.stage !== 'PICK' || this.flow.value.redo === on) return;
+    this.update((s) => ({ ...s, redo: on }));
+    this.replan();
+  }
+
+  /** The question to ask before this run (over TIDY_CONFIRM_OVER recipes), or null to go straight on. */
+  confirmText(): string | null {
+    const s = this.flow.value;
+    const family = s.readiness !== null && s.readiness.kind === 'Ready' && AiQuotas.family(s.readiness.quota);
+    return tidyConfirmText(EverythingPlans.recipes(s.plan), EverythingPlans.uses(s.plan), family);
+  }
+
+  /** redo: every recipe, as if no tool had done any (the explicit "Redo recipes already tidied"). */
+  planFor(all: readonly Recipe[], wanted: SimplifyLevel, redo = false): EverythingPlan {
+    const notDone = (store: TidyDoneStore, xs: readonly Recipe[]): Recipe[] => (redo ? [...xs] : store.notDone(xs));
     // Todd's change (1.0.39): a feature switched off in Settings is left out of the run.
     let off: Set<AdvancedFeature>;
     try {
@@ -264,13 +296,13 @@ export class TidyEverythingController {
     }
     const level: SimplifyLevel = off.has('simplify') ? 'off' : wanted;
     const sorted = [...all].sort(byTitle);
-    const clean = off.has('cleanUp') ? [] : this.cleanUpDone.notDone(sorted);
-    const organize = off.has('organize') ? [] : this.organizeDone.notDone(sorted);
+    const clean = off.has('cleanUp') ? [] : notDone(this.cleanUpDone, sorted);
+    const organize = off.has('organize') ? [] : notDone(this.organizeDone, sorted);
     const simplifyNew: Recipe[] = [];
     const simplifyHave: Recipe[] = [];
     if (level !== 'off') {
       const store = this.doneStore(level);
-      for (const r of store.notDone(sorted)) {
+      for (const r of notDone(store, sorted)) {
         if (r.steps.length < 2) continue; // one step can't get any shorter
         const have = r.simplifiedSteps;
         const fresh = have !== null && have.length > 0 && !isStaleSimplification(have.length, r.steps.length);
@@ -325,9 +357,10 @@ export class TidyEverythingController {
 
   private readonly keepGoing = (): boolean => !this.flow.value.stopping;
 
-  /** Starts the run; the promise ends with the review (a screen need not wait for it). */
-  run(): Promise<void> {
-    if (!this.canStart) return Promise.resolve();
+  /** Starts the run; the promise ends with the review (a screen need not wait for it). A run over TIDY_CONFIRM_OVER
+   * recipes needs confirmed (the person said yes to confirmText). */
+  run(confirmed = false): Promise<void> {
+    if (!this.canStart || (!confirmed && this.confirmText() !== null)) return Promise.resolve();
     const plan = this.flow.value.plan;
     this.runStarted = this.clock();
     this.update((s) => ({
@@ -646,13 +679,6 @@ export class TidyEverythingController {
     if (s.stage === 'RUNNING' || s.busy) return;
     this.runFile.clear();
     this.update((it) => initialState({ readiness: it.readiness, level: it.level }));
-    this.replan();
-  }
-
-  /** "Start over": every recipe counts as new again for all three tools. */
-  forgetDone(): void {
-    for (const d of [this.cleanUpDone, this.organizeDone, this.simplifyDone, this.aggressiveDone, this.furtherDone]) d.forgetAll();
-    this.onMarked?.();
     this.replan();
   }
 

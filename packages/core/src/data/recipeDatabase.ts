@@ -314,6 +314,7 @@ export class RecipeDatabase {
   readonly grocery: GroceryDao;
   readonly cookLog: CookLogDao;
   readonly cookLab: CookLabDao;
+  readonly recipeTidy: RecipeTidyDao;
   readonly photoNotes: PhotoNoteDao;
   readonly mealTrains: MealTrainDao;
   readonly syncOutbox: SyncOutboxDao;
@@ -325,6 +326,7 @@ export class RecipeDatabase {
     this.grocery = new GroceryDao(this);
     this.cookLog = new CookLogDao(this);
     this.cookLab = new CookLabDao(this);
+    this.recipeTidy = new RecipeTidyDao(this);
     this.photoNotes = new PhotoNoteDao(this);
     this.mealTrains = new MealTrainDao(this);
     this.syncOutbox = new SyncOutboxDao(this);
@@ -415,6 +417,7 @@ export class RecipeDatabase {
       // The family pantry's copy on this phone (pantry/familyPantry.ts); the family keeps it in the cloud.
       if (tables.includes('pantry')) this.write(['family_pantry'], 'DELETE FROM family_pantry');
       if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
+      if (tables.includes('recipes')) this.write(['recipe_tidy'], 'DELETE FROM recipe_tidy');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
     this.sql.exec('VACUUM');
@@ -822,6 +825,44 @@ export class CookLabDao {
   put(id: string, json: string | null): void {
     if (json === null) this.db.write(['cook_lab'], 'DELETE FROM cook_lab WHERE id = ?', [id]);
     else this.db.write(['cook_lab'], 'INSERT INTO cook_lab (id, `json`) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET `json` = excluded.`json`', [id, json]);
+  }
+}
+
+/**
+ * Tidy up's per-recipe flags (Todd, 2026-12-01: "tidy up needs to have a flag on every recipe for what's been done"):
+ * which tools already ran on each recipe, as JSON ({"cleanup":1764600000000,...}, tidy/tidyMarks.ts), in a table of
+ * its own beside Room's `recipes`, for the same reason as pantry_counts: a new column would lock an older build out of
+ * recipe.db, while a table it doesn't know is ignored. `at` is when the row last changed here. Synced as the recipe's
+ * `tidy` field (LocalSyncStore).
+ */
+export const RECIPE_TIDY_TABLE = 'CREATE TABLE IF NOT EXISTS `recipe_tidy` (`id` TEXT NOT NULL, `tools` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`id`))';
+
+export class RecipeTidyDao {
+  constructor(private readonly db: RecipeDatabase) {
+    db.sql.exec(RECIPE_TIDY_TABLE);
+  }
+
+  /** recipe id -> its tools JSON. */
+  all(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const r of this.db.sql.all('SELECT id, tools FROM recipe_tidy')) out.set(String(r['id']), String(r['tools']));
+    return out;
+  }
+
+  get(id: string): string | null {
+    const r = this.db.sql.all('SELECT tools FROM recipe_tidy WHERE id = ?', [id])[0];
+    return r === undefined ? null : String(r['tools']);
+  }
+
+  /** tools null deletes the row. Watchers of `recipe_tidy` re-run. */
+  put(id: string, tools: string | null, at: number): void {
+    if (tools === null) this.db.write(['recipe_tidy'], 'DELETE FROM recipe_tidy WHERE id = ?', [id]);
+    else this.db.write(['recipe_tidy'], 'INSERT INTO recipe_tidy (id, tools, `at`) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET tools = excluded.tools, `at` = excluded.`at`', [id, tools, at]);
+  }
+
+  /** Flags of recipes no longer on this phone (another account's, after a switch). */
+  dropOrphans(): void {
+    this.db.write(['recipe_tidy'], 'DELETE FROM recipe_tidy WHERE id NOT IN (SELECT id FROM recipes)');
   }
 }
 

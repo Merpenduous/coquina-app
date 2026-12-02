@@ -28,6 +28,8 @@ import {
   amountsOf,
   chooseScanContainer,
   pantryGroceryItem,
+  addPantryItemsToList,
+  FamilyPantryWords,
   spokenNameSuggestions,
   VoicePack,
   nameFromLabel,
@@ -1321,8 +1323,9 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     if (lastPantry === null) return;
     const item = data.pantry.all().find((p) => p.id === lastPantry.id);
     if (item === undefined) return;
-    data.grocery.addItems([pantryGroceryItem(item)]);
-    showFlash(ScanWords.addedToList(item.name));
+    // Family pantry (2026-12-01): a family pantry item goes on the family list, your own on your own list.
+    const target = addPantryItemsToList(data, data.pantry === data.familyPantry ? 'family' : 'me', [pantryGroceryItem(item)]);
+    showFlash(target === 'mine' ? ScanWords.addedToList(item.name) : FamilyPantryWords.addedTo(item.name, target));
   };
 
   return (

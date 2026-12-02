@@ -32,13 +32,18 @@ import {
   fromFirestore,
   CloudSyncGate,
   FamilyNotifyDevices,
+  FamilyPantrySync,
   FamilyService,
   FamilyTables,
+  familySyncs,
   FileGroupsCache,
   GroupsRepository,
   OrganizeController,
   TidyAi,
   TidyDoneStore,
+  type TidyFlagTool,
+  type TidyRecord,
+  TidyRecords,
   TidyRunFile,
   FunctionsAiGateway,
   type AgreementsRemote,
@@ -119,6 +124,8 @@ export interface Cloud {
   readonly groups: GroupsRepository;
   /** Family: one plan and one grocery list for a household (follows the signed-in account). */
   readonly family: FamilyService;
+  /** Family pantry (2026-12-01): sends and listens to families/{fid}/pantry while the app is in front. */
+  readonly familyPantry: FamilyPantrySync;
   /** Todd's change (2026-12-01): every member's recipes in one family box, each pulled into your own box on demand. */
   readonly familyBox: FamilyBox;
   /** Friend Groups (2026-12-01): groups that share only a recipe box, each with a FamilyBox of its own. */
@@ -229,10 +236,13 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // recipes about a second of the app's start (JIT off), and three server calls, for screens most starts never open.
   let tidy: Cloud['tidyRuns'] | null = null;
   const makeTidyRuns = (): Cloud['tidyRuns'] => makeTidyRunsOn(data, files);
-  /** The three runs over [on]'s recipes; [dir] null = memory only (a shared box's Tidy up). */
+  /** The three runs over [on]'s recipes; [dir] null = no files (a shared box's Tidy up). Which recipes each tool already
+   * did is [on]'s own flags (Todd, 2026-12-01: "tidy up needs to have a flag on every recipe for what's been done"):
+   * synced with the person's recipes, or saved back to the shared box (BoxTidy). The old done files only seed them. */
   const makeTidyRunsOn = (on: typeof data, dir: string | null): TidyRuns => {
     const fp = dir === null ? null : expoFiles;
-    const done = (name: string, withTags = true): TidyDoneStore => new TidyDoneStore(fp, dir === null ? null : TidyDoneStore.fileIn(dir, name), withTags);
+    const done = (name: TidyFlagTool, withTags = true): TidyDoneStore =>
+      new TidyDoneStore(fp, dir === null ? null : TidyDoneStore.fileIn(dir, name), withTags, { marks: on.tidyMarks, tool: name, clock: on.clock });
     const runFile = (name: string): TidyRunFile => new TidyRunFile(fp, dir === null ? null : TidyRunFile.fileIn(dir, name));
     // The done lists are shared: a recipe Tidy everything looked at is done for the single tools too (Flutter TidyRuns).
     const organizeDone = done('organize');
@@ -267,6 +277,11 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
   });
   family.start();
+  // Family pantry (Todd 2026-12-01: "family should share a pantry"): there while the current family syncs, as the
+  // family list (FamilyService routes the list the same way); synced on its own (pantry/familyPantry.ts).
+  family.family.subscribe((f) => data.pantryPlaces.setFamily(f !== null && familySyncs(f) ? { id: f.id, name: f.name } : null));
+  let pantryRemote: ReturnType<typeof firestoreRemote> | null = null;
+  const familyPantry = new FamilyPantrySync(data.familyPantry, () => (pantryRemote ??= firestoreRemote()), data.pantryPlaces.familyId);
   // Family recipe box (Todd 2026-12-01): the family's own box; members add, move, pull and remove (familyRecipes.js).
   const signedInUid = new MutableStateFlow<string | null>(null);
   auth.signedInUser.subscribe((u) => (signedInUid.value = u?.uid ?? null));
@@ -284,6 +299,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
       encodePhoto: (photo) => familyPhotoEncoder(photo),
       savePhoto: saveRecipePhotoBytes,
+      tidyOf: (id) => data.tidyMarks.get(id),
     });
   const familyBox = boxOver(family.family);
   familyBox.start();
@@ -362,42 +378,73 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
         );
   // Tidy up on a shared box: a memory-only container per box, its own runs (memory only too), the same AI gate.
   const boxTidies = new Map<string, BoxTidyRuns>();
-  const familySource = (): BoxTidySource => {
+  // Todd (2026-12-01): a Friend Group's box is a FamilyBox of its own; Tidy up works on the box showing.
+  const familySource = (box: FamilyBox): BoxTidySource => {
     let items = new Map<string, FamilyBoxItem>();
+    let tidy = new Map<string, TidyRecord>();
     return {
-      name: 'the family box',
+      name: box === familyBox ? 'the family box' : 'the group box',
       get note() {
-        return familyBox.isOwner.value
+        return box.isOwner.value
           ? 'Tidies every family recipe. As the family owner, your changes go straight into the family box.'
           : "Tidies only the family recipes you added. Your changes go to the family's owner for approval; until then everyone sees the old version.";
       },
       load: async () => {
-        const xs = await familyBox.editable();
+        const xs = await box.editable();
         items = new Map(xs.map((x) => [x.item.key, x.item]));
+        tidy = new Map(xs.flatMap((x) => (x.tidy === null ? [] : [[x.item.key, x.tidy] as const])));
         return xs.map((x) => x.recipe);
       },
       save: (r) => {
         const item = items.get(r.id);
         if (item === undefined) return Promise.reject(new Error('That recipe is no longer in the family box.'));
-        return familyBox.update(item, r);
+        return box.update(item, r);
+      },
+      tidyOf: (id) => tidy.get(id) ?? null,
+      // Server only (markFamilyBoxTidy): the same people who may change the recipe, so every member sees the flags.
+      saveTidy: (marks) => box.markTidy(marks.flatMap(([id, t]) => {
+        const item = items.get(id);
+        return item === undefined ? [] : [[item, t] as const];
+      })),
+    };
+  };
+  // Flags saved to a group this session: queued in the outbox, so a Tidy up opened again before they reach the server
+  // still knows them.
+  const groupFlagsSent = new Map<string, Map<string, TidyRecord>>();
+  const groupSource = (id: string, name: string): BoxTidySource => {
+    let tidy = new Map<string, TidyRecord>();
+    const sent = groupFlagsSent.get(id) ?? new Map<string, TidyRecord>();
+    groupFlagsSent.set(id, sent);
+    return {
+      name,
+      note: `Tidies only the recipes you shared in ${name}, and updates the group's copies. Your own recipes in My box stay as they are. Recipes other people shared can only be changed by them.`,
+      load: async () => {
+        const me = signedInUid.value;
+        // Read fresh from the server (the cache may not have the flags yet), falling back to what this phone has.
+        const own = me === null ? [] : (await groups.recipesFresh(id)).filter((g) => g.ownerUid === me);
+        tidy = new Map(own.flatMap((g) => {
+          const t = TidyRecords.merge(g.tidy ?? null, sent.get(g.recipe.id) ?? null);
+          return t === null ? [] : [[g.recipe.id, t] as const];
+        }));
+        return own.map((g) => g.recipe);
+      },
+      save: async (r) => {
+        const res = await groups.shareRecipe(id, r);
+        if (res.kind !== 'Ok') throw new Error(res.kind === 'Failed' ? res.message : 'Sign in first.');
+        return 'updated';
+      },
+      tidyOf: (rid) => tidy.get(rid) ?? null,
+      // The `tidy` field of the sharer's own copies (queued like a share; firestore.rules already let them write it).
+      saveTidy: async (marks) => {
+        const res = groups.markTidy(id, marks);
+        if (res.kind !== 'Ok') throw new Error(res.kind === 'Failed' ? res.message : 'Sign in first.');
+        for (const [rid, t] of marks) sent.set(rid, t);
       },
     };
   };
-  const groupSource = (id: string, name: string): BoxTidySource => ({
-    name,
-    note: `Tidies only the recipes you shared in ${name}, and updates the group's copies. Your own recipes in My box stay as they are. Recipes other people shared can only be changed by them.`,
-    load: async () => {
-      const me = signedInUid.value;
-      return me === null ? [] : groups.recipesNow(id).filter((g) => g.ownerUid === me).map((g) => g.recipe);
-    },
-    save: async (r) => {
-      const res = await groups.shareRecipe(id, r);
-      if (res.kind !== 'Ok') throw new Error(res.kind === 'Failed' ? res.message : 'Sign in first.');
-      return 'updated';
-    },
-  });
   const openBoxTidy = (target: BoxTidyTarget, opening: number): BoxTidyRuns => {
-    const key = target.kind === 'family' ? `family:${familyBox.familyId ?? ''}` : `group:${target.id}`;
+    const famBox = showingBox.value ?? familyBox;
+    const key = target.kind === 'family' ? `family:${famBox.familyId ?? ''}` : `group:${target.id}`;
     const have = boxTidies.get(key);
     if (have !== undefined && (have.opening === opening || busy(have.runs))) return have;
     if (have !== undefined) {
@@ -407,7 +454,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       have.runs.everything.close();
     }
     const boxData = BoxTidy.container(expoSql(openDatabaseSync(':memory:')), openScratch(), data.settings, data.clock);
-    const box = new BoxTidy(boxData, target.kind === 'family' ? familySource() : groupSource(target.id, target.name));
+    const box = new BoxTidy(boxData, target.kind === 'family' ? familySource(famBox) : groupSource(target.id, target.name));
     const runs = makeTidyRunsOn(boxData, null);
     const made = { box, runs, opening };
     boxTidies.set(key, made);
@@ -421,6 +468,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     });
     return made;
   };
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyPantry, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }

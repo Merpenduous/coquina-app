@@ -8,12 +8,12 @@
 // - Thumbs up = Sounds good: a vote ('up'), and in a family the same Sounds good the recipe page sends (FamilyService.wish).
 // - Thumbs down = Not for me: a vote ('down'), kept to yourself; the recipe stays out of your next rounds for 90 days.
 // A round is about 15 (FoodCourtRound: 15, or up to 18 to finish the last few), then "Rate a few more". No stars are
-// set and the recipe isn't changed.
+// set and the recipe isn't changed. Summaries use only what the phone already has (no AI call). Opened from Rate,
+// beside the sort on the Recipes tab.
 // Todd (2026-12-02): "on rate - those aren't doing 'sounds good' to add to suggestions for the week, they are just
 // adding to 'sounds good' in general." Right: a thumbs up never puts anything on a day. It is a general "I'd be
 // interested" list (the vote, and in a family the family's Sounds good, which waits until someone puts it on a day).
-// Plan my meals can draw on it ("Include Sounds good recipes", core plan/soundsGood.ts). The words below say so. Summaries use only what the phone already has (no AI call). Opened from Rate,
-// beside the sort on the Recipes tab.
+// Plan my meals can draw on it ("Include Sounds good recipes", core plan/soundsGood.ts). The words below say so.
 import {
   FoodCourtCards,
   FoodCourtRound,
