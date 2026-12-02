@@ -1,0 +1,109 @@
+// The one search + Sort + Filters control the list tabs share (Todd 2026-12-02: "recipes, plan, and pantry should all
+// behave identically (just different locations)"). Recipes had it first (search box, Filters with a count, Clear all,
+// the Sort button on the count line); Pantry's sort pills and the List's store pills folded into the same control. The
+// words and the little logic here are what the app's control (apps/mobile/src/ui/listControls.tsx) and the website's
+// (web/src/views/list_controls.js) both use, so the two say and pick the same. Recipes' own filters stay in search/.
+import { ALL_STORES } from '../grocery/groceryList';
+import { STORE_SORTS, type StoreSort } from '../grocery/storeBook';
+import type { PantryCategory, PantryItem } from '../model/models';
+import { PANTRY_CATEGORY_LABELS, PantrySortWords, type PantrySort } from '../pantry/pantryScreen';
+
+/** One choice in a Sort (or Store) menu. */
+export interface ControlChoice<T> {
+  readonly value: T;
+  readonly label: string;
+}
+
+/** The words every tab's control uses. */
+export const ControlWords = {
+  filters: 'Filters',
+  /** The Filters button's spoken label, with how many filters are on. */
+  filtersButton: (on: number): string => (on === 0 ? 'Filters' : `Filters, ${on} on`),
+  clearAll: 'Clear all',
+  sortBy: 'Sort by',
+  /** The Sort button's spoken label. */
+  sortButton: (label: string): string => `Sort: ${label}. Tap to change.`,
+  /** A Filters section heading: "CATEGORY · 2" while two of its choices are on. */
+  sectionHead: (title: string, on: number): string => `${title.toUpperCase()}${on > 0 ? ` · ${on}` : ''}`,
+  sectionLabel: (title: string, on: number): string => `${title}${on > 0 ? `, ${on} on` : ''}`,
+  /** The count line: "12 items", or "3 of 12 items" while a search or filter narrows it. */
+  count: (shown: number, total: number, one: string, many: string): string =>
+    shown === total ? `${total} ${total === 1 ? one : many}` : `${shown} of ${total} ${total === 1 ? one : many}`,
+  /** The Filters sheet's bottom button. */
+  show: (n: number, one: string, many: string, none: string): string => (n === 0 ? none : `Show ${n} ${n === 1 ? one : many}`),
+} as const;
+
+// ------------------------------------------------------------------------------------------------ Pantry
+
+/** The Pantry's sorts, in the order the old pills showed them (the setting stays pantrySort). */
+export const PANTRY_SORTS: readonly ControlChoice<PantrySort>[] = [
+  { value: 'category', label: PantrySortWords.category },
+  { value: 'az', label: PantrySortWords.az },
+  { value: 'brand', label: PantrySortWords.brand },
+];
+export const pantrySortLabel = (s: PantrySort): string => PANTRY_SORTS.find((c) => c.value === s)?.label ?? PantrySortWords.category;
+
+export const PantryControlWords = {
+  search: 'Search the pantry',
+  category: 'Category',
+  count: (shown: number, total: number): string => ControlWords.count(shown, total, 'item', 'items'),
+  show: (n: number): string => ControlWords.show(n, 'item', 'items', 'Nothing matches'),
+  /** Nothing to show: what the search was, or that the filters left nothing. */
+  noMatch: (query: string): string => (query.trim() !== '' ? `Nothing in the pantry matches "${query.trim()}".` : 'Nothing in the pantry matches the filters.'),
+  noCategories: 'Nothing in the pantry yet',
+} as const;
+
+/** The categories the Filters sheet offers: those the pantry has, then any picked that it no longer has; enum order. */
+export function pantryCategoriesOffered(items: readonly PantryItem[], picked: ReadonlySet<PantryCategory>): PantryCategory[] {
+  const present = new Set(items.map((p) => p.category));
+  return PANTRY_CATEGORY_LABELS.map(([c]) => c).filter((c) => present.has(c) || picked.has(c));
+}
+
+/** The items in the picked categories (several mean any of them); none picked is everything. */
+export function filterPantryByCategory(items: readonly PantryItem[], picked: ReadonlySet<PantryCategory>): PantryItem[] {
+  return picked.size === 0 ? [...items] : items.filter((p) => picked.has(p.category));
+}
+
+/** A category picked or taken off. */
+export function togglePantryCategory(picked: ReadonlySet<PantryCategory>, c: PantryCategory): Set<PantryCategory> {
+  const next = new Set(picked);
+  if (next.has(c)) next.delete(c);
+  else next.add(c);
+  return next;
+}
+
+// ------------------------------------------------------------------------------------------------ the List's store
+
+/** The List's Store choice: All (null) or a store name. */
+export interface StoreChoice extends ControlChoice<string | null> {
+  /** Left to buy on that list. */
+  readonly count: number;
+}
+
+export const StoreChoiceWords = {
+  title: 'Store',
+  /** On the control's button: which list is showing. */
+  button: (store: string | null): string => store ?? ALL_STORES,
+  buttonLabel: (store: string | null, n: number): string => `Store: ${store ?? ALL_STORES}${n > 0 ? `, ${n} to buy` : ''}. Tap to change.`,
+  /** A row of the Store menu ("Kroger · 4", as the pills said). */
+  option: (store: string | null, n: number): string => (n === 0 ? (store ?? ALL_STORES) : `${store ?? ALL_STORES} · ${n}`),
+  newStore: 'New store…',
+  manage: (store: string): string => `More for ${store}: rename, move or delete`,
+  leftToBuy: (n: number): string => `${n} left to buy`,
+  allInStores: 'Everything is in a store. Pick one with the Store button to see its list.',
+} as const;
+
+/** All first, then every store in the person's order, each with what is left to buy there. */
+export function storeChoices(stores: readonly string[], allCount: number, countOf: (store: string) => number): StoreChoice[] {
+  return [
+    { value: null, label: StoreChoiceWords.option(null, allCount), count: allCount },
+    ...stores.map((s) => {
+      const n = countOf(s);
+      return { value: s, label: StoreChoiceWords.option(s, n), count: n };
+    }),
+  ];
+}
+
+/** A store list's Sort choices (the store's own sort, StoreBook): Your usual path, A-Z, By aisle. */
+export const STORE_SORT_CHOICES: readonly ControlChoice<StoreSort>[] = STORE_SORTS.map((s) => ({ value: s.wire, label: s.label }));
+export const storeSortLabel = (s: StoreSort): string => STORE_SORTS.find((x) => x.wire === s)?.label ?? '';
