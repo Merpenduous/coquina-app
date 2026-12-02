@@ -95,10 +95,21 @@ export class StoreBook implements Parts {
     });
   }
 
-  /** Adds name (at the end); unchanged when it is already there, empty, too long, or there are too many. */
+  /** True for a name that is the whole list's ("All", any case): never a store, or All would show twice and picking
+   * one would look like picking the other. */
+  static isAllName(name: string): boolean {
+    return StoreBook.norm(name) === 'all';
+  }
+
+  /** True when the book holds as many stores as it keeps. */
+  get full(): boolean {
+    return this.stores.length >= StoreBook.MAX_STORES;
+  }
+
+  /** Adds name (at the end); unchanged when it is already there, empty, too long, "All", or there are too many. */
   add(name: string): StoreBook {
     const c = StoreBook.clean(name);
-    if (c === null || this.find(c) !== null || this.stores.length >= StoreBook.MAX_STORES) return this;
+    if (c === null || StoreBook.isAllName(c) || this.find(c) !== null || this.full) return this;
     return this.copy({ stores: [...this.stores, c] });
   }
 
@@ -112,7 +123,7 @@ export class StoreBook implements Parts {
   rename(from: string, to: string): StoreBook {
     const old = this.find(from);
     const c = StoreBook.clean(to);
-    if (old === null || c === null) return this;
+    if (old === null || c === null || StoreBook.isAllName(c)) return this;
     const clash = this.find(c);
     if (clash !== null && clash !== old) return this;
     const o = StoreBook.norm(old);

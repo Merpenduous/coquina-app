@@ -489,11 +489,21 @@ export class GroceryController {
     this.emit();
   }
 
-  /** Null = All. */
+  /** Null = All. Todd's report (2026-12-02: "I selected a store, but the store wasn't in my list.... now I can't see
+   * the list or the store"): a store the book doesn't know yet (named on the list by another phone or the website, or
+   * just typed) joins the book and its list shows, empty or not; a name that can't be a store shows All. The view never
+   * points at a store the List can't draw. */
   show(store: string | null): void {
-    this.view = store;
+    let s = store === null ? null : this.book.find(store);
+    if (store !== null && s === null && this.addStore(store)) s = this.book.find(store);
+    this.view = s;
     this.selected = new Set();
     this.emit();
+  }
+
+  /** The store whose list shows (null = All): always one the book has. */
+  get shown(): string | null {
+    return this.book.find(this.view);
   }
 
   select(item: GroceryItem): void {
@@ -604,7 +614,7 @@ export class GroceryController {
 
   addStore(name: string): boolean {
     const c = StoreBook.clean(name);
-    if (c === null || this.book.find(c) !== null) return false;
+    if (c === null || StoreBook.isAllName(c) || this.book.find(c) !== null || this.book.full) return false;
     this.stores.update((b) => b.add(c));
     return this.book.find(c) !== null;
   }

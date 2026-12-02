@@ -86,6 +86,14 @@ describe('List Store choice', () => {
     expect(StoreChoiceWords.buttonLabel('Kroger', 3)).toBe('Store: Kroger, 3 to buy. Tap to change.');
     expect(StoreChoiceWords.buttonLabel(null, 0)).toBe('Store: All. Tap to change.');
   });
+  test("the store pills' words (Todd 2026-12-02: the stores back as pills under the header)", () => {
+    expect(StoreChoiceWords.addPill).toBe('+ Store');
+    expect(StoreChoiceWords.pillLabel('Kroger', 3, true)).toBe('Kroger, 3 to buy, showing');
+    expect(StoreChoiceWords.pillLabel(null, 0, false)).toBe('All');
+    expect(StoreChoiceWords.emptyStore('Kroger')).toBe('Nothing for Kroger yet. Add items here, or pick another store.');
+    expect(StoreChoiceWords.allBought('Kroger')).toBe('All done at Kroger. Everything here is bought.');
+    expect(StoreChoiceWords.tooMany(20)).toBe('You have 20 stores, the most a list keeps. Delete one to add another.');
+  });
   test('a store list sorts as its store does', () => {
     expect(STORE_SORT_CHOICES.map((s) => s.value)).toEqual(['path', 'az', 'aisle']);
     expect(storeSortLabel('aisle')).toBe('By aisle');

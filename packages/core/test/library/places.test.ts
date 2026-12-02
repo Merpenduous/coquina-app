@@ -48,6 +48,20 @@ test("the header button's tap: Me <-> the shared place last shown", () => {
   expect(Places.toggle(Places.list('plan', { ...all, familyShares: false }), '', null)).toBeNull();
 });
 
+test("the List (Todd 2026-12-02: the same pill button as the others) lists the plan's places and follows the same choice", () => {
+  expect(Places.list('list', all).map((p) => [p.ref, p.label])).toEqual([
+    ['', 'Me (my list)'],
+    ['family', 'Family'],
+  ]);
+  expect(Places.list('list', { ...all, familyShares: false }).map((p) => p.ref)).toEqual(['']);
+  expect(Places.shown('list', 'family', all).place.ref).toBe('family');
+  expect(Places.shown('list', 'friends:bk', all).note).toBe('Book Club has no shared list. Showing yours.');
+  expect(Places.shown('list', 'family', { ...all, familyShares: false }).note).toBe(
+    "The family's list is shared once a pack turns family sharing on. Showing yours.",
+  );
+  expect(Places.toggle(Places.list('list', all), '', null)).toBe('family');
+});
+
 test('which plan and list the tables hold for each choice', () => {
   expect(Places.planSide('family')).toBe('family');
   expect(['', 'friends:bk', 'g1'].map(Places.planSide)).toEqual(['me', 'me', 'me']);

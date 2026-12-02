@@ -102,8 +102,8 @@ export function usePlaces(tab: PlaceTab, d: PlaceDeps): Placed {
   return { list, chosen, shown, pick };
 }
 
-const SHEET_TITLE: Record<PlaceTab, string> = { recipes: 'Show recipes from', plan: 'Show the plan from', pantry: 'Show the pantry from' };
-const THING: Record<PlaceTab, string> = { recipes: 'recipes', plan: 'plan', pantry: 'pantry' };
+const SHEET_TITLE: Record<PlaceTab, string> = { recipes: 'Show recipes from', plan: 'Show the plan from', pantry: 'Show the pantry from', list: 'Show the list from' };
+const THING: Record<PlaceTab, string> = { recipes: 'recipes', plan: 'plan', pantry: 'pantry', list: 'list' };
 
 /** The header button: "Me" or "Group"; a tap goes Me <-> the shared place last shown, a long press lists them all.
  * Nothing when the tab has only Me. */

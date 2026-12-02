@@ -74,7 +74,7 @@ export function togglePantryCategory(picked: ReadonlySet<PantryCategory>, c: Pan
 
 // ------------------------------------------------------------------------------------------------ the List's store
 
-/** The List's Store choice: All (null) or a store name. */
+/** The List's store pills (and the website's): All (null) or a store name. */
 export interface StoreChoice extends ControlChoice<string | null> {
   /** Left to buy on that list. */
   readonly count: number;
@@ -90,7 +90,24 @@ export const StoreChoiceWords = {
   newStore: 'New store…',
   manage: (store: string): string => `More for ${store}: rename, move or delete`,
   leftToBuy: (n: number): string => `${n} left to buy`,
-  allInStores: 'Everything is in a store. Pick one with the Store button to see its list.',
+  allInStores: 'Everything is in a store. Tap a store above to see its list.',
+  // Todd (2026-12-02): "remove the pills from the white space and replace them with the stores". The store pills are
+  // back under the header (All, each store with what is left to buy, + Store), always on show whatever is picked.
+  /** The last pill: a new store (its list shows once it is made). */
+  addPill: '+ Store',
+  /** A store pill's spoken label. */
+  pillLabel: (store: string | null, n: number, selected: boolean): string =>
+    `${store ?? ALL_STORES}${n > 0 ? `, ${n} to buy` : ''}${selected ? ', showing' : ''}`,
+  /** A store pill's hold (or the screen reader's action): the store's ⋮ choices. */
+  pillHint: 'Hold to rename, move or delete',
+  /** A store picked with nothing to buy there (Todd's report, 2026-12-02: never a blank screen). */
+  emptyStore: (store: string): string => `Nothing for ${store} yet. Add items here, or pick another store.`,
+  /** A store picked whose items are all bought. */
+  allBought: (store: string): string => `All done at ${store}. Everything here is bought.`,
+  /** New store when the person already has the most stores a list keeps (StoreBook.MAX_STORES). */
+  tooMany: (max: number): string => `You have ${max} stores, the most a list keeps. Delete one to add another.`,
+  /** A store can't be called All (that is the whole list). */
+  notAll: `"${ALL_STORES}" is the whole list. Give the store another name.`,
 } as const;
 
 /** All first, then every store in the person's order, each with what is left to buy there. */
