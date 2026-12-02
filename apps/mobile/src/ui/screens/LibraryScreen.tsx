@@ -26,6 +26,7 @@ import {
   HaveEverythingRunner,
   LIBRARY_SORTS,
   LibrarySorts,
+  ControlWords,
   type LibrarySort,
   MutableStateFlow,
   MY_BOX,
@@ -60,10 +61,11 @@ import {
   type StateFlow,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { display, Text, TextInput } from '../typography';
-import { Chip, Empty, RecipeTile, TabBar } from '../components';
+import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../typography';
+import { Empty, RecipeTile, TabBar } from '../components';
 import { Checkbox, PickMenu } from '../faces';
+import { ChoiceMenu, CountLine, FilterChips, FiltersButton, FilterSection, FilterSheet, ListControls, useFolds, useReduceMotion } from '../listControls';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../theme';
@@ -486,17 +488,11 @@ export function LibraryScreen({
         onSheet={setSheetOpen}
       />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
-      <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
-        <Text style={{ color: t.onSurfaceVariant, flex: 1 }} numberOfLines={1}>
-          {checking ? 'Checking your pantry…' : `${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
-        </Text>
-        {/* Todd's ask (2026-11-30): a real button for the sort, which opens the choices instead of cycling them. */}
-        <Pressable onPress={() => setSortMenu(true)} accessibilityRole="button" accessibilityLabel={`Sort: ${LibrarySorts.label(sort)}. Tap to change.`} hitSlop={8} style={styles.sortButton}>
-          <Icon name="swap_vert_rounded" size={18} color={t.primary} />
-          <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>
-            {SORT_SHORT[sort]}
-          </Text>
-        </Pressable>
+      <CountLine
+        text={checking ? 'Checking your pantry…' : `${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
+        sort={{ short: SORT_SHORT[sort], label: LibrarySorts.label(sort), onPress: () => setSortMenu(true) }}
+        tight={narrowScreen}
+      >
         {/* Todd (2026-12-01): "drop the icon, and put it in line with recent and just call it 'Rate'": thumbs up or
             down on recipes from your box, family and groups, about 15 a round (Todd, same day: thumbs only, no swipes). */}
         {onFoodCourt !== undefined && !selecting && (
@@ -527,7 +523,7 @@ export function LibraryScreen({
           </View>
         </Pressable>
         )}
-      </View>
+      </CountLine>
       {isFamily && <FamilyBoxNote members={familyMembers} />}
       {activeBox !== null && <FamilyPendingRow familyBox={activeBox} />}
       {recipes !== null && recipes.length === 0 && grid.length === 0 ? (
@@ -601,9 +597,9 @@ export function LibraryScreen({
         }}
         onClose={() => setSendPick(null)}
       />
-      <PickMenu
+      <ChoiceMenu
         visible={sortMenu}
-        title="Sort by"
+        title={ControlWords.sortBy}
         options={LIBRARY_SORTS.map((s) => ({ value: s, label: LibrarySorts.label(s) }))}
         selected={sort}
         onPick={(s) => data.settings.setLibrarySort(s)}
@@ -666,89 +662,71 @@ function SearchControls({
   const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
 
   const showTicks = focused || query.text !== '';
+  // Reduce motion (the system setting): the ticks just appear and go.
+  const reduce = useReduceMotion();
   const [reveal] = useState(() => new Animated.Value(showTicks ? 1 : 0));
   useEffect(() => {
+    if (reduce) {
+      reveal.setValue(showTicks ? 1 : 0);
+      return;
+    }
     // Height can't use the native driver; at 180 ms over one short row it stays smooth and the list glides, not jumps.
     Animated.timing(reveal, { toValue: showTicks ? 1 : 0, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
-  }, [showTicks, reveal]);
+  }, [showTicks, reveal, reduce]);
 
   return (
     <>
-      <View style={styles.searchRow}>
-        <Pressable
-          onPress={() => setSheet(true)}
-          accessibilityRole="button"
-          accessibilityLabel={count === 0 ? 'Filters' : `Filters, ${count} on`}
-          style={[styles.squareButton, { borderColor: count > 0 ? t.primary : t.outline, backgroundColor: count > 0 ? t.primaryContainer : 'transparent' }]}
-        >
-          <Icon name="tune_rounded" size={24} color={count > 0 ? t.onPrimaryContainer : t.onSurfaceVariant} />
-          {count > 0 && (
-            <View style={[styles.badge, { backgroundColor: t.primary }]}>
-              <Text style={{ color: t.onPrimary, fontSize: 11, fontWeight: '800' }}>{count}</Text>
-            </View>
-          )}
-        </Pressable>
-        <View style={{ flex: 1, justifyContent: 'center' }}>
-          <View style={styles.searchIcon} pointerEvents="none">
-            <Icon name="search_rounded" size={22} color={t.onSurfaceVariant} />
-          </View>
-          <TextInput
-            value={query.text}
-            onChangeText={(text) => setQuery({ ...query, text })}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            placeholder={hint}
-            placeholderTextColor={t.onSurfaceVariant}
-            accessibilityLabel={hint}
-            style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
-            returnKeyType="search"
-          />
-        </View>
-        <Pressable
-          onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
-          accessibilityRole="button"
-          accessibilityLabel={favorites ? 'Showing favorites only. Tap to show all.' : 'Show favorites only'}
-          accessibilityState={{ selected: favorites }}
-          hitSlop={6}
-          style={styles.heartButton}
-        >
-          <Icon name={favorites ? 'favorite_rounded' : 'favorite_border_rounded'} size={28} color={favorites ? BRAND : t.onSurfaceVariant} />
-        </Pressable>
-      </View>
-      {haveEverything !== null && (
-        <View style={styles.readyRow}>
+      <ListControls
+        lead={<FiltersButton count={count} onPress={() => setSheet(true)} />}
+        field={{ value: query.text, onChange: (text) => setQuery({ ...query, text }), placeholder: hint, onFocus: () => setFocused(true), onBlur: () => setFocused(false) }}
+        trailing={
           <Pressable
-            onPress={haveEverything.toggle}
+            onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
             accessibilityRole="button"
-            accessibilityLabel={haveEverything.on ? 'Showing only recipes you have everything for. Tap to show all.' : 'Show only recipes you have everything for'}
-            accessibilityState={{ selected: haveEverything.on }}
-            style={[styles.readyChip, { borderColor: haveEverything.on ? t.primary : t.outlineVariant, backgroundColor: haveEverything.on ? t.primaryContainer : t.surface }]}
+            accessibilityLabel={favorites ? 'Showing favorites only. Tap to show all.' : 'Show favorites only'}
+            accessibilityState={{ selected: favorites }}
+            hitSlop={6}
+            style={styles.heartButton}
           >
-            <Icon name="check_circle_rounded" size={18} color={haveEverything.on ? t.onPrimaryContainer : t.onSurfaceVariant} />
-            <Text style={{ color: haveEverything.on ? t.onPrimaryContainer : t.onSurface, fontSize: 14 }}>Have everything</Text>
+            <Icon name={favorites ? 'favorite_rounded' : 'favorite_border_rounded'} size={28} color={favorites ? BRAND : t.onSurfaceVariant} />
           </Pressable>
-        </View>
-      )}
-      <Animated.View
-        style={{ height: reveal.interpolate({ inputRange: [0, 1], outputRange: [0, TICKS_HEIGHT] }), opacity: reveal, overflow: 'hidden' }}
-        pointerEvents={showTicks ? 'auto' : 'none'}
-        accessibilityElementsHidden={!showTicks}
-        importantForAccessibility={showTicks ? 'auto' : 'no-hide-descendants'}
+        }
       >
-        <View style={styles.ticks}>
-          {SEARCH_FIELDS.map((f) => {
-            const on = query.fields.includes(f);
-            return (
-              <Pressable key={f} onPress={() => setQuery(RecipeSearchQueries.toggleField(query, f))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
-                <Checkbox checked={on} />
-                <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={1}>
-                  {searchFieldLabel(f)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Animated.View>
+        {haveEverything !== null && (
+          <View style={styles.readyRow}>
+            <Pressable
+              onPress={haveEverything.toggle}
+              accessibilityRole="button"
+              accessibilityLabel={haveEverything.on ? 'Showing only recipes you have everything for. Tap to show all.' : 'Show only recipes you have everything for'}
+              accessibilityState={{ selected: haveEverything.on }}
+              style={[styles.readyChip, { borderColor: haveEverything.on ? t.primary : t.outlineVariant, backgroundColor: haveEverything.on ? t.primaryContainer : t.surface }]}
+            >
+              <Icon name="check_circle_rounded" size={18} color={haveEverything.on ? t.onPrimaryContainer : t.onSurfaceVariant} />
+              <Text style={{ color: haveEverything.on ? t.onPrimaryContainer : t.onSurface, fontSize: 14 }}>Have everything</Text>
+            </Pressable>
+          </View>
+        )}
+        <Animated.View
+          style={{ height: reveal.interpolate({ inputRange: [0, 1], outputRange: [0, TICKS_HEIGHT] }), opacity: reveal, overflow: 'hidden' }}
+          pointerEvents={showTicks ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showTicks}
+          importantForAccessibility={showTicks ? 'auto' : 'no-hide-descendants'}
+        >
+          <View style={styles.ticks}>
+            {SEARCH_FIELDS.map((f) => {
+              const on = query.fields.includes(f);
+              return (
+                <Pressable key={f} onPress={() => setQuery(RecipeSearchQueries.toggleField(query, f))} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.tick}>
+                  <Checkbox checked={on} />
+                  <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={1}>
+                    {searchFieldLabel(f)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Animated.View>
+      </ListControls>
       <FiltersSheet visible={sheet} result={result} query={query} setQuery={setQuery} shownCount={shownCount} proteins={proteins} soundsGood={soundsGood} onClose={() => setSheet(false)} />
     </>
   );
@@ -770,8 +748,7 @@ interface SoundsGoodSection {
 function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, soundsGood, onClose }: { visible: boolean; result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number; proteins: readonly string[]; soundsGood: SoundsGoodSection | null; onClose: () => void }) {
   const t = useTheme();
   const [find, setFind] = useState('');
-  const [open, setOpen] = useState<Record<string, boolean>>({ Ingredient: false, Tags: false });
-  const isOpen = (title: string): boolean => open[title] ?? true;
+  const folds = useFolds(['Ingredient', 'Tags']);
   const toggle = (f: RecipeFilter): void => setQuery(RecipeSearchQueries.toggle(query, f));
   // Todd (2026-12-01): Clear all also empties the search box and closes the sheet. Favorites (the heart on the main
   // row, not in this sheet) stays as it was.
@@ -799,84 +776,35 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
     ...soundsGood.people.map((p) => ({ ...one(RecipeFilters.soundsGood(p.uid, p.name)), label: p.name })),
     ...pickedPeople.filter((f) => f.kind === 'SoundsGood' && !soundsGood.people.some((p) => p.uid === f.uid)).map((f) => ({ filter: f, label: f.kind === 'SoundsGood' ? f.name : '', selected: true })),
   ];
-  /** A section's heading folds it open or shut; shut, it still says how many of its choices are on. */
-  const heading = (title: string, on: number) => {
-    const shown = isOpen(title);
-    return (
-      <Pressable
-        onPress={() => setOpen({ ...open, [title]: !shown })}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: shown }}
-        accessibilityLabel={`${title}${on > 0 ? `, ${on} on` : ''}`}
-        style={styles.sectionHead}
-      >
-        <Text style={[display.section, { color: t.onSurface, flex: 1 }]}>
-          {title.toUpperCase()}
-          {on > 0 ? ` · ${on}` : ''}
-        </Text>
-        <Icon name={shown ? 'expand_less_rounded' : 'expand_more_rounded'} size={26} color={t.onSurfaceVariant} />
-      </Pressable>
-    );
-  };
   const section = (title: string, chips: readonly FilterChipUi[], empty?: string, onPick: (c: FilterChipUi) => void = (c) => toggle(c.filter)) => (
-    <View style={{ gap: space.sm, marginTop: space.lg }}>
-      {heading(title, chips.filter((c) => c.selected).length)}
-      {!isOpen(title) ? null : chips.length === 0 && empty !== undefined ? (
-        <Text style={{ color: t.onSurfaceVariant }}>{empty}</Text>
-      ) : (
-        <View style={styles.wrap}>
-          {chips.map((c) => (
-            <Chip key={`${RecipeFilters.toString(c.filter)}:${c.label}`} label={c.label} selected={c.selected} onPress={() => onPick(c)} />
-          ))}
-        </View>
-      )}
-    </View>
+    <FilterSection title={title} on={chips.filter((c) => c.selected).length} open={folds.isOpen(title)} onToggle={() => folds.toggle(title)}>
+      <FilterChips chips={chips.map((c) => ({ key: `${RecipeFilters.toString(c.filter)}:${c.label}`, label: c.label, selected: c.selected, onPress: () => onPick(c) }))} empty={empty} />
+    </FilterSection>
   );
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { backgroundColor: t.surface }]}>
-        <View style={styles.sheetHead}>
-          <Text style={[display.sheetTitle, { color: t.onSurface, flex: 1 }]}>FILTERS</Text>
-          <Pressable onPress={clearAll} accessibilityRole="button" hitSlop={8}>
-            <Text style={{ color: t.primary, fontWeight: '700', fontSize: 16 }}>Clear all</Text>
-          </Pressable>
-        </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
-          {section('Course', result.courseChips)}
-          {soundsGood !== null && section('Sounds good', peopleChips, soundsGood.loading ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.')}
-          {section('Ease', easeChips, undefined, pickOne)}
-          {section('Time', timeChips, undefined, pickOne)}
-          {section('Protein', proteinChips, 'No recipes in your box yet')}
-          {section('Lifestyle', result.dietChips)}
-          <View style={{ gap: space.sm, marginTop: space.lg }}>
-            {heading('Ingredient', result.ingredientChips.filter((c) => c.selected).length)}
-            {!isOpen('Ingredient') ? null : result.ingredientChips.length === 0 ? (
-              <Text style={{ color: t.onSurfaceVariant }}>No ingredients in your recipes yet</Text>
+    <FilterSheet visible={visible} onClose={onClose} onClearAll={clearAll} showLabel={shownCount === 0 ? 'No recipes match' : `Show ${shownCount} ${shownCount === 1 ? 'recipe' : 'recipes'}`}>
+      {section('Course', result.courseChips)}
+      {soundsGood !== null && section('Sounds good', peopleChips, soundsGood.loading ? 'Checking…' : 'Nobody has said Sounds good on these yet. Thumbs up in Rate adds yours.')}
+      {section('Ease', easeChips, undefined, pickOne)}
+      {section('Time', timeChips, undefined, pickOne)}
+      {section('Protein', proteinChips, 'No recipes in your box yet')}
+      {section('Lifestyle', result.dietChips)}
+      <FilterSection title="Ingredient" on={result.ingredientChips.filter((c) => c.selected).length} open={folds.isOpen('Ingredient')} onToggle={() => folds.toggle('Ingredient')}>
+        {result.ingredientChips.length === 0 ? (
+          <Text style={{ color: t.onSurfaceVariant }}>No ingredients in your recipes yet</Text>
+        ) : (
+          <>
+            <TextInput value={find} onChangeText={setFind} placeholder="Find an ingredient" placeholderTextColor={t.onSurfaceVariant} accessibilityLabel="Find an ingredient" style={[styles.find, { backgroundColor: t.surfaceContainer, color: t.onSurface }]} />
+            {shownIngredients.length === 0 ? (
+              <Text style={{ color: t.onSurfaceVariant }}>None of your recipes use that</Text>
             ) : (
-              <>
-                <TextInput value={find} onChangeText={setFind} placeholder="Find an ingredient" placeholderTextColor={t.onSurfaceVariant} accessibilityLabel="Find an ingredient" style={[styles.find, { backgroundColor: t.surfaceContainer, color: t.onSurface }]} />
-                {shownIngredients.length === 0 ? (
-                  <Text style={{ color: t.onSurfaceVariant }}>None of your recipes use that</Text>
-                ) : (
-                  <View style={styles.wrap}>
-                    {shownIngredients.map((c) => (
-                      <Chip key={c.label} label={c.label} selected={c.selected} onPress={() => toggle(c.filter)} />
-                    ))}
-                  </View>
-                )}
-              </>
+              <FilterChips chips={shownIngredients.map((c) => ({ key: c.label, label: c.label, selected: c.selected, onPress: () => toggle(c.filter) }))} />
             )}
-          </View>
-          {section('Tags', tags)}
-        </ScrollView>
-        <View style={{ padding: space.lg }}>
-          <Pressable onPress={onClose} accessibilityRole="button" style={[styles.showButton, { backgroundColor: t.primary }]}>
-            <Text style={{ color: t.onPrimary, fontWeight: '800', fontSize: 17 }}>{shownCount === 0 ? 'No recipes match' : `Show ${shownCount} ${shownCount === 1 ? 'recipe' : 'recipes'}`}</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Modal>
+          </>
+        )}
+      </FilterSection>
+      {section('Tags', tags)}
+    </FilterSheet>
   );
 }
 
@@ -1120,26 +1048,14 @@ const styles = StyleSheet.create({
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: shortScreen ? 56 : 64, height: shortScreen ? 56 : 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },
   mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   readyRow: { flexDirection: 'row', paddingHorizontal: space.lg, paddingBottom: space.sm },
   readyChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
-  searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
-  search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stars: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   ticks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', height: TICKS_HEIGHT, paddingHorizontal: space.lg, gap: space.xl },
   tick: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, flexShrink: 1 },
-  squareButton: { width: 46, height: 46, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: -6, right: -6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
   heartButton: { width: 40, height: 46, alignItems: 'center', justifyContent: 'center' },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', minHeight: 32 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
-  sheet: { maxHeight: '85%', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: space.lg, paddingBottom: navBarInset },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
   find: { borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 10, fontSize: 16 },
-  showButton: { borderRadius: 999, height: 52, alignItems: 'center', justifyContent: 'center' },
-  sortRow: { paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg },
   sortButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   rowText: { flex: 1, gap: 2 },
