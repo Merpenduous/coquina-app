@@ -743,7 +743,11 @@ export default function App() {
     }
   };
 
-  const tabsShown = recipeId === null && !account && editor === null && tidy === null && groupView === null && friendGroupView === null && !mealTrains && cooking === null && adaptId === null && foodCourt === null && !collection;
+  // The tab bar shows exactly when no screen is over the tabs. It was its own list of states, which missed the family
+  // box recipe page (familyBoxItem): opened from Recipes on Family, from the Plan or at mealtime, that page kept the
+  // tab bar under it and a tap on a tab changed the tab hidden underneath, so nothing seemed to happen (Todd,
+  // 2026-12-02: "I can touch all of them and it doesn't move"). Back on that page shows the tabs and the bar again.
+  const tabsShown = overlay === null;
   return (
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.
