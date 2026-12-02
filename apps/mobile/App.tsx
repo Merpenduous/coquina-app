@@ -4,10 +4,10 @@
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { barcodeNames } from './src/services/scanner';
@@ -28,7 +28,7 @@ import { setPacksLink } from './src/ui/getActions';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
-import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
+import { DuplicatesScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FoodCourtScreen } from './src/ui/screens/FoodCourtScreen';
 import { CollectionScreen } from './src/ui/screens/CollectionScreen';
@@ -39,6 +39,7 @@ import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/
 import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
 import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
 import { showingBox } from './src/services/friendGroups';
+import { currentBox } from './src/ui/boxChoice';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -101,7 +102,9 @@ export default function App() {
   const [tidy, setTidy] = useState<'HOME' | TidyTool | null>(null);
   /** The add / edit screen: null id = a new recipe; url = a link shared into the app (opens on Import). */
   // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; toFamily?: boolean; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string; shareTo?: string } | null>(null);
+  // box (Todd 2026-12-02): where a new recipe goes, the box the Recipes tab shows ('' = My box, 'family',
+  // 'friends:<fid>' or a Cooking Class group's id).
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -109,6 +112,13 @@ export default function App() {
       return { error: e instanceof Error ? e.message : String(e) };
     }
   }, []);
+  // The box the Recipes tab showed when Coquina was last open, read before the tab shows one this time: a recipe shared
+  // in that started the app goes there (Todd 2026-12-02); one shared in while it runs goes to the box showing now.
+  const [launchBox] = useState<BoxRef>(() => {
+    const b = 'data' in opened ? opened.data.settings.lastBox.value : '';
+    currentBox.value = b;
+    return b;
+  });
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
@@ -227,26 +237,28 @@ export default function App() {
   // Share -> Coquina from Chrome or any app that shares a link as text (Flutter app.dart: SharedText.firstUrl).
   useEffect(() => {
     if (!('data' in opened)) return;
-    const open = (text: string | null): void => {
+    // What started the app goes to the box last shown before; later shares go to the box showing now.
+    const boxFor = (launch: boolean): BoxRef => (launch ? launchBox : currentBox.value);
+    const open = (text: string | null, launch = false): void => {
       const url = SharedText.firstUrl(text);
       if (url === null) return;
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, url });
+      setEditor({ id: null, url, box: boxFor(launch) });
     };
-    open(Intake.takeSharedText());
-    const offText = Intake.onSharedText(open);
+    open(Intake.takeSharedText(), true);
+    const offText = Intake.onSharedText((t) => open(t));
     // An export file shared to Coquina or opened with it (Flutter app.dart: the Import preview).
-    const openFile = (file: SharedFile | null): void => {
+    const openFile = (file: SharedFile | null, launch = false): void => {
       if (file === null) return;
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, file });
+      setEditor({ id: null, file, box: boxFor(launch) });
     };
-    openFile(Intake.takeSharedFile());
-    const offFile = Intake.onSharedFile(openFile);
+    openFile(Intake.takeSharedFile(), true);
+    const offFile = Intake.onSharedFile((f) => openFile(f));
     // iPhone: the Share Extension's inbox and documents opened with Coquina.
     const offIos = startIosIntake(open, openFile);
     return () => {
@@ -254,7 +266,7 @@ export default function App() {
       offFile();
       offIos();
     };
-  }, [opened]);
+  }, [opened, launchBox]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -308,13 +320,14 @@ export default function App() {
   }, [editor, starter, groupView, friendGroupView, tidy, account, familyBoxItem, recipeId, foodCourt, collection, tab]);
 
   // Stable props for the kept-alive tabs (setters never change identity).
-  // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner).
-  const addRecipe = useCallback((toFamily?: boolean) => setEditor({ id: null, toFamily: toFamily === true }), []);
+  // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner);
+  // 2026-12-02: every box's + (and every way in from there) adds to the box showing.
+  const addRecipe = useCallback((box: BoxRef) => setEditor({ id: null, box }), []);
   // Todd (2026-12-01): the + on a group's box, like My box's: add a recipe (it goes in My box and is shared here), or
   // share some you already have.
   const groupAdd = useCallback((groupId: string, name: string) => {
     Alert.alert(name, undefined, [
-      { text: 'Add a recipe and share it here', onPress: () => setEditor({ id: null, shareTo: groupId }) },
+      { text: 'Add a recipe and share it here', onPress: () => setEditor({ id: null, box: groupId }) },
       { text: 'Share recipes from My box', onPress: () => setGroupView({ id: groupId, recipeId: null, fromLibrary: true }) },
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -444,7 +457,17 @@ export default function App() {
             initialUrl={editor.url ?? null}
             initialFile={editor.file ?? null}
             ai={cloud?.ai ?? null}
-            familyBox={cloud?.familyBox ?? null}
+            importTo={
+              editor.id !== null || editor.familyEdit !== undefined
+                ? null
+                : {
+                    wanted: editor.box ?? currentBox.value,
+                    signedIn: user !== null && cloud !== null,
+                    familyBox: cloud?.familyBox ?? null,
+                    friendGroups: cloud?.friendGroups ?? null,
+                    groups: cloud?.groups ?? null,
+                  }
+            }
             familyEdit={
               editor.familyEdit === undefined || cloud === null
                 ? null
@@ -459,11 +482,15 @@ export default function App() {
                     },
                   }
             }
-            onDone={(saved) => {
-              const toFamily = editor.toFamily === true;
+            onDone={(saved, said) => {
               const familyEdit = editor.familyEdit !== undefined;
-              const reshareTo = editor.reshareTo ?? editor.shareTo;
+              const reshareTo = editor.reshareTo;
               setEditor(null);
+              // Sent on to a shared box (Todd 2026-12-02): what happened there.
+              if (said !== undefined && said !== '') {
+                if (Platform.OS === 'android') ToastAndroid.show(said, ToastAndroid.LONG);
+                else Alert.alert(said);
+              }
               // Edit on a group recipe you shared: your own recipe changed, so the group's copy follows.
               if (reshareTo !== undefined) {
                 const mineNow = saved === null ? null : data.recipes.get(saved);
@@ -473,28 +500,15 @@ export default function App() {
               // Back on the family recipe, which reads it again.
               if (familyEdit) return;
               if (saved === null) return;
-              if (!toFamily || cloud === null) return setRecipeId(saved);
-              cloud.familyBox.add([saved], { move: true }).then(
-                (s) => {
-                  const said = s.added + s.updated > 0 ? 'Added to the family box.' : s.pending > 0 ? "Sent to the family's owner for approval. It stays in My box until then." : s.duplicates.length > 0 ? 'The family box already has this recipe, so it stayed in My box.' : "It's in My box: the family box couldn't take it.";
-                  ToastAndroid.show(said, ToastAndroid.LONG);
-                  if (s.added + s.updated === 0) setRecipeId(saved);
-                },
-                () => {
-                  ToastAndroid.show("It's in My box: the family box couldn't be reached. Use Select, Move to family later.", ToastAndroid.LONG);
-                  setRecipeId(saved);
-                },
-              );
+              setRecipeId(saved);
             }}
           />
         ) : tidy === 'DUPLICATES' ? (
           <DuplicatesScreen data={data} onBack={() => setTidy('HOME')} />
-        ) : tidy === 'PANTRY' ? (
-          <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'ORGANIZE' && cloud !== null && tidyRuns !== null ? (
           <OrganizeScreen vm={tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'EVERYTHING' && cloud !== null && tidyRuns !== null ? (
-          <TidyEverythingScreen vm={tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+          <TidyEverythingScreen vm={tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} pantryData={boxTidy === null ? data : null} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'CLEAN_UP' && cloud !== null && tidyRuns !== null ? (
           <CleanUpScreen vm={tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (
@@ -544,6 +558,7 @@ export default function App() {
           <FriendGroupScreen
             friendGroups={cloud.friendGroups}
             auth={auth}
+            sharedMarks={cloud.sharedMarks}
             groupId={friendGroupView}
             onBack={() => setFriendGroupView(null)}
             onOpenBox={(id) => (setFriendGroupView(null), cloud.groups.showBox(id), setTab('Recipes'))}

@@ -1,10 +1,10 @@
 // The SyncRemote over React Native Firebase Firestore (the app half of coquina_flutter
 // services/sync/firestore_field_sync.dart): per-field last-write-wins documents, the same layout the Kotlin and Flutter
-// apps read and write. A push is ONE transaction per document: get, FieldMerge.merge, then
+// apps read and write. A push is ONE transaction per document: get, FieldMerge.merge (a result that ends deleted has
+// its content cleared: Tombstones.forPush), then
 // `set(changes + their _ts, { merge: true })` only when something changed (merge:true deep-merges `_ts` and nested
 // maps, as the Android SDK's SetOptions.merge() does). Pushes to the sync collections also stamp `_m`.
 import {
-  FieldMerge,
   firestoreCodeOf,
   fromFirestore,
   MODIFIED_FIELD,
@@ -13,7 +13,9 @@ import {
   StampedDocs,
   stampsModified,
   toFirestore,
+  Tombstones,
   TRANSIENT_CODES,
+  type PushHooks,
   type RemoteDoc,
   type StampedDoc,
   type SyncRemote,
@@ -42,16 +44,18 @@ const remoteDoc = (d: QueryDocumentSnapshot<DocumentData>): RemoteDoc => {
 export function firestoreRemote(): SyncRemote {
   const db = getFirestore();
   return {
-    push(collectionPath: string, docId: string, local: StampedDoc): Promise<StampedDoc> {
+    push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc> {
       const ref = doc(db, collectionPath, docId);
       return runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
         const remote = snap.exists() ? fromFirestore(snap.data() ?? {}) : StampedDocs.empty;
-        const merged = FieldMerge.merge(remote, local);
-        const write = FieldMerge.changes(remote, merged);
+        // A document that ends deleted keeps no content (privacy, 2026-12-02): Tombstones.forPush clears it here.
+        const { merged, write } = Tombstones.forPush(collectionPath, remote, local);
         if (!StampedDocs.isEmpty(write)) {
           const data = toFirestore(write);
+          // `_m` is always the server's own time (never this phone's): the sync clock learns the server's time from it.
           if (stampsModified(collectionPath)) data[MODIFIED_FIELD] = serverTimestamp();
+          hooks?.onWrite?.();
           tx.set(ref, data, { merge: true });
         }
         return merged;

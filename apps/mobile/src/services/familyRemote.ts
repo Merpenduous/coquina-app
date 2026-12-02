@@ -5,6 +5,8 @@
 import {
   FamilyException,
   FamilyLinks,
+  FamilyDelta,
+  FamilyDeltaCursors,
   FamilyRecipes,
   MealWishes,
   family as makeFamily,
@@ -22,7 +24,22 @@ import {
   type MealWish,
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, query, setDoc, updateDoc, where } from '@react-native-firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocsFromCache,
+  getFirestore,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+
+} from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 
 const WRITE_WAIT_MS = 4000;
@@ -113,7 +130,91 @@ async function settle(task: Promise<unknown>): Promise<void> {
   }
 }
 
-export function firestoreFamilyRemote(now: () => number = () => Date.now()): FamilyRemote {
+/**
+ * db review CP-4: a family collection read by `_m` (core family/familyDelta.ts, the website's delta.js). [onDocs] gets
+ * every document (id -> data) each time something changes. Whole the first time and every 30 days; otherwise
+ * Firestore's own cache on the phone plus the documents stamped at or after the last mark. Without [cursors] (tests),
+ * or for any other path, it is a plain whole-collection listener as before.
+ */
+function listenByStamp(
+  db: ReturnType<typeof getFirestore>,
+  path: string,
+  cursors: FamilyDeltaCursors | null,
+  now: () => number,
+  onDocs: (docs: ReadonlyMap<string, Record<string, unknown>>) => void,
+): () => void {
+  const col = collection(db, path);
+  let stopped = false;
+  const unsubs: (() => void)[] = [];
+  const stopAll = (): void => {
+    for (const u of unsubs.splice(0)) u();
+  };
+  const full = (): void => {
+    stopAll();
+    let fullAt: number | null = null;
+    unsubs.push(
+      onSnapshot(
+        col,
+        { includeMetadataChanges: true },
+        (snap) => {
+          if (stopped) return;
+          onDocs(new Map(snap.docs.map((d) => [d.id, (d.data() ?? {}) as Record<string, unknown>])));
+          if (cursors === null || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+          // The first answer from the server holds every document: the whole read is done.
+          fullAt ??= now();
+          const mark = FamilyDelta.newestStamp(snap.docs.map((d) => d.data()));
+          cursors.set(path, { s: mark?.s ?? 0, ns: mark?.ns ?? 0, n: snap.size, full: fullAt });
+        },
+        () => {},
+      ),
+    );
+  };
+  const plan = cursors !== null && FamilyDelta.isDeltaPath(path) ? FamilyDelta.planFor(cursors.get(path), now()) : { mode: 'full' as const };
+  if (plan.mode === 'full' || cursors === null) {
+    full();
+  } else {
+    const c = plan.cursor;
+    getDocsFromCache(col)
+      .then((cached) => {
+        if (stopped) return;
+        // Fewer documents here than the last read saw: the cache was cleared or trimmed. Read it whole.
+        if (cached.size < c.n) {
+          cursors.set(path, null);
+          full();
+          return;
+        }
+        const docs = new Map(cached.docs.map((d) => [d.id, (d.data() ?? {}) as Record<string, unknown>]));
+        let mark: { s: number; ns: number } | null = { s: c.s, ns: c.ns };
+        onDocs(new Map(docs));
+        // At or after the mark: the newest document seen comes again (one read), and nothing stamped in the same
+        // instant can be skipped.
+        unsubs.push(
+          onSnapshot(
+            query(col, where('_m', '>=', new Timestamp(c.s, c.ns))),
+            (snap) => {
+              if (stopped) return;
+              const changes = snap.docChanges().filter((x) => x.type !== 'removed');
+              for (const x of changes) docs.set(x.doc.id, (x.doc.data() ?? {}) as Record<string, unknown>);
+              if (changes.length > 0) onDocs(new Map(docs));
+              if (snap.metadata.fromCache) return;
+              mark = FamilyDelta.laterOf(mark, FamilyDelta.newestStamp(snap.docs.map((d) => d.data())));
+              cursors.set(path, { s: mark?.s ?? 0, ns: mark?.ns ?? 0, n: docs.size, full: c.full });
+            },
+            () => {},
+          ),
+        );
+      })
+      .catch(() => {
+        if (!stopped) full();
+      });
+  }
+  return () => {
+    stopped = true;
+    stopAll();
+  };
+}
+
+export function firestoreFamilyRemote(now: () => number = () => Date.now(), cursors: FamilyDeltaCursors | null = null): FamilyRemote {
   const db = getFirestore();
   return {
     listenFamily(uid, onFamily, onError): Closeable {
@@ -147,34 +248,26 @@ export function firestoreFamilyRemote(now: () => number = () => Date.now()): Fam
     },
 
     listenRecipes(familyId, onRecipes): Closeable {
-      const unsub = onSnapshot(
-        collection(db, `families/${familyId}/recipes`),
-        (snap) => {
-          const out = new Map<string, FamilyRecipe>();
-          for (const d of snap.docs) {
-            const r = FamilyRecipes.fromDoc(d.id, d.data() ?? {});
-            if (r !== null) out.set(d.id, r);
-          }
-          onRecipes(out);
-        },
-        () => {},
-      );
+      const unsub = listenByStamp(db, `families/${familyId}/recipes`, cursors, now, (docs) => {
+        const out = new Map<string, FamilyRecipe>();
+        for (const [id, data] of docs) {
+          const r = FamilyRecipes.fromDoc(id, data);
+          if (r !== null) out.set(id, r);
+        }
+        onRecipes(out);
+      });
       return { close: () => unsub() };
     },
 
     listenWishes(familyId, onWishes): Closeable {
-      const unsub = onSnapshot(
-        collection(db, `families/${familyId}/mealWishes`),
-        (snap) => {
-          const wishes: MealWish[] = [];
-          for (const d of snap.docs) {
-            const w = MealWishes.fromDoc(d.id, d.data() ?? {});
-            if (w !== null) wishes.push(w);
-          }
-          onWishes(wishes.sort((a, b) => b.wishedAt - a.wishedAt));
-        },
-        () => {},
-      );
+      const unsub = listenByStamp(db, `families/${familyId}/mealWishes`, cursors, now, (docs) => {
+        const wishes: MealWish[] = [];
+        for (const [id, data] of docs) {
+          const w = MealWishes.fromDoc(id, data);
+          if (w !== null) wishes.push(w);
+        }
+        onWishes(wishes.sort((a, b) => b.wishedAt - a.wishedAt));
+      });
       return { close: () => unsub() };
     },
 
@@ -277,13 +370,17 @@ export function firestoreFamilyRemote(now: () => number = () => Date.now()): Fam
 
     setAdvancedOff: (familyId, off) => settle(updateDoc(doc(db, 'families', familyId), { advancedOff: off })),
 
-    putRecipe: (familyId, r) => settle(setDoc(doc(db, `families/${familyId}/recipes`, r.id), FamilyRecipes.toDoc(r), { merge: true })),
+    // `_m`: readers ask for these by it (db review CP-4).
+    putRecipe: (familyId, r) => settle(setDoc(doc(db, `families/${familyId}/recipes`, r.id), { ...FamilyRecipes.toDoc(r), _m: serverTimestamp() }, { merge: true })),
 
     putWish(familyId, w, deleted = false) {
       const at = now();
-      const fields: Record<string, unknown> = deleted ? { isDeleted: true } : { ...MealWishes.fields(w), isDeleted: false };
+      // A removal keeps no content (privacy, 2026-12-02): every field but the id is cleared with the same stamp.
+      const fields: Record<string, unknown> = deleted
+        ? { ...Object.fromEntries(Object.keys(MealWishes.fields(w)).filter((k) => k !== 'id').map((k) => [k, null])), isDeleted: true }
+        : { ...MealWishes.fields(w), isDeleted: false };
       // Per-field last write wins, like personal sync: each field carries its own stamp in _ts.
-      const data = { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((k) => [k, at])) };
+      const data = { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((k) => [k, at])), _m: serverTimestamp() };
       return settle(setDoc(doc(db, `families/${familyId}/mealWishes`, w.id), data, { merge: true }));
     },
   };

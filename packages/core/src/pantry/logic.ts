@@ -247,6 +247,15 @@ export const SpiceStarter = {
   },
 
   /**
+   * The shelf only when the name says it plainly (the starter lists, or a seasoning-type word), else null. Clean up
+   * pantry (pantryCleanUp.ts) moves a seasoning off a cold or fresh shelf on this ("Montreal Chicken Seasoning" in Fridge).
+   */
+  confidentCategoryOf(name: string): PantryCategory | null {
+    const lower = kotlinLowercase(kotlinTrim(name));
+    return starterCategory(lower) ?? seasoningCategory(lower);
+  },
+
+  /**
    * The answer categoryOf gave before 2026-12-01 (starter lists, then the aisle guess alone). "Fix categories" proposes
    * a move only for an item still where this put it, so a shelf the person chose by hand is never touched.
    */

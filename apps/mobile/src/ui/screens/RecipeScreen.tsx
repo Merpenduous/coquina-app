@@ -3,7 +3,7 @@
 import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
-import { SimplifyPrep } from '@coquina/core';
+import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
@@ -131,9 +131,14 @@ export function RecipeScreen({
   const madeItHidden = hiddenFeatures.has('madeIt');
   const hiddenLab = hiddenFeatures.has('cookingLab') || madeItHidden;
   const remembered = strengthOf(useStateFlow(data.settings.simplifyStrength));
-  const adaptOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff)).has('adapt');
+  const advancedOff = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff));
+  const adaptOff = advancedOff.has('adapt');
+  // Experience > Advanced features > "Simplify and standardize" off hides Simplify and Standardize here, as Adapt's own
+  // switch hides Adapt; saved simplified steps can still be shown, as with Advanced features off.
+  const simplifyOn = advanced && !advancedOff.has('simplify');
   const [servings, setServings] = useState<number | null>(null);
-  const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
+  // The recipe page's photo: the medium thumbnail (768 px) when it is downloaded, not the original (2026-12-02).
+  const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
   // Todd 2026-12-01 (item 5): after a Simplify, Keep or Undo; Undo brings back the steps it replaced (null = none).
@@ -401,7 +406,7 @@ export function RecipeScreen({
                 </Text>
               </Pressable>
             )}
-            {advanced && family === null && standardize !== null && recipe.ingredients.length > 0 && (
+            {simplifyOn && family === null && standardize !== null && recipe.ingredients.length > 0 && (
               standardizing ? <ActivityIndicator color={t.primary} /> : (
                 <Pressable
                   onPress={stdUndo !== null ? undoStandardized : runStandardize}
@@ -434,13 +439,13 @@ export function RecipeScreen({
 
           <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
-            {!advanced && recipe.simplifiedSteps !== null && (
+            {!simplifyOn && recipe.simplifiedSteps !== null && (
               <Pressable onPress={() => setSimplified(!simplified)} accessibilityRole="switch" accessibilityState={{ checked: simplified }}>
                 <Text style={{ color: t.primary }}>{simplified ? 'Show original' : 'Show simplified'}</Text>
               </Pressable>
             )}
           </View>
-          {advanced && (
+          {simplifyOn && (
             <Pressable
               onLongPress={() => { if (!simplifying) setMenu(true); }}
               accessibilityHint="Long press to pick how hard to simplify"
@@ -468,7 +473,7 @@ export function RecipeScreen({
               {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </Pressable>
           )}
-          {advanced && undo !== null && simplified && !simplifying && (
+          {simplifyOn && undo !== null && simplified && !simplifying && (
             <View style={[styles.undoBar, { backgroundColor: t.surfaceContainer }]}>
               <Text style={{ color: t.onSurface, flex: 1 }}>
                 {undo.prev === null ? 'Keep the simplified steps?' : 'Keep the new steps, or go back to the last ones?'}
@@ -481,7 +486,7 @@ export function RecipeScreen({
               </Pressable>
             </View>
           )}
-          {advanced && <GetActionsButton />}
+          {simplifyOn && <GetActionsButton />}
           <SimplifyMenu visible={menu} remembered={remembered} onPick={pickStrength} onShowSaved={showSaved} onClose={() => setMenu(false)} />
           {recipe.simplifiedSteps !== null && (
             <SimplifyCompare
@@ -492,7 +497,7 @@ export function RecipeScreen({
               onClose={() => setCompare(false)}
             />
           )}
-          {advanced && simplified && recipe.simplifiedSteps !== null && safety !== null && (
+          {simplifyOn && simplified && recipe.simplifiedSteps !== null && safety !== null && (
             <ReportAnswerButton safety={safety} signedIn={data.auth.signedInUser.value !== null} kind="simplify" answer={() => (recipe.simplifiedSteps ?? []).map((s) => s.text).join('\n')} />
           )}
           {/* Todd (2026-11-30): "Go further" (one more use per pass) is gone: pick Aggressive or Ruthless in the menu, one use. */}

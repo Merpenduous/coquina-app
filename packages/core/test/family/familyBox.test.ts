@@ -433,3 +433,14 @@ test('every filter gives the same answer for My box, a family box and a group bo
   expect(run(mine, [RecipeFilters.byCourse('LUNCH')])).toEqual(['1', '3']);
   for (const text of ['stew', 'onion', 'wrap']) expect(run(family, [], text)).toEqual(run(mine, [], text));
 });
+
+test('entriesOfDocs: old numbered parts and v 4 buckets alike, one entry per id, a split marker adds nothing', () => {
+  const docs = [
+    { part: 0, entries: [{ i: 'a1', t: 'Soup', by: 'bob' }, { i: 'b2', t: ' ' }] },
+    { bucket: '', split: true, entries: [], v: 4 },
+    { bucket: 'a', entries: [{ i: 'a1', t: 'Soup', by: 'bob' }, { i: 'a9', t: 'Pie' }], v: 4 },
+    null,
+    { nothing: true },
+  ];
+  expect(FamilyBoxLists.entriesOfDocs(docs).map((e) => e.i)).toEqual(['a1', 'a9']);
+});

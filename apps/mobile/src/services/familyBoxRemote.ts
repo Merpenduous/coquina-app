@@ -1,7 +1,7 @@
 // Standalone family box on Firestore (core family/familyBox.ts): the titles at families/{fid}/familyBoxIndex, and the
 // callables in Merpenduous/coquina firebase/functions/familyRecipes.js for everything else (add, remove, one recipe,
 // copy all). The family's recipes themselves are never read straight from Firestore by a phone.
-import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe, TidyRecords } from '@coquina/core';
+import { base64Bytes, FamilyBoxLists, type AddOutcome, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe, TidyRecords } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
@@ -35,18 +35,9 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
     listenIndex(familyId, onEntries): Closeable {
       const unsub = onSnapshot(
         collection(db, `families/${familyId}/familyBoxIndex`),
-        (snap) => {
-          const out: BoxEntry[] = [];
-          for (const d of snap.docs) {
-            const es = d.data()?.['entries'];
-            if (!Array.isArray(es)) continue;
-            for (const e of es) {
-              const x = FamilyBoxLists.entryFrom(e);
-              if (x !== null) out.push(x);
-            }
-          }
-          onEntries(out);
-        },
+        // Firestore sends only the index docs that changed (one bucket per edit since index v 4); the rest come from
+        // the listener's cache.
+        (snap) => onEntries(FamilyBoxLists.entriesOfDocs(snap.docs.map((d) => d.data()))),
         // Left the family meanwhile: the rules stop the read.
         () => onEntries([]),
       );
@@ -137,16 +128,19 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
     },
 
     // Family box photos to show (familyBoxPhotos, up to 12 a call): {h, b} a stored JPEG, {u} a website photo.
-    async fetchPhotos(familyId, ids) {
-      const d = await call('familyBoxPhotos', { familyId, ids: [...ids] });
+    // size (2026-12-02): a grid asks 'small', the recipe page 'medium'; a server that has that WebP thumbnail answers
+    // {h, b, z: size}, one from before (or a thumbnail not made yet) the original JPEG as always.
+    async fetchPhotos(familyId, ids, size) {
+      const d = await call('familyBoxPhotos', size === undefined ? { familyId, ids: [...ids] } : { familyId, ids: [...ids], size });
       const raw = d['photos'] !== null && typeof d['photos'] === 'object' ? (d['photos'] as Record<string, unknown>) : {};
       const out: Record<string, FamilyPhoto> = {};
       for (const id of ids) {
-        const p = raw[id] as { h?: unknown; b?: unknown; u?: unknown } | undefined;
+        const p = raw[id] as { h?: unknown; b?: unknown; u?: unknown; z?: unknown } | undefined;
         if (typeof p?.u === 'string') out[id] = { url: p.u };
         else if (typeof p?.b === 'string') {
           try {
-            out[id] = { jpeg: base64Bytes(p.b), hash: typeof p.h === 'string' ? p.h : '' };
+            const hash = typeof p.h === 'string' ? p.h : '';
+            out[id] = p.z === 'small' || p.z === 'medium' ? { jpeg: base64Bytes(p.b), hash, size: p.z } : { jpeg: base64Bytes(p.b), hash };
           } catch {
             // not a photo
           }

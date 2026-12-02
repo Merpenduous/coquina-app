@@ -6,8 +6,24 @@
 // ordinary public search links. There is no injected script, no onMessage, no automated click, nothing reads the page,
 // and the person signs in to the retailer on the retailer's own page (Coquina never sees it). So the wording never
 // promises prices or what is in the cart: "Added" is the person's word for it.
-import { STEP_SHOP_SITES, StepShop, navigationFor, stepShopStops, type GroceryItem, type StepShopChain, type StepShopTrip } from '@coquina/core';
-import { useRef, useState, type ComponentType, type RefAttributes } from 'react';
+//
+// Azure Standard (Todd 2026-12-02: "make sure user is logged in"): the trip starts with a sign-in check that looks only
+// at which address the panel is on (core AzureGate: Azure's account page stays put when signed in and moves to its
+// sign-in page when not). Signed out, the first step is Azure's own sign-in page, going on to item 1's search, with
+// "I'm signed in, start shopping". The password is typed into Azure's page; Coquina never reads, keeps or fills it.
+import {
+  AzureGate,
+  AzureSignIn,
+  STEP_SHOP_SITES,
+  StepShop,
+  navigationFor,
+  stepShopStops,
+  type AzureGatePhase,
+  type GroceryItem,
+  type StepShopChain,
+  type StepShopTrip,
+} from '@coquina/core';
+import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
@@ -44,9 +60,25 @@ export function StepShopScreen({
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
   const [canBack, setCanBack] = useState(false);
+  const [gate, setGate] = useState<AzureGatePhase>(() => AzureGate.start(chain));
+  // Bumped to load the item's search again after a sign-in partway through (a new panel; Azure's cookies stay).
+  const [reloads, setReloads] = useState(0);
+  const lastUrl = useRef<string | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const web = useRef<WebHandle>(null);
   const stop = stops[trip.index];
   const added = StepShop.addedItems(trip, stops);
+  const signingIn = gate !== 'shopping';
+
+  // The check never hangs: after CHECK_TIMEOUT_MS it shows the sign-in step, where the person can go on.
+  useEffect(() => {
+    if (gate !== 'checking') return undefined;
+    const t = setTimeout(() => setGate((g) => AzureGate.timedOut(g)), AzureSignIn.CHECK_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [gate]);
+  useEffect(() => () => {
+    if (settle.current !== null) clearTimeout(settle.current);
+  }, []);
 
   if (stop === undefined) {
     return (
@@ -56,6 +88,16 @@ export function StepShopScreen({
       </View>
     );
   }
+
+  // The address the panel is on, from every page change (Azure's in-page moves too). Only the address: nothing on the page.
+  const onAddress = (url: string): void => {
+    const previous = lastUrl.current;
+    if (url === previous) return;
+    lastUrl.current = url;
+    if (chain !== 'azure') return;
+    if (gate !== 'shopping') setGate((g) => AzureGate.onPage(g, url));
+    else if (AzureGate.backToSearch(previous, url)) setReloads((n) => n + 1);
+  };
 
   const finish = (mark: boolean): void => {
     if (mark && added.length > 0) onMarkBought(added);
@@ -68,10 +110,16 @@ export function StepShopScreen({
       <View style={[styles.step, { borderBottomColor: t.outlineVariant }]}>
         <View style={{ flex: 1 }}>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '600' }}>
-            {trip.done ? 'All the way through' : `Item ${trip.index + 1} of ${stops.length}`}
+            {signingIn ? 'Before you start' : trip.done ? 'All the way through' : `Item ${trip.index + 1} of ${stops.length}`}
           </Text>
           <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '700' }} numberOfLines={2}>
-            {trip.done ? `${added.length} of ${stops.length} added on ${site.site}` : stop.item.name}
+            {gate === 'checking'
+              ? AzureSignIn.text.checking
+              : gate === 'signIn'
+                ? AzureSignIn.text.signIn
+                : trip.done
+                  ? `${added.length} of ${stops.length} added on ${site.site}`
+                  : stop.item.name}
           </Text>
         </View>
         <Pressable
@@ -91,10 +139,12 @@ export function StepShopScreen({
         {loading && <View style={{ height: 3, width: `${Math.max(progress, 0.05) * 100}%`, backgroundColor: t.primary }} />}
       </View>
       <View style={styles.fill}>
-        {/* A plain page load of the retailer's public search link: no injected script, no messages back. */}
+        {/* A plain page load of the retailer's public search link (or, first, Azure's account or sign-in page): no
+            injected script, no messages back. */}
         <WebView
+          key={`panel-${reloads}`}
           ref={web}
-          source={{ uri: stop.url }}
+          source={{ uri: AzureGate.pageUrl(gate, stops[0]!.url) ?? stop.url }}
           javaScriptEnabled
           domStorageEnabled
           thirdPartyCookiesEnabled
@@ -113,15 +163,28 @@ export function StepShopScreen({
             setProgress(0);
           }}
           onLoadProgress={(e) => setProgress(e.nativeEvent.progress)}
-          onLoadEnd={() => {
+          onLoadEnd={(e) => {
             setLoading(false);
             setProgress(1);
+            if (gate !== 'checking') return;
+            // Signed out, Azure's account page has moved to sign-in before it finishes loading; still there a moment
+            // later means signed in.
+            const url = lastUrl.current ?? e.nativeEvent.url;
+            if (settle.current !== null) clearTimeout(settle.current);
+            settle.current = setTimeout(() => setGate((g) => AzureGate.settled(g, lastUrl.current ?? url)), AzureSignIn.SETTLE_MS);
           }}
-          onNavigationStateChange={(n) => setCanBack(n.canGoBack)}
+          onNavigationStateChange={(n) => {
+            setCanBack(n.canGoBack);
+            onAddress(n.url);
+          }}
         />
       </View>
       <View style={[styles.actions, { borderTopColor: t.outlineVariant, backgroundColor: t.background }]}>
-        {trip.done ? (
+        {signingIn ? (
+          <View style={{ flex: 1 }}>
+            <Button label={AzureSignIn.text.start} onPress={() => setGate(AzureGate.confirm())} />
+          </View>
+        ) : trip.done ? (
           <View style={{ gap: space.sm, flex: 1 }}>
             <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>
               {added.length === 0 ? `Check out on ${site.site} when you're ready.` : `Check out on ${site.site} when you're ready. Mark the ${added.length === 1 ? 'item' : `${added.length} items`} you added as bought?`}

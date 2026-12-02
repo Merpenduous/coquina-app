@@ -12,7 +12,13 @@
 //   who each synced row belongs to; a different account signing in clears the previous account's synced rows. Another
 //   account's queued `users/{A}/...` writes are parked, never deleted, and pushed when A signs in again.
 // - Delta sync (1.0.36): pushes stamp `_m` and each listener reads only documents with `_m` past that collection's
-//   cursor, with a full read when there is no cursor, once a day, and on Sync now.
+//   cursor, with a full read when there is no cursor, every 30 days (SyncCursors.FULL_EVERY), and on Sync now.
+// - Deletes keep no content (2026-12-02): a push that leaves a document deleted clears it (sync/tombstones.ts); a push
+//   that revives one sends this phone's whole row back; a collection unread for 90 days is re-read whole, dropping
+//   what the server purged, before anything is pushed to it (reconcile).
+// - Sync clock (SY-1, sync/syncClock.ts): every document read feeds the clock: its `_m` (the server's time) tells the
+//   clock how far off this phone's clock is, its latest `_ts` is remembered per document (sync_seen) so the next local
+//   edit of it is stamped after it, and nearby stamps move the clock forward (HLC receive).
 //
 // Differences from Dart: the database is synchronous here, so applying a remote document is one synchronous
 // transaction (Dart's apply lock is the JavaScript event loop); pushes and reads are the only awaits.
@@ -28,7 +34,9 @@ import { kx, KxNull, type JsonElement } from '../kotlin/jsonElement';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { SettingsStore } from '../settings/settingsStore';
 import { FieldMerge, StampedDocs, type StampedDoc } from './fieldMerge';
-import { LocalPhotoMemory, NoSyncScheduler, SyncCursors, type ListenHandle, type RemoteDoc, type SyncRemote, type SyncScheduler } from './syncSupport';
+import { LocalPhotoMemory, NoSyncScheduler, SyncCursors, type ListenHandle, type PushHooks, type RemoteDoc, type SyncRemote, type SyncScheduler } from './syncSupport';
+import { SyncSeen } from '../data/syncSeen';
+import { SyncClockLimits, type SyncClock } from './syncClock';
 
 export type SyncProblemSource = 'push' | 'pull' | 'listen';
 export interface SyncProblem {
@@ -89,6 +97,11 @@ export class FirestoreSyncService implements SyncService {
   private readonly clock: Clock;
   private readonly scheduler: SyncScheduler;
   private readonly photoMemory: LocalPhotoMemory;
+  private readonly syncClock: SyncClock | null;
+  private readonly seen: SyncSeen;
+  /** "path/doc" -> this phone's own write in flight: the wall time it was sent and the stamps it carried, until its
+   * echo (a copy with those stamps or newer) is read back, which bounds the clock's offset from above. */
+  private readonly ownWrites = new Map<string, { sent: number; ts: ReadonlyMap<string, number> }>();
 
   constructor(
     private readonly db: RecipeDatabase,
@@ -106,9 +119,13 @@ export class FirestoreSyncService implements SyncService {
       family?: StateFlow<string | null>;
       /** Whether the person's OWN collections sync (their pack). */
       personal?: StateFlow<boolean>;
+      /** SY-1: the app's sync clock (DataContainer.syncClock), fed with what the server says. */
+      syncClock?: SyncClock;
     } = {},
   ) {
     this.clock = o.clock ?? (() => Date.now());
+    this.syncClock = o.syncClock ?? null;
+    this.seen = new SyncSeen(db);
     this.scheduler = o.scheduler ?? NoSyncScheduler;
     this.photoMemory = o.photoMemory ?? new LocalPhotoMemory(null, null);
     this.store = new LocalSyncStore(db);
@@ -396,6 +413,10 @@ export class FirestoreSyncService implements SyncService {
         this.clearProblem('push');
         return true;
       }
+      // A collection not read whole for a long time may hold documents the server has purged since (deleted long
+      // ago): read it whole first, or a queued write could bring one back (privacy, 2026-12-02). Offline or refused:
+      // the writes wait.
+      for (const [, path] of this.routes(u)) if (!(await this.ensureFresh(path, u))) return false;
       this.syncing = true;
       this.publish();
       let parkedAny = false;
@@ -437,10 +458,32 @@ export class FirestoreSyncService implements SyncService {
               this.db.syncOutbox.delete(ids);
               continue;
             }
+            const table = SyncCollections.fromPath(collection);
+            const rowBefore = table === null ? null : this.store.row(table, docId);
             let merged: StampedDoc;
+            const flight = `${collection}/${docId}`;
+            const sent = this.syncClock?.wallNow() ?? null;
             try {
-              merged = await r.push(collection, docId, local);
+              const hooks = (pushed: StampedDoc): PushHooks => ({
+                onWrite: () => {
+                  if (sent === null) return;
+                  // An echo later than the clock's window is not used anyway: forget writes never read back.
+                  for (const [k, w] of this.ownWrites) if (sent - w.sent > SyncClockLimits.ECHO_WINDOW_MS) this.ownWrites.delete(k);
+                  this.ownWrites.set(flight, { sent, ts: pushed.ts });
+                },
+              });
+              merged = await r.push(collection, docId, local, hooks(local));
+              // The push revived a document someone deleted (an edit newer than the delete). The delete cleared its
+              // content on the server, so the rest of it comes from this phone's row (privacy, 2026-12-02). It goes at
+              // the revive's own stamp (the edit's, already made by the sync clock): no new stamp is needed, and equal
+              // stamps carry equal values for the fields the edit touched.
+              const at = rowBefore !== null && !rowBefore.deleted ? FirestoreSyncService.revivedAt(local, merged) : null;
+              if (at !== null) {
+                const whole = StampedDocs.stamped(SyncMappers.withoutLocalPhoto(collection, fieldsWithout(rowBefore!.fields, SyncMappers.PHOTO_REF)), at);
+                merged = await r.push(collection, docId, whole, hooks(whole));
+              }
             } catch (e) {
+              this.ownWrites.delete(flight);
               this.problem = this.problemFor(r, e, 'push');
               if (!r.isNonTransient(e)) return false; // will retry
               parked.add(key);
@@ -555,6 +598,7 @@ export class FirestoreSyncService implements SyncService {
   /** applyRemote for a whole snapshot, APPLY_BATCH documents to a transaction. A batch that fails is applied one
    * document at a time; the first failure is returned. */
   private applyAll(collectionPath: string, docs: readonly RemoteDoc[]): unknown {
+    this.feedClock(collectionPath, docs);
     let failed: unknown = null;
     for (let i = 0; i < docs.length; i += APPLY_BATCH) {
       const batch = docs.slice(i, i + APPLY_BATCH);
@@ -575,6 +619,27 @@ export class FirestoreSyncService implements SyncService {
     return failed;
   }
 
+  /** SY-1: each document's `_m` is the server's time at its last write. Read now, it says this phone's clock is at least
+   * that far on; this phone's own write read back also says at most how far (see SyncClock). */
+  private feedClock(collectionPath: string, docs: readonly RemoteDoc[]): void {
+    const clock = this.syncClock;
+    if (clock === null) return;
+    const received = clock.wallNow();
+    for (const d of docs) {
+      if (d.modifiedMicros === null) continue;
+      const m = d.modifiedMicros / 1000;
+      const key = `${collectionPath}/${d.id}`;
+      const own = this.ownWrites.get(key);
+      // Only a copy holding this phone's stamps (or newer) is that write's echo: an older copy (a cache) is not.
+      if (own !== undefined && [...own.ts].every(([f, t]) => StampedDocs.tsOf(d.doc, f) >= t)) {
+        this.ownWrites.delete(key);
+        clock.sawOwnWrite(m, own.sent, received);
+      } else {
+        clock.sawServerTime(m, received);
+      }
+    }
+  }
+
   /** Read, merge and write as one step: a local edit can't land between the read and the write. */
   private applyInTransaction(collectionPath: string, docId: string, remoteDoc: StampedDoc): void {
     const c = SyncCollections.fromPath(collectionPath);
@@ -591,12 +656,24 @@ export class FirestoreSyncService implements SyncService {
     if (owner === null) return;
     // A copy read earlier can come up after a newer one: a document's latest change only ever moves forward.
     const change = StampedDocs.lastChange(remoteDoc);
+    // SY-1: the next local edit of this document is stamped after this (sync_seen), and the clock hears of it.
+    this.seen.note(collectionPath, docId, change);
+    this.syncClock?.observe(change);
     const key = `${collectionPath}/${docId}`;
     if (change < (this.newest.get(key) ?? 0)) return;
     this.newest.set(key, change);
     const pending = this.store.outboxFor(collectionPath, docId);
-    const merged = FieldMerge.merge(remoteDoc, FieldMerge.coalesce(pending));
+    let merged = FieldMerge.merge(remoteDoc, FieldMerge.coalesce(pending));
     const local = this.store.row(c, docId);
+    // This phone's queued edit is newer than someone's delete, so the document lives on; the delete cleared its content
+    // on the server, so this phone's row is the content: it stays here and is queued to go back up (privacy, 2026-12-02).
+    if (local !== null && !local.deleted && pending.length > 0 && StampedDocs.isDeleted(remoteDoc) && !StampedDocs.isDeleted(merged)) {
+      const at = StampedDocs.tsOf(merged, FieldMerge.deleted);
+      const whole = SyncMappers.withoutLocalPhoto(collectionPath, fieldsWithout(local.fields, SyncMappers.PHOTO_REF));
+      this.outbox.enqueue(collectionPath, docId, whole, at);
+      merged = FieldMerge.merge(merged, StampedDocs.stamped(whole, at));
+      pending.push([whole, at]);
+    }
     const plain = fieldsWithout(FieldMerge.applyTo(local?.fields ?? new Map(), merged).content, FieldMerge.deleted);
     let overlaid: ReadonlyMap<string, JsonElement> = plain;
     if (c === 'RECIPES') {
@@ -624,6 +701,66 @@ export class FirestoreSyncService implements SyncService {
     if (this.store.write(c, docId, normalized, { deleted, updatedAt, pendingSync: pending.length > 0 })) this.markOwned(c, docId, owner);
   }
 
+  /** When pushing local revived a deleted document, the stamp it was revived at (FieldMerge's revive stamps isDeleted
+   * false with the newest edit, which is local's newest), else null. local never carries isDeleted itself here. */
+  static revivedAt(local: StampedDoc, merged: StampedDoc): number | null {
+    if (local.fields.has(FieldMerge.deleted) || StampedDocs.isDeleted(merged) || !merged.fields.has(FieldMerge.deleted)) return null;
+    const at = StampedDocs.tsOf(merged, FieldMerge.deleted);
+    return at === StampedDocs.lastChange(local) ? at : null;
+  }
+
+  /** Is path's table due a re-read before anything is pushed? Only when its last whole read is known and older than
+   * SyncCursors.RECONCILE_AFTER: the server hard-deletes tombstones PURGE_AFTER_DAYS (180) after the delete, so a phone
+   * that read the collection whole within 90 days has seen every tombstone the server could have purged since. */
+  isStale(path: string): boolean {
+    if (SyncCollections.fromPath(path) === null) return false;
+    const full = this.cursors.of(path)?.full ?? null;
+    return full !== null && this.clock() - full >= SyncCursors.RECONCILE_AFTER;
+  }
+
+  private readonly reconciling = new Map<string, Promise<boolean>>();
+
+  /** True when path is fresh enough to push to (see isStale), re-reading it whole first when it is not. */
+  ensureFresh(path: string, u: string): Promise<boolean> {
+    if (!this.isStale(path)) return Promise.resolve(true);
+    const running = this.reconciling.get(path);
+    if (running !== undefined) return running;
+    const p = this.reconcile(path, u).finally(() => this.reconciling.delete(path));
+    this.reconciling.set(path, p);
+    return p;
+  }
+
+  /** Reads path whole from the server and applies it. A row this phone had synced (sync_owned) that the server no
+   * longer has was deleted long ago and purged: it is marked deleted here, and anything queued for it is dropped, so it
+   * can't come back. Rows never sent (not owned) are new and stay. False = couldn't read now. */
+  private async reconcile(path: string, u: string): Promise<boolean> {
+    const c = SyncCollections.fromPath(path);
+    const r = this.remote;
+    if (c === null || r === null) return false;
+    const startedAt = this.clock();
+    let docs: RemoteDoc[];
+    try {
+      docs = await r.fetchFromServer(path);
+    } catch (e) {
+      this.problem = this.problemFor(r, e, 'pull');
+      return false;
+    }
+    if (this.uid.value !== u || this.tablePaths.get(c) !== undefined && this.tablePaths.get(c) !== path) return false;
+    if (this.applyAll(path, docs) !== null) return false;
+    const there = new Set(docs.map((d) => d.id));
+    this.db.transaction(() => {
+      for (const [id, row] of this.store.allRows(c)) {
+        if (there.has(id) || row.deleted || this.db.syncOutbox.isOwned(SyncCollections.table(c), id) === 0) continue;
+        this.outbox.dropQueued(path, id);
+        this.store.write(c, id, row.fields, { deleted: true, updatedAt: row.updatedAt, pendingSync: false });
+      }
+    });
+    let max: number | null = null;
+    for (const d of docs) if (d.modifiedMicros !== null && (max === null || d.modifiedMicros > max)) max = d.modifiedMicros;
+    this.cursors.advance(path, max, startedAt);
+    return true;
+  }
+
   private markOwned(c: SyncCollection, docId: string, owner: string): void {
     this.db.syncOutbox.markOwned([{ tableName: SyncCollections.table(c), docId, uid: owner }]);
   }
@@ -640,6 +777,8 @@ export class FirestoreSyncService implements SyncService {
     this.noteRoutes(u);
     const gen = this.listenGen;
     for (const [, path] of this.routes(u)) {
+      // Long unread (see isStale): also read it whole once to drop what the server has purged meanwhile.
+      if (this.isStale(path)) void this.ensureFresh(path, u);
       const plan = this.cursors.plan(path, this.clock());
       const startedAt = this.clock();
       let failedSinceLastServer = false;
@@ -707,6 +846,7 @@ export class FirestoreSyncService implements SyncService {
     this.cursors.forgetAll();
     return this.drainLock.withLock(() => {
       this.newest.clear();
+      this.ownWrites.clear();
       return block();
     });
   }

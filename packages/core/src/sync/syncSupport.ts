@@ -16,14 +16,20 @@ export interface RemoteDoc {
   readonly modifiedMicros: number | null;
 }
 
+export interface PushHooks {
+  readonly onWrite?: () => void;
+}
+
 export interface ListenHandle {
   close(): void;
 }
 
 /** Kotlin `interface SyncRemote`: the server side of sync (Firestore in the app, a fake in tests). */
 export interface SyncRemote {
-  /** Merges local into collectionPath/docId atomically with per-field last-write-wins and returns the merged doc. */
-  push(collectionPath: string, docId: string, local: StampedDoc): Promise<StampedDoc>;
+  /** Merges local into collectionPath/docId atomically with per-field last-write-wins and returns the merged doc.
+   * hooks.onWrite (optional, SY-1): called when the push decides to write (and so stamps `_m` with the server's time),
+   * before the commit; the sync clock then takes that write's echo as evidence of the server's time. */
+  push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc>;
   /** Every document in the collection, once (the local cache answers when offline). */
   fetch(collectionPath: string): Promise<RemoteDoc[]>;
   /** Like fetch but from the server only: throws when offline. */
@@ -67,6 +73,11 @@ export class SyncCursors {
    * website; nothing on the server writes these collections), so it only catches a document from a very old app.
    * Was one day (Flutter): with 2,500 recipes, 2,500 reads a day for each person, the largest read cost at scale. */
   static readonly FULL_EVERY = 30 * 24 * 60 * 60 * 1000;
+  /** Privacy (2026-12-02): the server hard-deletes a tombstone 180 days after the delete (coquina
+   * firebase/functions/lib/tombstones.js PURGE_AFTER_DAYS). A collection last read whole longer ago than this is read
+   * whole again, dropping rows the server no longer has, before anything is pushed to it (FirestoreSyncService
+   * reconcile): half the purge age, so clocks and timing have 90 days of margin. */
+  static readonly RECONCILE_AFTER = 90 * 24 * 60 * 60 * 1000;
   static readonly OVERLAP_MICROS = 1;
   private byPath = new Map<string, SyncCursor>();
   private loaded = false;

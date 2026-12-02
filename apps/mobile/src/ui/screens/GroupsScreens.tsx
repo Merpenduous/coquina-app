@@ -14,6 +14,7 @@ import {
   ContentReports,
   GroupResults,
   countByAdder,
+  OwnerTransfer,
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
@@ -50,6 +51,8 @@ import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
+import { MAKE_OWNER_MENU_WIDTH, MakeOwnerMenu } from '../makeOwnerMenu';
+import { makeOwner } from '../../services/groupOwner';
 import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
@@ -111,11 +114,13 @@ const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 
 /** A Friend Group (2026-12-01): its recipes are a box in Recipes; here are its invite, members, rename and leave.
  * No advanced-feature switches and no approval queue: nobody limits anyone in a friend group. */
-export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenBox }: {
+export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenBox, sharedMarks = null }: {
   friendGroups: FriendGroupsService;
   auth: AuthService;
   groupId: string;
   onBack: () => void;
+  /** Your own marks on the box's recipes, carried onto the copies "Copy, then leave" makes. */
+  sharedMarks?: SharedMarks | null;
   /** Recipes, showing this group's box. */
   onOpenBox: (boxId: string) => void;
 }) {
@@ -195,12 +200,15 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
         {/* Todd (2026-12-02): the recipes each member added, in one column every member lines up in. */}
         <MemberTable
           counts={memberCounts}
-          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          actionsWidth={(f) => MAKE_OWNER_MENU_WIDTH + space.md + MEMBER_REMOVE_WIDTH * f}
           members={g.family.members.map((m) => ({
             uid: m.uid,
             name: m.uid === user.uid ? `${m.name} (you)` : m.name,
-            badge: m.uid === g.ownerUid ? ' · started it' : null,
+            badge: m.uid === g.ownerUid ? ' · owner' : null,
             actions: iStarted && m.uid !== user.uid && (
+              <>
+              {/* Todd (2026-12-02): the owner hands the group to someone else. */}
+              <MakeOwnerMenu kind="friends" name={m.name} disabled={busy} onConfirm={() => void run(() => makeOwner('friends', g.id, m.uid), OwnerTransfer.done(m.name))} />
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, 'They keep their own account and recipes, and can be invited back later.', 'Remove', () => void run(() => friendGroups.leave(g.id, m.uid), `${m.name} was removed.`))}
                 accessibilityRole="button"
@@ -208,6 +216,7 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
               >
                 <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
+              </>
             ),
           }))}
         />
@@ -238,7 +247,30 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
                 ? "You're the last one in it, so the group and its shared recipe box are deleted. Copies you pulled into My box stay."
                 : "You'll stop seeing its shared box. Your own recipes stay in My box, and you can be invited back.",
               'Leave',
-              () => void run(() => friendGroups.leave(g.id), undefined, onBack),
+              () => {
+                // As the family's Leave (and the website's): one chance to copy the group's recipes into your own box.
+                const leave = (): void => void run(() => friendGroups.leave(g.id), undefined, onBack);
+                if (boxCount === 0) return leave();
+                Alert.alert(
+                  'Copy the group recipes first?',
+                  `The group box has ${boxCount} ${boxCount === 1 ? 'recipe' : 'recipes'}. Copy them into your own box before you leave? Ones you already have are skipped; photos don't come along. This is your only chance.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Just leave', style: 'destructive', onPress: leave },
+                    {
+                      text: 'Copy, then leave',
+                      onPress: () =>
+                        void run(async () => {
+                          // Each copy as it stands, with its Tidy up flags and your own marks on it, as the family's.
+                          const n = await g.box.copyAll((k) => setMessage(`Copying… ${k} so far`), (id) => sharedMarks?.marks.value.get(SharedMarkKeys.family(g.id, id)) ?? null);
+                          await friendGroups.leave(g.id);
+                          // This screen closes once you've left, so the count comes as an alert.
+                          Alert.alert(`You left ${name}`, `Copied ${n} ${n === 1 ? 'recipe' : 'recipes'} into your box.`);
+                        }, undefined, onBack),
+                    },
+                  ],
+                );
+              },
             )
           }
         />
@@ -666,12 +698,24 @@ export function GroupDetailScreen({
         {/* Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in. */}
         <MemberTable
           counts={memberCounts}
-          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          actionsWidth={(f) => MAKE_OWNER_MENU_WIDTH + space.md + MEMBER_REMOVE_WIDTH * f}
           members={Groups.sortedMembers(g).map((m) => ({
             uid: m.uid,
             name: m.uid === user.uid ? `${m.name} (you)` : m.name,
             badge: m.role === 'OWNER' ? ' (owner)' : null,
             actions: owner && m.uid !== user.uid && (
+              <>
+              {/* Todd (2026-12-02): the owner hands the group to someone else, and can then leave it. */}
+              <MakeOwnerMenu
+                kind="class"
+                name={m.name}
+                onConfirm={() =>
+                  void makeOwner('class', g.id, m.uid).then(
+                    () => setMessage(OwnerTransfer.done(m.name)),
+                    (e: unknown) => setMessage(e instanceof Error ? e.message : "That didn't work. Try again."),
+                  )
+                }
+              />
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', () => void run(groups.removeMember(g.id, m.uid)))}
                 accessibilityRole="button"
@@ -679,6 +723,7 @@ export function GroupDetailScreen({
               >
                 <Text style={{ color: t.error }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
+              </>
             ),
           }))}
         />
@@ -694,7 +739,7 @@ export function GroupDetailScreen({
           ))}
         {owner ? (
           g.members.length > 1 ? (
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>You own this group. Remove the other members before deleting it.</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>You own this group. Remove the other members before deleting it, or make someone else the owner (⋮ beside their name) and then leave.</Text>
           ) : (
             <Button label="Delete group" kind="outlined" onPress={() => confirm(`Delete ${g.name}?`, 'The group and its shared box go away. Your own recipes stay in My box.', 'Delete', () => void run(groups.leave(g.id), (r) => r.kind === 'Ok' && onBack()))} />
           )

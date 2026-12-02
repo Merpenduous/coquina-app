@@ -30,9 +30,8 @@ import {
   pantryDetailLine,
   PantrySortWords,
   pantryView,
-  proposedCategoryMoves,
-  FixCategoriesWords,
-  type CategoryMove,
+  applyPantryCleanUpOn,
+  PantryCleanUpWords,
   type DataContainer,
   type PantryCategory,
   type PantryItem,
@@ -45,7 +44,7 @@ import { Icon } from '../icons';
 import { useObserved, useStateFlow } from '../hooks';
 import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
-import { FixCategoriesSheet } from '../FixCategoriesSheet';
+import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 import { RowList } from '../rowList';
 import { PantrySideToggle } from './FamilyParts';
 import { useHidden } from './ExperienceScreen';
@@ -220,7 +219,8 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   const [snack, setSnack] = useState<Snack | null>(null);
   const [menu, setMenu] = useState<{ title: string; subtitle?: string; options: MenuOption[] } | null>(null);
   const [dialog, setDialog] = useState<{ editing: PantryItem | null } | null>(null);
-  const [fixing, setFixing] = useState<CategoryMove[] | null>(null);
+  // Clean up pantry (2026-12-02; was Fix categories): open with an optional note (the plan was stale, shown again).
+  const [cleaning, setCleaning] = useState<{ note?: string } | null>(null);
   const serial = useRef(0);
   const say = (text: string, action: Snack['action'] = null): void => setSnack({ text, action, n: ++serial.current });
   const act = (f: () => void): void => {
@@ -497,7 +497,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
               <Icon name="add_rounded" size={30} color={ON_BRAND} />
             </Pressable>
             <Pressable
-              onPress={() => setMenu({ title: 'Pantry', options: [{ label: FixCategoriesWords.menu, onPick: () => setFixing(proposedCategoryMoves(items ?? [])) }] })}
+              onPress={() => setMenu({ title: 'Pantry', options: [{ label: PantryCleanUpWords.menu, onPick: () => setCleaning({}) }] })}
               accessibilityRole="button"
               accessibilityLabel="More pantry options"
               style={styles.barIcon}
@@ -541,16 +541,24 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />
       {menu !== null && <MenuSheet title={menu.title} subtitle={menu.subtitle} options={menu.options} onClose={() => setMenu(null)} />}
-      {fixing !== null && (
-        <FixCategoriesSheet
-          moves={fixing}
-          onClose={() => setFixing(null)}
-          onMove={(picked) => {
-            setFixing(null);
-            // The normal pantry upsert, so it syncs as any edit does.
+      {cleaning !== null && (
+        <PantryCleanUpSheet
+          pantry={items ?? []}
+          note={cleaning.note}
+          onClose={() => setCleaning(null)}
+          onApply={(plan, off) => {
+            setCleaning(null);
+            // The pantry's own upsert / delete, so every change syncs as any edit does. Your own pantry goes through
+            // Tidy (one batch: Undo here or in Tidy up's Recent changes); the family's has its own Undo.
+            // The same apply as Tidy up > Tidy pantry and Tidy everything's pantry step (core tidy/tidyPantry.ts).
             act(() => {
-              pantry.upsert(picked.map((m) => ({ ...m.item, category: m.to })));
-              say(FixCategoriesWords.done(picked.length));
+              const r = applyPantryCleanUpOn(data, place.side, plan, off);
+              if (r.stale) {
+                setCleaning({ note: PantryCleanUpWords.stale });
+                return;
+              }
+              if (r.changes.length === 0) return;
+              say(PantryCleanUpWords.applied(r.edited + r.merged), { label: PantryCleanUpWords.undo, run: () => act(() => void r.undo()) });
             });
           }}
         />
