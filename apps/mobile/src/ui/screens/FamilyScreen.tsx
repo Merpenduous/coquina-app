@@ -9,6 +9,7 @@ import {
   FamilyException,
   FamilyOwners,
   FriendGroups,
+  OwnerTransfer,
   familyInviteShareText,
   familySyncs,
   InviteCodes,
@@ -34,6 +35,8 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { familyDocs, setMemberAdvanced } from '../../services/advancedAccount';
 import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
+import { MAKE_OWNER_MENU_WIDTH, MakeOwnerMenu } from '../makeOwnerMenu';
+import { makeOwner } from '../../services/groupOwner';
 
 /** A member's first name, for the short label above their switch ("Todd Clark" -> "Todd"). */
 const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
@@ -180,13 +183,15 @@ export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, gro
                     fixed column at the row's end, so they line up (Todd, 2026-12-01). */}
                 <MemberTable
                   counts={familyBox !== undefined && familyBox.familyId === f.id ? memberCounts : null}
-                  actionsWidth={(sc) => (iOwn ? MEMBER_REMOVE_WIDTH * sc + space.md + SWITCH_COL_WIDTH : 0)}
+                  actionsWidth={(sc) => (iOwn ? MAKE_OWNER_MENU_WIDTH + space.md + MEMBER_REMOVE_WIDTH * sc + space.md + SWITCH_COL_WIDTH : 0)}
                   members={f.members.map((m) => ({
                     uid: m.uid,
                     name: m.uid === me ? `${m.name} (you)` : m.name,
                     badge: m.uid === owner ? ' · owner' : !iOwn && offUids.includes(m.uid) ? ' · advanced off' : null,
                     actions: iOwn && m.uid !== me && (
                       <>
+                        {/* Todd (2026-12-02): the owner hands the family to someone else (they approve recipes from then on). */}
+                        <MakeOwnerMenu kind="family" name={m.name} disabled={busy} onConfirm={() => void act(() => makeOwner('family', f.id, m.uid), OwnerTransfer.done(m.name))} />
                         <Pressable
                           onPress={() => confirm(`Remove ${m.name}?`, "They keep their own recipes, plan and list; they just stop sharing the family's.", 'Remove', () => void act(() => family.remove(m.uid)))}
                           accessibilityRole="button"

@@ -69,6 +69,7 @@ export * from './sync/fieldMerge';
 export * from './kotlin/kxDecode';
 export * from './groups/groups';
 export * from './groups/memberRecipeCounts';
+export * from './groups/ownerTransfer';
 export * from './groups/groupDocs';
 export * from './groups/groupsRepository';
 export * from './groups/fakeGroupsRemote';
