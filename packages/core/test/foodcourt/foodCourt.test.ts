@@ -7,6 +7,7 @@ import {
   FoodCourt,
   FoodCourtCards,
   FoodCourtRound,
+  FoodCourtWords,
   hasCourtPhoto,
   type CourtCard,
   type CourtDay,
@@ -188,7 +189,9 @@ test('no daily limit in the app; votes share the day doc across phones; undo tak
   let today = DAY;
   const court = new FoodCourt(remote, uid, () => today);
   const h = court.open();
-  expect(remote.since).toBe('2026-09-03');
+  // Every answer is read, however old (Todd, round 4: Sounds good never expires); the deck keeps its own 90 days.
+  expect(remote.since).toBe(CourtDays.ALL);
+  expect(CourtDays.ALL < '1970-01-01').toBe(true);
   expect(court.loaded.value).toBe(true);
   court.vote('x1', 'up');
   const second = court.vote('x2', 'down');
@@ -219,4 +222,13 @@ test('signed out: nothing to listen to and no votes', () => {
   expect(court.loaded.value).toBe(true);
   expect(() => court.vote('a', 'up')).toThrow(/Sign in/);
   h.close();
+});
+
+test('the words: who sees a thumbs up, by the box Rate is rating', () => {
+  expect(FoodCourtWords.more('own', false, 'My box')).toContain('Nobody else sees your answers.');
+  expect(FoodCourtWords.more('own', true, 'My box')).toContain('Your family sees your Sounds good');
+  expect(FoodCourtWords.more('family', true, 'the family box')).toContain('Your family sees');
+  expect(FoodCourtWords.more('friends', true, 'Pals')).toContain('Everyone in Pals can see your Sounds good');
+  expect(FoodCourtWords.more('group', false, 'Supper Club')).toContain('Everyone in Supper Club can see');
+  for (const k of ['own', 'family', 'friends', 'group'] as const) expect(FoodCourtWords.more(k, false, 'X')).toContain('until you change your answer');
 });
