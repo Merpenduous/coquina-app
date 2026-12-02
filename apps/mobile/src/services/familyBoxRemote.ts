@@ -4,7 +4,7 @@
 import { base64Bytes, FamilyBoxLists, type AddOutcome, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe, TidyRecords } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 
 const FUNCTIONS_REGION = 'us-central1';
 const CALL_TIMEOUT_MS = 60_000;

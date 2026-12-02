@@ -3,7 +3,7 @@
 // family, friend group and group docs are watched live, so every screen follows the new owner by itself.
 import { FamilyException, OwnerTransfer, type OwnedGroupKind } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 
 const FUNCTIONS_REGION = 'us-central1';
 const OFFLINE = "Can't reach Coquina right now. Check the connection and try again.";
