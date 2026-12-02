@@ -25,6 +25,7 @@ import {
   type PantrySide,
   type PendingFamilyRecipe,
   type Recipe,
+  type TidyRecord,
 } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -257,6 +258,8 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   const removeFrom = groupName === null ? 'family recipes' : groupName;
   const canChange = isOwner || (myUid !== null && item.entry.by === myUid);
   const [r, setR] = useState<Recipe | null>(null);
+  // Its Tidy up flags (2026-12-02): a copy to another box or a plan snapshot carries them.
+  const [tidy, setTidy] = useState<TidyRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
@@ -276,9 +279,14 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   useEffect(() => {
     let live = true;
     setR(null);
+    setTidy(null);
     setError(null);
-    familyBox.open(item).then(
-      (x) => live && setR(x),
+    familyBox.openWithTidy(item).then(
+      (x) => {
+        if (!live) return;
+        setTidy(x.tidy);
+        setR(x.recipe);
+      },
       (e: unknown) => live && setError(e instanceof Error ? e.message : "That didn't work. Try again."),
     );
     return () => {
@@ -336,13 +344,14 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
         () => `Simplified here, but they couldn't be saved to ${boxName}.`,
       ),
     plan: (recipe, day, slot) => {
-      if (family !== undefined) void family.planRecipe(recipe, day, slot);
+      if (family !== undefined) void family.planRecipe(recipe, day, slot, tidy);
     },
     edit: () => onEdit?.(r),
     remove,
     menu,
     // Todd (2026-12-01): "Pull into my box" became Copy to… (My box, your groups); a My box copy brings the photo.
-    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, from: familyBox.familyId === null ? undefined : { familyId: familyBox.familyId, id: item.key }, toMine: () => familyBox.pull(item), onOpenOwn }) },
+    // Todd (2026-12-02): as it stands, with its Tidy up flags; a My box copy keeps your own marks on it (as a group's).
+    copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, tidy, from: familyBox.familyId === null ? undefined : { familyId: familyBox.familyId, id: item.key }, toMine: () => familyBox.pull(item, allMarks.get(markKey) ?? null), onOpenOwn }) },
     overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
   return <>{page(host)}</>;

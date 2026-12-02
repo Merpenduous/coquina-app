@@ -62,7 +62,10 @@ describe('family', () => {
     expect(fr.ingredients).toEqual(['2 cups stock']);
     expect(FamilyRecipes.of(recipe('r', 'x', { photo: 'https://p/x.jpg' }), 'u', 1).photoUrl).toBe('https://p/x.jpg');
     const doc = FamilyRecipes.toDoc(fr);
-    expect(doc).toEqual({ id: 'r1', title: 'Soup', ingredients: ['2 cups stock'], steps: ['Boil it.'], servings: 4, sharedBy: 'u1', sharedAt: 99 });
+    // 2026-12-02: the whole recipe rides along as one `copy` text (FamilyRecipes.whole); the rest is the Dart twin's.
+    const { copy, ...plain } = doc;
+    expect(plain).toEqual({ id: 'r1', title: 'Soup', ingredients: ['2 cups stock'], steps: ['Boil it.'], servings: 4, sharedBy: 'u1', sharedAt: 99 });
+    expect(typeof copy).toBe('string');
     expect(FamilyRecipes.fromDoc('r1', doc)).toEqual(fr);
     expect(FamilyRecipes.fromDoc('r1', { title: '  ' })).toBeNull();
     expect(FamilyRecipes.fromDoc('r1', { title: 3 })).toBeNull();
@@ -70,11 +73,17 @@ describe('family', () => {
     expect(FamilyRecipes.fromDoc('x', { title: 'T', ingredients: ['a', 1, 'b'], servings: 2.7, sourceUrl: '', sharedAt: 'n' })).toEqual(
       familyRecipe('x', 'T', { ingredients: ['a', 'b'], servings: 2 }),
     );
-    const back = FamilyRecipes.toRecipe(fr);
+    // Without the whole copy (an older app's snapshot): read from the snapshot's own lines.
+    const back = FamilyRecipes.toRecipe({ ...fr, copy: null });
     expect(back.id).toBe('r1');
     expect(back.ingredients[0]!.raw).toBe('2 cups stock');
     expect(back.ingredients[0]!.amount?.min).toBe(2);
     expect(back.steps.map((s) => s.text)).toEqual(['Boil it.']);
+    // With it: the recipe exactly as shared (its own ingredient objects, not re-read from text).
+    const whole = FamilyRecipes.toRecipe(fr);
+    expect(whole.id).toBe('r1');
+    expect(whole.ingredients).toEqual(r.ingredients);
+    expect(whole.servings).toBe(4);
   });
 
   test('meal wishes: fields and fromDoc', () => {

@@ -18,6 +18,7 @@ import { newId } from '../grocery/merger';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { GroceryItem, MealSlot, Recipe } from '../model/models';
 import { planEntry, type PlanEntry } from '../model/plan';
+import type { TidyRecord } from '../tidy/tidyMarks';
 import {
   EmailInviteText,
   FamilyException,
@@ -70,7 +71,12 @@ export class FamilyService {
     private readonly recipes: RecipeRepository,
     private readonly plan: PlanRepository,
     private readonly grocery: GroceryRepository,
-    private readonly o: { onFamilySyncs?: (syncs: boolean) => void; now?: () => number } = {},
+    private readonly o: {
+      onFamilySyncs?: (syncs: boolean) => void;
+      now?: () => number;
+      /** Tidy up's flags on the person's own recipes (2026-12-02): a snapshot carries them, and Save a copy keeps them. */
+      tidy?: { get(id: string): TidyRecord | null; adopt(id: string, t: TidyRecord, at: number): void };
+    } = {},
   ) {}
 
   private now(): number {
@@ -363,7 +369,7 @@ export class FamilyService {
     const r = this.recipes.get(recipeId);
     if (r === null) return;
     try {
-      await this.remote.putRecipe(f.id, FamilyRecipes.of(r, uid, this.now()));
+      await this.remote.putRecipe(f.id, FamilyRecipes.of(r, uid, this.now(), this.o.tidy?.get(r.id) ?? null));
     } catch {
       // Firestore keeps it queued offline; a refusal (left meanwhile) has nowhere to go.
     }
@@ -377,11 +383,15 @@ export class FamilyService {
     return s === undefined ? null : FamilyRecipes.toRecipe(s);
   }
 
-  /** "Save to my box": a copy of the family's snapshot as a new recipe of the person's own. */
+  /** "Save to my box": a copy of the family's snapshot as a new recipe of the person's own: the whole recipe as it
+   * stood and its Tidy up flags when the snapshot carries them (Todd, 2026-12-02: "pull flags and everything as-is"). */
   saveToMyBox(recipeId: string): Recipe | null {
     const s = this.snapshotsFlow.value.get(recipeId);
     if (s === undefined) return null;
-    return this.recipes.save({ ...FamilyRecipes.toRecipe(s), id: '' });
+    const whole = FamilyRecipes.whole(s);
+    const saved = this.recipes.save({ ...(whole?.recipe ?? FamilyRecipes.toRecipe(s)), id: '', createdAt: 0, updatedAt: 0 });
+    if (whole?.tidy) this.o.tidy?.adopt(saved.id, whole.tidy, this.now());
+    return saved;
   }
 
   /** "Sounds good" on a recipe of the person's own (or a family-box recipe, by its family box id). Todd (2026-12-01):
@@ -395,7 +405,7 @@ export class FamilyService {
     let name = '';
     for (const m of f.members) if (m.uid === uid) name = m.name;
     const w = mealWish(newId(), recipe.id, recipe.title, uid, { wishedByName: name, wishedAt: this.now() });
-    await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now()));
+    await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now(), this.o.tidy?.get(recipe.id) ?? null));
     await this.remote.putWish(f.id, w);
     return w;
   }
@@ -412,12 +422,12 @@ export class FamilyService {
 
   /** Todd (2026-12-01): a family-box recipe on a day of the family's plan (its snapshot goes up so every member can
    * open it from the plan). */
-  async planRecipe(recipe: Recipe, epochDay: number, slot: MealSlot | null = null): Promise<PlanEntry | null> {
+  async planRecipe(recipe: Recipe, epochDay: number, slot: MealSlot | null = null, tidy: TidyRecord | null = null): Promise<PlanEntry | null> {
     const f = this.familyFlow.value;
     const uid = this.uid ?? null;
     if (f === null || uid === null) return null;
     try {
-      await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now()));
+      await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now(), tidy));
     } catch {
       // queued offline
     }
