@@ -49,6 +49,7 @@ export * from './plan/weekFill';
 export * from './pantry/whatCanIMake';
 export * from './pantry/haveEverything';
 export * from './pantry/pantryScreen';
+export * from './pantry/familyPantry';
 export * from './cooking/makeTime';
 export * from './safety/contentFilter';
 export * from './cooking/voiceCommands';

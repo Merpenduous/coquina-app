@@ -20,7 +20,8 @@ export const MODIFIED_FIELD = '_m';
 
 /** Only the per-person and family sync collections carry `_m`; group and meal-train rules list the keys a write may
  * touch, so those are never stamped. */
-export const stampsModified = (collectionPath: string): boolean => SyncCollections.fromPath(collectionPath) !== null;
+export const stampsModified = (collectionPath: string): boolean =>
+  SyncCollections.fromPath(collectionPath) !== null || /^families\/[^/]+\/pantry$/.test(collectionPath); // family pantry, 2026-12-01
 
 /** A Firestore Timestamp as the SDKs hand it over. */
 export interface TimestampLike {
