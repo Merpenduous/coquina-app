@@ -111,11 +111,13 @@ const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 
 /** A Friend Group (2026-12-01): its recipes are a box in Recipes; here are its invite, members, rename and leave.
  * No advanced-feature switches and no approval queue: nobody limits anyone in a friend group. */
-export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenBox }: {
+export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenBox, sharedMarks = null }: {
   friendGroups: FriendGroupsService;
   auth: AuthService;
   groupId: string;
   onBack: () => void;
+  /** Your own marks on the box's recipes, carried onto the copies "Copy, then leave" makes. */
+  sharedMarks?: SharedMarks | null;
   /** Recipes, showing this group's box. */
   onOpenBox: (boxId: string) => void;
 }) {
@@ -238,7 +240,30 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
                 ? "You're the last one in it, so the group and its shared recipe box are deleted. Copies you pulled into My box stay."
                 : "You'll stop seeing its shared box. Your own recipes stay in My box, and you can be invited back.",
               'Leave',
-              () => void run(() => friendGroups.leave(g.id), undefined, onBack),
+              () => {
+                // As the family's Leave (and the website's): one chance to copy the group's recipes into your own box.
+                const leave = (): void => void run(() => friendGroups.leave(g.id), undefined, onBack);
+                if (boxCount === 0) return leave();
+                Alert.alert(
+                  'Copy the group recipes first?',
+                  `The group box has ${boxCount} ${boxCount === 1 ? 'recipe' : 'recipes'}. Copy them into your own box before you leave? Ones you already have are skipped; photos don't come along. This is your only chance.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Just leave', style: 'destructive', onPress: leave },
+                    {
+                      text: 'Copy, then leave',
+                      onPress: () =>
+                        void run(async () => {
+                          // Each copy as it stands, with its Tidy up flags and your own marks on it, as the family's.
+                          const n = await g.box.copyAll((k) => setMessage(`Copying… ${k} so far`), (id) => sharedMarks?.marks.value.get(SharedMarkKeys.family(g.id, id)) ?? null);
+                          await friendGroups.leave(g.id);
+                          // This screen closes once you've left, so the count comes as an alert.
+                          Alert.alert(`You left ${name}`, `Copied ${n} ${n === 1 ? 'recipe' : 'recipes'} into your box.`);
+                        }, undefined, onBack),
+                    },
+                  ],
+                );
+              },
             )
           }
         />

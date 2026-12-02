@@ -544,6 +544,7 @@ export default function App() {
           <FriendGroupScreen
             friendGroups={cloud.friendGroups}
             auth={auth}
+            sharedMarks={cloud.sharedMarks}
             groupId={friendGroupView}
             onBack={() => setFriendGroupView(null)}
             onOpenBox={(id) => (setFriendGroupView(null), cloud.groups.showBox(id), setTab('Recipes'))}
