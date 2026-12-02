@@ -410,9 +410,9 @@ export abstract class AiTidyController<T> {
       },
       show: (view: BackgroundView) => this.update((s) => ({ ...s, stage: 'WAITING', background: view, notice: null })),
       ready: (c: TidyBatchCollected, st: TidyJobStatus) => this.backgroundReady(c, st),
-      ended: (why: 'expired' | 'gone') =>
+      ended: (why: 'expired' | 'gone', refunded = false) =>
         this.update((s) => ({ ...s, stage: 'PICK', background: null,
-          notice: why === 'expired' ? { title: TidyBatchWords.expiredTitle, text: TidyBatchWords.expired } : s.notice })),
+          notice: why === 'expired' ? { title: TidyBatchWords.expiredTitle, text: refunded ? TidyBatchWords.expired : TidyBatchWords.expiredOpened } : s.notice })),
       otherTool: (tool: TidyBatchTool | null) => this.update((s) => (s.otherTool === tool ? s : { ...s, otherTool: tool })),
       getRecipe: (id: string) => this.data.recipes.get(id),
     };

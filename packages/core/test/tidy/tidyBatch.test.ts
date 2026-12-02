@@ -410,7 +410,7 @@ test('a job cleared after 7 days: the pick screen says so', async () => {
   server.jobs.get('mine')!.state = 'expired';
   await c.checkBackground();
   expect(c.state.value.stage).toBe('PICK');
-  expect(c.state.value.notice).toEqual({ title: TidyBatchWords.expiredTitle, text: TidyBatchWords.expired });
+  expect(c.state.value.notice).toEqual({ title: TidyBatchWords.expiredTitle, text: TidyBatchWords.expiredOpened });
 });
 
 test('another tool\'s job in this box: Organize says so and does not start its own', async () => {

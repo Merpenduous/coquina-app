@@ -169,11 +169,9 @@ function WayNote({ way, recipes }: { way: TidyWay; recipes: number }) {
     : <Note bold={`${TidyBatchWords.wayInstantTitle}.`} text={TidyBatchWords.wayInstant} />;
 }
 
-/** The pick screen's notes: a background tidy that couldn't start or was cleared, another tool's job in this box, and a
- *  background run that needs more actions than the person has. */
-function BackgroundNotes({ notice, otherTool, short, onDismiss }: {
-  notice: { readonly title: string | null; readonly text: string } | null; otherTool: TidyBatchTool | null;
-  short: { needed: number; left: number } | null; onDismiss: () => void;
+/** The top of the pick screen: a background tidy that couldn't start or was cleared, another tool's job in this box. */
+function BackgroundNotes({ notice, otherTool, onDismiss }: {
+  notice: { readonly title: string | null; readonly text: string } | null; otherTool: TidyBatchTool | null; onDismiss: () => void;
 }) {
   const t = useTheme();
   return (
@@ -187,9 +185,13 @@ function BackgroundNotes({ notice, otherTool, short, onDismiss }: {
         </View>
       )}
       {otherTool !== null && <Note text={TidyBatchWords.otherTool(otherTool)} />}
-      {short !== null && <Note text={TidyBatchWords.needsAllUpFront(short.needed, short.left)} warn />}
     </>
   );
+}
+
+/** Under the price: a background run needs more actions than the person has (it sets them all aside). */
+function ShortNote({ short }: { short: { needed: number; left: number } | null }) {
+  return short === null ? null : <Note text={TidyBatchWords.needsAllUpFront(short.needed, short.left)} warn />;
 }
 
 /** The waiting screen: warm, plain, and what happens next. */
@@ -309,11 +311,12 @@ function Pick<T>({ vm, s, header, onSignIn }: { vm: AiTidyController<T>; s: AiTi
   const needed = vm.needed(s);
   return (
     <>
+      <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
       {header}
-      <BackgroundNotes notice={s.notice} otherTool={s.otherTool} short={vm.backgroundShort(s)} onDismiss={() => vm.dismissNotice()} />
       {s.selected.size > 0 && <Text>{runSizeLabel(s.selected.size, needed)}</Text>}
       <AiCost vm={vm} s={s} needed={needed} onSignIn={onSignIn} />
       <WayNote way={vm.wayFor(vm.picked(s))} recipes={s.selected.size} />
+      <ShortNote short={vm.backgroundShort(s)} />
       {s.loaded && s.recipes.length === 0 && <Muted>Your box is empty.</Muted>}
       {s.recipes.map((r) => (
         <Tick key={r.id} on={s.selected.has(r.id)} label={s.doneIds.has(r.id) ? `${r.title} · already tidied` : r.title} onPress={() => vm.toggle(r.id)} />
@@ -698,6 +701,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
   if (s.stage === 'PICK') {
     children = (
       <>
+        <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
         <Text style={{ color: t.onSurface }}>
           <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
           {pantryData !== null ? ' Last, it offers the same clean-up for your pantry, free.' : ''}
@@ -730,7 +734,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
         )}
         {cost}
         <WayNote way={vm.wayFor()} recipes={EverythingPlans.recipes(p)} />
-        <BackgroundNotes notice={s.notice} otherTool={s.otherTool} short={vm.backgroundShort()} onDismiss={() => vm.dismissNotice()} />
+        <ShortNote short={vm.backgroundShort()} />
         <RedoSwitch on={s.redo} count={s.redoExtra} onChange={(on) => vm.setRedo(on)} />
       </>
     );

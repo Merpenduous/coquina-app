@@ -116,6 +116,8 @@ export const TidyBatchWords = {
   // Other ends.
   expiredTitle: 'This tidy was cleared',
   expired: `It waited ${TIDY_BATCH_RESULT_DAYS} days without being opened, so we cleared it away. Nothing in your recipes changed, and anything set aside for it came back to you.`,
+  /** Cleared after it was opened (its review was looked at, then never applied or let go). */
+  expiredOpened: `It wasn't applied within ${TIDY_BATCH_RESULT_DAYS} days, so we cleared it away. Nothing in your recipes changed.`,
   otherTool: (tool: string): string => `A ${toolName(tool)} is already running for this box. You can start this one once it's ready.`,
   openOther: (tool: string): string => `Open ${toolName(tool)}`,
   couldNotStart: "We couldn't start the tidy just now. Nothing was charged. Try again in a few minutes.",
@@ -228,6 +230,8 @@ export interface TidyJobStatus {
   readonly startedAt: number | null;
   readonly endedAt: number | null;
   readonly canceled: boolean;
+  /** An expired job that was never opened: everything set aside for it came back. */
+  readonly refundedAll: boolean;
 }
 
 /** One answered request from `results`. */
@@ -275,6 +279,7 @@ export function jobStatusFrom(d: Record<string, unknown>): TidyJobStatus {
     startedAt: time(d['startedAt']),
     endedAt: time(d['endedAt']),
     canceled: d['canceled'] === true,
+    refundedAll: d['refundedAll'] === true,
   };
 }
 
@@ -667,8 +672,9 @@ export interface BackgroundHost {
   show(view: BackgroundView): void;
   /** The job is ready: here are its answers, checked against the recipes as they are now. */
   ready(collected: TidyBatchCollected, status: TidyJobStatus): void;
-  /** The job is gone (cleared after TIDY_BATCH_RESULT_DAYS: 'expired'; or done on another device: 'gone'). */
-  ended(why: 'expired' | 'gone'): void;
+  /** The job is gone (cleared after TIDY_BATCH_RESULT_DAYS: 'expired', [refunded] when it was never opened; or done
+   *  on another device: 'gone'). */
+  ended(why: 'expired' | 'gone', refunded?: boolean): void;
   /** Another tool's job is on in this box (null: none any more). */
   otherTool(tool: TidyBatchTool | null): void;
   getRecipe(id: string): Recipe | null;
@@ -775,7 +781,7 @@ export class BackgroundLoop {
     if (st.state === 'expired') {
       this.view = null;
       await this.bg.done(st.jobId);
-      this.host.ended('expired');
+      this.host.ended('expired', st.refundedAll);
       return;
     }
     const base: BackgroundView = {
