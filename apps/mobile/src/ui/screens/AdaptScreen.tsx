@@ -28,8 +28,7 @@ import { BackBar, Button, Chip } from '../components';
 import { GetActionsButton } from '../getActions';
 import { useObserved, useStateFlow } from '../hooks';
 import { ReportAnswerButton } from '../safetyUi';
-import { navBarInset, radius, space, useTheme } from '../theme';
-
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 
 export const AdaptWords = {
