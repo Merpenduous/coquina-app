@@ -8,7 +8,11 @@
 // - Thumbs up = Sounds good: a vote ('up'), and in a family the same Sounds good the recipe page sends (FamilyService.wish).
 // - Thumbs down = Not for me: a vote ('down'), kept to yourself; the recipe stays out of your next rounds for 90 days.
 // A round is about 15 (FoodCourtRound: 15, or up to 18 to finish the last few), then "Rate a few more". No stars are
-// set and the recipe isn't changed. Summaries use only what the phone already has (no AI call). Opened from Rate,
+// set and the recipe isn't changed.
+// Todd (2026-12-02): "on rate - those aren't doing 'sounds good' to add to suggestions for the week, they are just
+// adding to 'sounds good' in general." Right: a thumbs up never puts anything on a day. It is a general "I'd be
+// interested" list (the vote, and in a family the family's Sounds good, which waits until someone puts it on a day).
+// Plan my meals can draw on it ("Include Sounds good recipes", core plan/soundsGood.ts). The words below say so. Summaries use only what the phone already has (no AI call). Opened from Rate,
 // beside the sort on the Recipes tab.
 import {
   FoodCourtCards,
@@ -106,18 +110,19 @@ export function FoodCourtScreen({
           {/* Todd (2026-12-01): "say something about picking which recipes sound good to make; I'm envisioning it as a
               bulk sounds good type thing", then "put something that says you're only saying if you'd be interested for
               you, not doing anything to the recipe". A thumbs up is the family's Sounds good (it shows on the Plan tab);
-              a thumbs down stays private. */}
+              a thumbs down stays private. Todd (2026-12-02): it is Sounds good in general, not this week's plan, and
+              Plan my meals can include them. */}
           <View style={{ gap: 4, maxWidth: 420 }}>
             <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '800', textAlign: 'center' }} accessibilityRole="header">
               Pick the recipes that sound good to make
             </Text>
             <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>
-              Just for you: tell us if a recipe sounds good to you. This doesn’t change or rate the recipe.
+              Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe.
             </Text>
             <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', fontSize: 13 }}>
               {inFamily
-                ? 'Thumbs up adds it to your family’s Sounds good list on the Plan tab. Thumbs down stays private.'
-                : 'Nobody else sees your answers. Join or start a family (Groups) and your thumbs up goes on the family’s Sounds good list.'}
+                ? 'Your family sees your Sounds good on the Plan tab. Thumbs down stays private. Plan my meals can include Sounds good recipes when you plan a week or month.'
+                : 'Nobody else sees your answers. Plan my meals can include Sounds good recipes when you plan a week or month.'}
             </Text>
           </View>
           {card === null ? (

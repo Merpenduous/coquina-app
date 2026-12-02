@@ -131,6 +131,8 @@ export interface WeekDraft {
   readonly openNights: number;
   /** Nights there was no recipe for. */
   readonly short: number;
+  /** Todd (2026-12-02): how many picks came from the Sounds good list (absent = none, or the option was off). */
+  readonly soundsGood?: number;
 }
 
 export const WeekDrafts = {
@@ -292,6 +294,13 @@ export interface FillOptions {
   readonly random?: KotlinRandom | null;
   readonly slot?: MealSlot;
   readonly mixed?: boolean;
+  /**
+   * Todd (2026-12-02): "When you do 'plan my week/month' give an option for including sounds goods." The Sounds good
+   * recipes still to try (plan/soundsGood.ts), best first, when "Include Sounds good recipes" is on; omitted or empty
+   * when it is off, and then the draft is exactly what it was without the option. They may include recipes that are
+   * not in `recipes` (a family member's Sounds good, from the family's snapshot).
+   */
+  readonly soundsGood?: readonly Recipe[];
 }
 
 export const WeekFill = {
@@ -321,17 +330,20 @@ export const WeekFill = {
     const spare: Recipe[] = [];
     const taken = [...weekEntries];
     let open = 0;
+    let soundsGood = 0;
     for (const slot of MEAL_SLOTS) {
       const days = openBySlot.get(slot);
       if (days === undefined || days.length === 0) continue;
       open += days.length;
       const d = WeekFill.draftMix(favoritePercent, days, recipes, taken, lastCooked, now, { ...o, slot });
+      soundsGood += d.soundsGood ?? 0;
       picks.push(...d.picks);
       for (const p of d.picks) taken.push(planEntry(`fill-${weekPickKey(p)}`, p.epochDay, 'RECIPE', p.recipe.title, { recipeId: p.recipe.id, course: slot }));
       for (const r of d.spare) if (!spare.some((s) => s.id === r.id) && !picks.some((p) => p.recipe.id === r.id)) spare.push(r);
     }
     picks.sort((a, b) => a.epochDay - b.epochDay || MealSlots.index(a.slot) - MealSlots.index(b.slot));
-    return WeekDrafts.of(favoritePercent >= 50 ? 'RECENT_FAVORITES' : 'SOMETHING_NEW', picks, spare, open);
+    const draft = WeekDrafts.of(favoritePercent >= 50 ? 'RECENT_FAVORITES' : 'SOMETHING_NEW', picks, spare, open);
+    return soundsGood > 0 ? { ...draft, soundsGood } : draft;
   },
 
   /** lastCooked: recipe id -> when it was last cooked (epoch ms), from this phone's cook history. */
@@ -362,10 +374,19 @@ export const WeekFill = {
     return [fav, n - fav];
   },
 
-  /** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new". */
-  mixLabel(nights: number, favoritePercent: number): string {
-    const [fav, fresh] = WeekFill.split(nights, favoritePercent);
+  /** "3 favorites, 4 new" / "All 7 favorites" / "All 7 new"; with Sounds good picks (Todd, 2026-12-02), "2 Sounds good,
+   * 3 favorites, 2 new" (the slider splits what is left). */
+  mixLabel(nights: number, favoritePercent: number, soundsGood = 0): string {
     if (nights <= 0) return 'Nothing open on those dates';
+    const sg = Math.min(Math.max(0, soundsGood), nights);
+    if (sg > 0) {
+      const head = sg === nights && nights > 1 ? `All ${sg} Sounds good` : `${sg} Sounds good`;
+      if (sg === nights) return head;
+      const [f, x] = WeekFill.split(nights - sg, favoritePercent);
+      const rest = [f > 0 ? `${f} favorite${f === 1 ? '' : 's'}` : null, x > 0 ? `${x} new` : null].filter((v) => v !== null);
+      return [head, ...rest].join(', ');
+    }
+    const [fav, fresh] = WeekFill.split(nights, favoritePercent);
     if (fresh === 0) return nights === 1 ? '1 favorite' : `All ${nights} favorites`;
     if (fav === 0) return nights === 1 ? '1 new' : `All ${nights} new`;
     return `${fav} favorite${fav === 1 ? '' : 's'}, ${fresh} new`;
@@ -374,7 +395,12 @@ export const WeekFill = {
   /** The slider's draft: split of the nights from the Recent favorites line and the rest from the Something new line (a
    * recipe on both counts as a favorite). When one line runs short the other fills in. Favorites and new are spread
    * through the week. mixed (1.0.20) keeps the same counts but takes, from the line due, the first recipe whose main
-   * protein and cuisine differ from the day before and after (best effort). */
+   * protein and cuisine differ from the day before and after (best effort).
+   *
+   * Sounds good (Todd, 2026-12-02), when o.soundsGood has any: those that fit the slot and are not already planned in
+   * the range go first, a line of their own, as many nights as there are of them (up to every night), spread through
+   * the range like the favorites; the slider then splits the nights left. Mixed, one recipe per title and never twice
+   * in the range hold for them too. What is left of them is first in line for Swap. */
   draftMix(
     favoritePercent: number,
     nights: readonly number[],
@@ -387,38 +413,61 @@ export const WeekFill = {
     const rnd = o.random ?? KotlinRandom.defaultRandom;
     const slot = o.slot ?? 'DINNER';
     const usedIds = new Set(weekEntries.flatMap((e) => (e.recipeId === null ? [] : [e.recipeId])));
-    const pool = recipes.filter((r) => !usedIds.has(r.id) && WeekFill.fitsSlot(r, slot));
+    const seen = new Set(weekEntries.map((e) => SearchText.fold(e.title)));
+    // Sounds good first (empty when the option is off, so nothing below changes).
+    const sgIds = new Set<string>();
+    const sgPool = (o.soundsGood ?? []).filter((r) => {
+      if (usedIds.has(r.id) || sgIds.has(r.id) || !WeekFill.fitsSlot(r, slot)) return false;
+      sgIds.add(r.id);
+      return true;
+    });
+    const sgQ = firstOfEachTitle(sgPool, seen);
+    const sg = Math.min(nights.length, sgQ.length);
+    const pool = recipes.filter((r) => !usedIds.has(r.id) && !sgIds.has(r.id) && WeekFill.fitsSlot(r, slot));
     const favs = ordered('RECENT_FAVORITES', pool, lastCooked, now, rnd);
     const favIds = new Set(favs.map((r) => r.id));
     const fresh = ordered('SOMETHING_NEW', pool, lastCooked, now, rnd).filter((r) => !favIds.has(r.id));
-    const seen = new Set(weekEntries.map((e) => SearchText.fold(e.title)));
     const favQ = firstOfEachTitle(favs, seen);
     const newQ = firstOfEachTitle(fresh, seen);
-    const [wantFav, wantNew] = WeekFill.split(nights.length, favoritePercent);
+    const left = nights.length - sg;
+    const [wantFav, wantNew] = WeekFill.split(left, favoritePercent);
     let fav = Math.min(wantFav, favQ.length);
     let nu = Math.min(wantNew, newQ.length);
     // One line short: the other fills the nights it can.
-    let short = nights.length - fav - nu;
+    let short = left - fav - nu;
     const moreFav = Math.min(favQ.length - fav, short);
     fav += moreFav;
     short -= moreFav;
     nu += Math.min(newQ.length - nu, short);
-    const total = fav + nu;
+    const rest = fav + nu;
+    const all = sg + rest;
     const picks: WeekPick[] = [];
     const near = o.mixed === true ? new Neighbours(weekEntries, recipes) : null;
+    let si = 0;
     let fi = 0;
     let ni = 0;
-    for (let i = 0; i < total; i++) {
-      // Spread: the i-th night is a favorite when the running share of favorites falls behind.
-      const takeFav = ni >= nu || (fi < fav && fi * total <= i * fav);
-      if (takeFav) fi++;
-      else ni++;
-      const queue = takeFav ? favQ : newQ;
+    let j = 0;
+    for (let i = 0; i < all; i++) {
+      // Spread: the i-th night is Sounds good when its running share falls behind (never, with none); otherwise, as
+      // before, a favorite when the favorites' running share of the other nights falls behind.
+      const takeSg = si < sg && (j >= rest || si * all <= i * sg);
+      let queue: Recipe[];
+      if (takeSg) {
+        si++;
+        queue = sgQ;
+      } else {
+        const takeFav = ni >= nu || (fi < fav && fi * rest <= j * fav);
+        if (takeFav) fi++;
+        else ni++;
+        j++;
+        queue = takeFav ? favQ : newQ;
+      }
       const r = queue.splice(near === null ? 0 : near.bestIndex(queue, nights[i]!), 1)[0]!;
       near?.add(nights[i]!, r);
       picks.push(weekPick(nights[i]!, r, slot));
     }
-    return WeekDrafts.of(favoritePercent >= 50 ? 'RECENT_FAVORITES' : 'SOMETHING_NEW', picks, [...favQ, ...newQ], nights.length);
+    const draft = WeekDrafts.of(favoritePercent >= 50 ? 'RECENT_FAVORITES' : 'SOMETHING_NEW', picks, [...sgQ, ...favQ, ...newQ], nights.length);
+    return sg > 0 ? { ...draft, soundsGood: sg } : draft;
   },
 
   /** Todd's change (1.0.20): how often picks repeat a main protein or a cuisine from one day to the next. */

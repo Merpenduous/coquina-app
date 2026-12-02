@@ -108,6 +108,7 @@ export const SettingsKeys = {
   fillFavoritePercent: 'fill_favorite_percent',
   fillSlots: 'fill_slots',
   fillMixed: 'fill_mixed',
+  fillSoundsGood: 'fill_sounds_good',
   advancedFeaturesEnabled: 'advanced_features_enabled',
   advancedOff: 'advanced_off',
   addToDayAlsoList: 'add_to_day_also_list',
@@ -313,6 +314,11 @@ export class SettingsStore {
   /** Todd's change (1.0.20): Fill my week's "Mixed" switch. Default off. */
   readonly fillMixed = this.view((p) => PrefRead.boolean(p, SettingsKeys.fillMixed) ?? false);
   setFillMixed = (on: boolean): void => this.put(SettingsKeys.fillMixed, pref.boolean(on));
+
+  /** Todd (2026-12-02): Plan my meals' "Include Sounds good recipes" switch (plan/soundsGood.ts). Default on: the
+   * planner draws on the Sounds good list first unless the person turns it off. */
+  readonly fillSoundsGood = this.view((p) => PrefRead.boolean(p, SettingsKeys.fillSoundsGood) ?? true);
+  setFillSoundsGood = (on: boolean): void => this.put(SettingsKeys.fillSoundsGood, pref.boolean(on));
 
   /**
    * Todd's change (1.0.15): the Settings switch "Advanced features". Default on. Since 2026-11-30 it follows the account
