@@ -32,25 +32,29 @@ const files: ShareInboxFiles = {
   },
 };
 
-/** Starts the inbox and "Open in" on iOS; returns the stop. Elsewhere it does nothing. */
-export function startIosIntake(openLink: (text: string) => void, openFile: (file: SharedFile) => void): () => void {
+/** Starts the inbox and "Open in" on iOS; returns the stop. Elsewhere it does nothing. [launch]: it is what started
+ * the app (the first drain and the URL it was opened with), so it goes to the box last shown before (Todd 2026-12-02). */
+export function startIosIntake(openLink: (text: string, launch: boolean) => void, openFile: (file: SharedFile, launch: boolean) => void): () => void {
   if (Platform.OS !== 'ios') return () => {};
   const where = Intake.shareInbox();
+  let launch = true;
   const inbox = new ShareInbox(files, where === null ? null : plain(where), `${phonePaths().cacheDir}/share-inbox`, (a: ShareArrival) => {
-    if (a.kind === 'link') openLink(a.text);
-    else openFile({ uri: uri(a.path), name: a.name });
+    if (a.kind === 'link') openLink(a.text, launch);
+    else openFile({ uri: uri(a.path), name: a.name }, launch);
   });
-  void inbox.drain();
+  void inbox.drain().finally(() => {
+    launch = false;
+  });
   const app = AppState.addEventListener('change', (s) => {
     if (s === 'active') void inbox.drain();
   });
   // A document opened with Coquina (iOS has already copied it into Documents/Inbox).
-  const take = (url: string | null | undefined): void => {
+  const take = (url: string | null | undefined, first: boolean): void => {
     if (url == null || !url.startsWith('file:')) return;
-    openFile({ uri: url, name: decodeURIComponent(url.substring(url.lastIndexOf('/') + 1)) });
+    openFile({ uri: url, name: decodeURIComponent(url.substring(url.lastIndexOf('/') + 1)) }, first);
   };
-  void Linking.getInitialURL().then(take);
-  const link = Linking.addEventListener('url', (e) => take(e.url));
+  void Linking.getInitialURL().then((u) => take(u, true));
+  const link = Linking.addEventListener('url', (e) => take(e.url, false));
   return () => {
     app.remove();
     link.remove();

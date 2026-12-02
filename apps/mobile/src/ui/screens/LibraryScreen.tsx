@@ -38,6 +38,7 @@ import {
   TIME_BUCKETS,
   TimeBuckets,
   type Box,
+  type BoxRef,
   type DataContainer,
   type FilterChipUi,
   type PantryItem,
@@ -56,7 +57,7 @@ import { Icon } from '../icons';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../theme';
 import { friendBoxId, useGroupRecipes } from './GroupsScreens';
 import { showingBox, type FriendGroup, type FriendGroupsService } from '../../services/friendGroups';
-import { currentBox } from '../boxChoice';
+import { boxRefOf, showBox } from '../boxChoice';
 import { useHidden } from './ExperienceScreen';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
@@ -105,12 +106,13 @@ export function LibraryScreen({
   /** Your own marks on family and group recipes (the tiles show your stars and heart, as in My box). */
   sharedMarks?: SharedMarks | null;
   myUid?: string | null;
-  /** The + on a group's box: add a recipe and share it there, or share some from My box. */
+  /** The + on a Cooking Class group's box: add a recipe (it goes there), or share some from My box. */
   onGroupAdd?: (groupId: string, name: string) => void;
   data: DataContainer;
   onOpen: (id: string) => void;
-  /** toFamily: the + on the Family box (the recipe goes into the family box). */
-  onAdd: (toFamily?: boolean) => void;
+  /** The + (Todd, 2026-12-02): a new recipe goes into the box showing ('' = My box, 'family', 'friends:<fid>', or a
+   * Cooking Class group's id). */
+  onAdd: (box: BoxRef) => void;
   onAccount: () => void;
   /** Tidy up on the box showing: My box (no target), the family box or a group's (Todd, 2026-12-01). */
   onTidyUp: (target?: { kind: 'family' } | { kind: 'group'; id: string; name: string }) => void;
@@ -165,10 +167,12 @@ export function LibraryScreen({
   const isFamily = activeBox !== null;
   const boxLabel = friend !== null ? friend.family.name : 'the family box';
   const familyMembers = useStateFlow(activeBox?.members ?? NO_FAMILY_MEMBERS);
+  // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02); remembered on the phone too, for a recipe
+  // shared in while Coquina was closed.
   useEffect(() => {
-    currentBox.value = box.id === FAMILY_BOX_ID ? 'family' : 'me';
+    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings);
     showingBox.value = activeBox;
-  }, [box.id, activeBox]);
+  }, [box.id, activeBox, data]);
   const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
   const onShared = box.id !== MY_BOX;
   // The Me | Group button goes back to the shared box last looked at.
@@ -346,16 +350,17 @@ export function LibraryScreen({
   const [approvals, setApprovals] = useState(false);
   const plus = (): void => {
     if (box.isGroup && onGroupAdd !== undefined) return onGroupAdd(box.id, box.name);
-    // A friend group's box takes recipes from My box (Select, then Add to it).
+    // A friend group's box: a new recipe goes straight in (Todd, 2026-12-02), or pick some from My box (Select, Add).
     if (friend !== null) {
-      return Alert.alert(`Add to ${friend.family.name}`, 'Pick recipes from My box, then tap Add.', [
-        { text: 'Cancel', style: 'cancel' },
+      return Alert.alert(`Add to ${friend.family.name}`, undefined, [
+        { text: 'Add a recipe', onPress: () => onAdd(boxRefOf(box.id, FAMILY_BOX_ID)) },
         { text: 'Pick from My box', onPress: () => (setBoxId(MY_BOX), setSelecting(true)) },
+        { text: 'Cancel', style: 'cancel' },
       ]);
     }
-    if (!isFamily || !familyOwner || familyPending.length === 0) return onAdd(isFamily);
+    if (!isFamily || !familyOwner || familyPending.length === 0) return onAdd(isFamily ? 'family' : '');
     Alert.alert('Family box', undefined, [
-      { text: 'Add a recipe', onPress: () => onAdd(true) },
+      { text: 'Add a recipe', onPress: () => onAdd('family') },
       { text: `Waiting for approval (${familyPending.length})`, onPress: () => setApprovals(true) },
       { text: 'Cancel', style: 'cancel' },
     ]);

@@ -1,7 +1,6 @@
 // Add a recipe (from a link, or "Write my own": paste it all, or type it in) and the check screen they lead to, which
 // is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
 // are the core's recipeEditor and importer.
-import type { FamilyBox } from '@coquina/core';
 import {
   AdvancedFeatures,
   checkedRecipe,
@@ -16,12 +15,14 @@ import {
   lineItems,
   splitPaste,
   typedToRecipe,
+  ImportDestinations,
   WebRecipeImporter,
   type AiGate,
   type CheckFields,
   type Course,
   type DataContainer,
   type ImportError,
+  type ImportDelivery,
   type Recipe,
   type RecipePart,
 } from '@coquina/core';
@@ -35,6 +36,7 @@ import { radius, space, useTheme } from '../theme';
 import { ImportFileScreen } from './ImportFileScreen';
 import { SnapScreen } from './SnapScreen';
 import { BrowserScreen } from './BrowserScreen';
+import { DestinationRow, useImportDestination, type DestinationPick, type ImportTo } from '../importDestination';
 import type { SharedFile } from '../../../modules/coquina-intake';
 
 type Mode = 'paste' | 'type';
@@ -65,7 +67,7 @@ export function EditRecipeScreen({
   initialUrl,
   initialFile,
   ai,
-  familyBox = null,
+  importTo = null,
   familyEdit = null,
 }: {
   /** Todd (2026-12-01, "the family recipe box should function just like the personal one"): edit a family recipe in
@@ -74,15 +76,17 @@ export function EditRecipeScreen({
   familyEdit?: { recipe: Recipe; save: (r: Recipe) => Promise<string> } | null;
   data: DataContainer;
   editingId: string | null;
-  onDone: (savedId: string | null) => void;
+  /** [savedId]: the recipe to open (null when nothing was saved, or it went on to a shared box); [said]: what happened
+   * on the way to a shared box, to show the person. */
+  onDone: (savedId: string | null, said?: string) => void;
   /** A link shared into the app: opens straight on Import with it filled in. */
   initialUrl?: string | null;
   /** A file shared or opened with Coquina: opens straight on Import from a file. */
   initialFile?: SharedFile | null;
   /** Advanced features (Snap's handwritten card); null signed out or without the cloud. */
   ai?: AiGate | null;
-  /** Todd (2026-12-01): Import can send recipes straight to the family box. */
-  familyBox?: FamilyBox | null;
+  /** Todd (2026-12-02): where a new recipe goes, from every way in (the box the Recipes tab shows); null = My box. */
+  importTo?: ImportTo | null;
 }) {
   // Read once (the screen is keyed by the id), not on every keystroke: each read is a query and a JSON decode.
   const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
@@ -90,9 +94,10 @@ export function EditRecipeScreen({
   const [start, setStart] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
   // Todd's change (1.0.17): the in-app browser, reached only from Import a recipe; Check opens over it and comes back.
   const [browseUrl, setBrowseUrl] = useState<string | null>(null);
-  const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (id: string | null) => void } | null>(null);
+  const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (r: { id: string | null; said: string } | null) => void } | null>(null);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const advancedOff = useStateFlow(data.settings.advancedOff);
+  const dest = useImportDestination(importTo, data);
   if (familyEdit !== null) return <Check data={data} base={familyEdit.recipe} note={null} editingId={familyEdit.recipe.id} onDone={onDone} family={familyEdit.save} />;
   if (start === 'browse' && base === null)
     return (
@@ -101,9 +106,10 @@ export function EditRecipeScreen({
           initialUrl={browseUrl}
           onClose={() => setStart('link')}
           importHtml={(h, u) => importer.importHtml(h, u)}
+          addLabel={dest.target.kind === 'me' ? null : `Add to ${ImportDestinations.label(dest.target)}`}
           errorMessage={(e) => IMPORT_ERROR_MESSAGES[e]}
           onReview={(r) =>
-            new Promise<string | null>((done) =>
+            new Promise<{ id: string | null; said: string } | null>((done) =>
               setReview({ recipe: draftToRecipe(r.parsed.draft, importExtras(r.parsed)), note: missingNote(r.parsed.missing), done }),
             )
           }
@@ -122,8 +128,9 @@ export function EditRecipeScreen({
               base={review.recipe}
               note={review.note}
               editingId={null}
-              onDone={(saved) => {
-                review.done(saved);
+              dest={dest}
+              onDone={(saved, said) => {
+                review.done(saved === null && said === undefined ? null : { id: saved, said: said ?? '' });
                 setReview(null);
               }}
             />
@@ -132,11 +139,12 @@ export function EditRecipeScreen({
         </Modal>
       </>
     );
-  if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} />;
+  if (base !== null) return <Check data={data} base={base.recipe} note={base.note} editingId={editing === null ? null : editingId} onDone={onDone} dest={editing === null ? dest : undefined} />;
   if (start === 'link')
     return (
       <ImportLink
         initialUrl={initialUrl ?? ''}
+        dest={dest}
         onClose={() => onDone(null)}
         onWriteOwn={() => setStart('own')}
         onNext={(recipe, note) => setBase({ recipe, note })}
@@ -146,14 +154,14 @@ export function EditRecipeScreen({
         }}
       />
     );
-  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} familyBox={familyBox} />;
+  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} dest={dest} />;
   if (start === 'snap-cookbook' || start === 'snap-handwritten')
     return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={() => setStart('choose')} onDraft={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
-  return <Choose data={data} ai={ai ?? null} onClose={() => onDone(null)} onPick={setStart} />;
+  return <Choose data={data} ai={ai ?? null} dest={dest} onClose={() => onDone(null)} onPick={setStart} />;
 }
 
-function Choose({ data, ai, onClose, onPick }: { data: DataContainer; ai: AiGate | null; onClose: () => void; onPick: (s: Start) => void }) {
+function Choose({ data, ai, dest, onClose, onPick }: { data: DataContainer; ai: AiGate | null; dest: DestinationPick; onClose: () => void; onPick: (s: Start) => void }) {
   const t = useTheme();
   // Todd's change (1.0.15): a handwritten card needs Advanced features, so it goes while they are off.
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
@@ -163,6 +171,7 @@ function Choose({ data, ai, onClose, onPick }: { data: DataContainer; ai: AiGate
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Add a recipe" onBack={onClose} />
       <View style={styles.body}>
+        <DestinationRow pick={dest} />
         <AddOption label="Import from a recipe site" note="Paste a link, or tap Share in Chrome" onPress={() => onPick('link')} />
         <AddOption label="Snap a cookbook page" note={snapOn ? 'Claude reads the page; keeps the photo' : 'Read on your phone; keeps the photo'} onPress={() => onPick('snap-cookbook')} />
         {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
@@ -187,12 +196,14 @@ const importer = new WebRecipeImporter();
 
 function ImportLink({
   initialUrl,
+  dest,
   onClose,
   onWriteOwn,
   onNext,
   onBrowse,
 }: {
   initialUrl: string;
+  dest: DestinationPick;
   onClose: () => void;
   onWriteOwn: () => void;
   onNext: (r: Recipe, note: string | null) => void;
@@ -231,6 +242,7 @@ function ImportLink({
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Import a recipe" onBack={onClose} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <DestinationRow pick={dest} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Recipe link</Text>
         <TextInput
           value={url}
@@ -390,12 +402,15 @@ function Check({
   editingId,
   onDone,
   family,
+  dest,
 }: {
   data: DataContainer;
   base: Recipe;
   note: string | null;
   editingId: string | null;
-  onDone: (savedId: string | null) => void;
+  onDone: (savedId: string | null, said?: string) => void;
+  /** A new recipe: where it goes (saved in My box, then sent on to a shared box). */
+  dest?: DestinationPick;
   /** A family recipe: saved through this (returns what to tell the person), not into My box. */
   family?: (r: Recipe) => Promise<string>;
 }) {
@@ -442,14 +457,27 @@ function Check({
       );
       return;
     }
+    if (saving) return;
+    let savedId: string;
     try {
-      const saved = data.recipes.save(checkedRecipe(base, f, editingId));
+      savedId = data.recipes.save(checkedRecipe(base, f, editingId)).id;
       dropPickedExcept(f.photo);
-      onDone(saved.id);
     } catch {
-      setError("Couldn't save that. Try again.");
+      return setError("Couldn't save that. Try again.");
     }
+    // Todd (2026-12-02): a new recipe goes on to the box the Recipes tab shows (family, Friend Group or Cooking
+    // Class), by that box's own path; it is safe in My box until the box has it.
+    if (dest === undefined || editingId !== null || dest.target.kind === 'me') return onDone(savedId);
+    setSaving(true);
+    void dest.deliver([savedId]).then((d: ImportDelivery) => {
+      setSaving(false);
+      // Opened after saving only when it is still (only) in My box: not once it is in the shared box, nor for a Cooking
+      // Class share (as the group's "Add a recipe and share it here" always did).
+      onDone(d.inMyBox.includes(savedId) && dest.target.kind !== 'class' ? savedId : null, d.text);
+    });
   };
+  const newHere = dest !== undefined && editingId === null && family === undefined;
+  const saveLabel = saving ? (family !== undefined ? 'Saving…' : `Sending to ${dest === undefined ? 'the box' : ImportDestinations.label(dest.target)}…`) : family !== undefined ? 'Save to the family box' : editingId === null ? ImportDestinations.saveLabel(dest?.target ?? ImportDestinations.ME) : 'Save changes';
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -461,6 +489,7 @@ function Check({
         }}
       />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {newHere && dest !== undefined && <DestinationRow pick={dest} verb="Saving to" />}
         {note !== null && (
           <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh }]}>
             <Text style={{ color: t.onSurface }}>{note}</Text>
@@ -518,7 +547,7 @@ function Check({
           />
         </View>
         {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
-        <Button label={family !== undefined ? (saving ? 'Saving…' : 'Save to the family box') : editingId === null ? 'Save to my box' : 'Save changes'} onPress={save} />
+        <Button label={saveLabel} onPress={save} />
       </ScrollView>
     </View>
   );
