@@ -1,7 +1,7 @@
 // Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
 import { AuthMessages, clockSkewText, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
-import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow } from '@coquina/core';
+import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow, versionLineText } from '@coquina/core';
 
 /** No cloud: nobody blocked. */
 const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
@@ -28,10 +28,18 @@ import { Icon } from '../icons';
 import { DefaultBoxRow } from './DefaultBoxRow';
 import { EXPERIENCE_TITLE, ExperienceScreen, useHidden } from './ExperienceScreen';
 
-/** What is running: the version, and whether the code is the build's own or an over-the-air update (and from when).
+/** The update label the release workflow baked into this bundle when it published it ("12.02.26.1a", core
+ * misc/updateLabel.ts); undefined in a store build's own code and in updates published before 2026-12-02. Read ONLY
+ * here, in app code: never in app.config.ts or anything else the runtime fingerprint hashes, or published updates would
+ * stop reaching the installed store builds. Babel inlines it, so it must stay written out as process.env.EXPO_PUBLIC_…. */
+const UPDATE_LABEL: string | undefined = process.env.EXPO_PUBLIC_UPDATE_LABEL;
+
+/** What is running: the version, and whether the code is the build's own or an over-the-air update (and which one).
  * It used to say "2.0.0 (1000)" whatever was installed, which hid whether a phone was on a build that takes updates.
  * From 2.0.0 (1011) it also shows the installed build's own number, read with expo-application (a native module, so
- * older builds, and tests, show the version alone). */
+ * older builds, and tests, show the version alone). Todd (2026-12-02): the update is named by its label
+ * "MM.DD.YY.<hour><letter>" in Central time, the same on every phone ("Coquina 2.0.0 (1012) · update 12.02.26.1a"),
+ * instead of the publish time in the phone's own time zone. */
 function versionLine(): string {
   let name = 'Coquina 2.0.0';
   try {
@@ -44,15 +52,11 @@ function versionLine(): string {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const u = require('expo-updates') as { isEmbeddedLaunch?: boolean; createdAt?: Date | null };
-    if (u.isEmbeddedLaunch === false && u.createdAt) {
-      const d = u.createdAt;
-      const p2 = (n: number): string => String(n).padStart(2, '0');
-      return `${name}, updated ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-    }
+    return versionLineText(name, { embedded: u.isEmbeddedLaunch !== false, label: UPDATE_LABEL, createdAt: u.createdAt });
   } catch {
     // no expo-updates (tests): fall through
   }
-  return `${name}, as installed`;
+  return versionLineText(name, { embedded: true });
 }
 
 /** "Get the latest update", under the version line. Todd (2026-12-01): "can i force a rebuild to current?" Asks for the

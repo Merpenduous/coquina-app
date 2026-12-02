@@ -176,3 +176,4 @@ export * from './cooking/cookLab';
 export * from './library/collections';
 export * from './library/compareLab';
 export * from './library/importDestination';
+export * from './misc/updateLabel';
