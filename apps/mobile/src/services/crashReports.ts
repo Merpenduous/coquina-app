@@ -10,6 +10,7 @@ type Crashlytics = {
   setCrashlyticsCollectionEnabled(on: boolean): Promise<void>;
   log(message: string): void;
   recordError(error: Error, name?: string): void;
+  setAttribute?(name: string, value: string): Promise<null>;
 };
 
 let instance: Crashlytics | null | undefined;
@@ -26,11 +27,20 @@ function crashlytics(): Crashlytics | null {
   return instance;
 }
 
-/** Once at startup: collect in release builds only. */
-export function startCrashReports(): void {
+/** Once at startup: collect in release builds only. [version] (runningVersion.ts diagnosticVersion, e.g.
+ * "2.0.0 (1013) · update 12.02.26.9a") is kept on every report as "update", so a crash names the over-the-air update it
+ * came from, not only the store build. */
+export function startCrashReports(version?: string): void {
   const c = crashlytics();
   if (c === null) return;
   c.setCrashlyticsCollectionEnabled(!__DEV__).catch(() => {});
+  if (version !== undefined) {
+    try {
+      c.setAttribute?.('update', version)?.catch(() => {});
+    } catch {
+      // reporting never breaks the app
+    }
+  }
 }
 
 /** A failed callable: name, error code and milliseconds only. */

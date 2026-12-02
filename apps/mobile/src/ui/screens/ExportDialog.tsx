@@ -7,7 +7,7 @@
 // and cached). The zip is written to disk piece by piece. Sharing it records the date of the last backup, which Settings
 // shows and the occasional reminder (BackupReminder) reads.
 import { CoquinaExport, CoquinaExportCancelled, type CoquinaExportOptions, type CoquinaWriteResult, type DataContainer } from '@coquina/core';
-import Constants from 'expo-constants';
+import { diagnosticVersion } from '../../services/runningVersion';
 import { shareAsync } from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, View } from 'react-native';
@@ -27,12 +27,6 @@ export const lastBackupLine = (at: number | null): string => (at === null ? 'Nev
 
 export const sizeText = (bytes: number): string =>
   bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : bytes >= 2 ** 20 ? `${(bytes / 2 ** 20).toFixed(bytes >= 100 * 2 ** 20 ? 0 : 1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-
-const appVersion = (): string => {
-  const v = Constants.expoConfig?.version ?? '2.0.0';
-  const code = Constants.expoConfig?.android?.versionCode;
-  return code === undefined ? v : `${v} (${code})`;
-};
 
 type Stage =
   | { readonly kind: 'Options' }
@@ -57,7 +51,7 @@ export function ExportDialog({ data, onClose }: { data: DataContainer; onClose: 
     setStage({ kind: 'Running', done: 0, total: null, bytes: 0 });
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const job = CoquinaExport.gather(data, { files: expoFiles, cacheDir: phonePaths().cacheDir, now: new Date(), app: appVersion(), options: opts });
+      const job = CoquinaExport.gather(data, { files: expoFiles, cacheDir: phonePaths().cacheDir, now: new Date(), app: diagnosticVersion(), options: opts });
       if (cancelled.current) return;
       const result = await CoquinaExport.write(expoFiles, job, {
         cancelled: () => cancelled.current,

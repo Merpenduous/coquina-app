@@ -118,3 +118,19 @@ export function versionLineText(name: string, run: { embedded: boolean; label?: 
   if (typeof at === 'number' && Number.isFinite(at)) return `${name} · update ${updateLabelHour(at)}`;
   return `${name} · built in`;
 }
+
+/** The longest version string feedback and the Adapt consent record may carry (firestore.rules: feedbackOk and the
+ * consents rule, `appVersion.size() <= 40`; FeedbackLimits.APP_VERSION_MAX). */
+export const DIAGNOSTIC_VERSION_MAX = 40;
+
+/** What feedback and the other records the app sends say about the code that is running (Todd, 2026-12-02: "update the
+ * label in feedback"), in the words Settings uses: "2.0.0 (1013) · update 12.02.26.9a", "2.0.0 (1013) · built in".
+ * [version] is "2.0.0 (1013)", or "2.0.0" where the build number can't be read. It goes in the existing `appVersion`
+ * field, so no rules change: should it ever pass the rules' 40 characters, the version alone is sent rather than a
+ * clipped label. */
+export function diagnosticVersionText(version: string, run: { embedded: boolean; label?: string | null; createdAt?: Date | number | null }): string {
+  const v = version.trim() === '' ? '2.0.0' : version.trim();
+  const full = versionLineText(v, run);
+  if (full.length <= DIAGNOSTIC_VERSION_MAX) return full;
+  return v.length <= DIAGNOSTIC_VERSION_MAX ? v : v.substring(0, DIAGNOSTIC_VERSION_MAX);
+}
