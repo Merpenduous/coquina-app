@@ -424,6 +424,8 @@ export class RecipeDatabase {
       if (tables.includes('pantry')) this.write(['family_pantry'], 'DELETE FROM family_pantry');
       if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
       if (tables.includes('recipes')) this.write(['recipe_tidy'], 'DELETE FROM recipe_tidy');
+      // The sync clock's per-document floors (data/syncSeen.ts) belong to the synced data that goes with them.
+      if (tables.includes('sync_outbox')) this.writeQuietly('DELETE FROM sync_seen');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
     this.sql.exec('VACUUM');

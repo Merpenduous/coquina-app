@@ -14,6 +14,7 @@ import {
   stampsModified,
   toFirestore,
   TRANSIENT_CODES,
+  type PushHooks,
   type RemoteDoc,
   type StampedDoc,
   type SyncRemote,
@@ -42,7 +43,7 @@ const remoteDoc = (d: QueryDocumentSnapshot<DocumentData>): RemoteDoc => {
 export function firestoreRemote(): SyncRemote {
   const db = getFirestore();
   return {
-    push(collectionPath: string, docId: string, local: StampedDoc): Promise<StampedDoc> {
+    push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc> {
       const ref = doc(db, collectionPath, docId);
       return runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
@@ -51,7 +52,9 @@ export function firestoreRemote(): SyncRemote {
         const write = FieldMerge.changes(remote, merged);
         if (!StampedDocs.isEmpty(write)) {
           const data = toFirestore(write);
+          // `_m` is always the server's own time (never this phone's): the sync clock learns the server's time from it.
           if (stampsModified(collectionPath)) data[MODIFIED_FIELD] = serverTimestamp();
+          hooks?.onWrite?.();
           tx.set(ref, data, { merge: true });
         }
         return merged;

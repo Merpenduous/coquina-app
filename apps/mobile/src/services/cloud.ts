@@ -207,6 +207,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     // family's sync for someone without a pack of their own.
     family: data.familyRoute.active,
     personal: gate.personalAllowed,
+    // SY-1: what the server says about time (`_m`, stamps) corrects the clock every local edit is stamped with.
+    syncClock: data.syncClock,
   });
   gate.start();
   const uid = (): string | null => auth.signedInUser.value?.uid ?? null;

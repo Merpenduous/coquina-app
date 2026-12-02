@@ -20,6 +20,7 @@ import { FieldMerge } from '../sync/fieldMerge';
 import { RecipePhotos } from '../tidy/duplicates';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SYNC_OWNED_NEVER_SENT, type RecipeDatabase } from './recipeDatabase';
+import type { SyncStamper } from './syncSeen';
 
 /** Kotlin `typealias Clock = () -> Long` (epoch millis). */
 export type Clock = () => number;
@@ -196,7 +197,11 @@ const SIGNED_IN = Symbol('signed in');
 
 /** Kotlin SyncOutboxWriter: the repositories' hook into sync. After a local save they hand over the object before and
  * after; only the fields that changed are queued in sync_outbox, stamped with the write's time. Does nothing while
- * nobody is signed in: rows keep pendingSync = 1 and are uploaded whole at the next sign-in. */
+ * nobody is signed in: rows keep pendingSync = 1 and are uploaded whole at the next sign-in.
+ *
+ * SY-1: with a stamper (the app's, data/syncSeen.ts + sync/syncClock.ts), an edit or delete is stamped after the
+ * newest stamp this phone knows for that document, so an edit made after seeing a value always beats it. Every other
+ * write (enqueue, photoRef, tidy flags) keeps the stamp it is given. */
 export class SyncOutboxWriter {
   constructor(
     private readonly db: RecipeDatabase,
@@ -204,7 +209,15 @@ export class SyncOutboxWriter {
     private readonly clock: Clock,
     /** Family (2026-11-27): the family whose plan and list the tables hold (FamilyRoute.active), or null. */
     private readonly familyId: (() => string | null) | null = null,
+    /** SY-1: the stamp for a local edit of a document (null = the stamp as given, the old behaviour). */
+    private readonly stamper: SyncStamper | null = null,
   ) {}
+
+  /** The stamp for a local edit or delete of collectionPath/docId made at at: see the class comment. Tombstones and
+   * other writers of local edits call this too, so the rule stays in one place. */
+  stampFor(collectionPath: string, docId: string, at: number): number {
+    return this.stamper === null ? at : this.stamper.forEdit(collectionPath, docId, at);
+  }
 
   /** Kotlin `SyncOutboxWriter.none(db)`: never records. */
   static none(db: RecipeDatabase): SyncOutboxWriter {
@@ -263,7 +276,8 @@ export class SyncOutboxWriter {
     const u = this.uid();
     if (u === null) return;
     const to = this.neverSentOwner(c, docId, u) ?? u;
-    this.enqueue(SyncCollections.pathFor(c, to, this.familyId?.() ?? null), docId, new Map([[FieldMerge.deleted, kx.bool(true)]]), at ?? this.clock(), to);
+    const path = SyncCollections.pathFor(c, to, this.familyId?.() ?? null);
+    this.enqueue(path, docId, new Map([[FieldMerge.deleted, kx.bool(true)]]), this.stampFor(path, docId, at ?? this.clock()), to);
   }
 
   /** The account that made docId while signed in but never got to send it (sync_owned `<table>!`), when that is not
@@ -295,7 +309,8 @@ export class SyncOutboxWriter {
     }
     if (changed.size === 0) return;
     const to = this.neverSentOwner(c, docId, u) ?? u;
-    this.enqueue(SyncCollections.pathFor(c, to, this.familyId?.() ?? null), docId, changed, at, to);
+    const path = SyncCollections.pathFor(c, to, this.familyId?.() ?? null);
+    this.enqueue(path, docId, changed, this.stampFor(path, docId, at), to);
   }
 
   /** Todd's change (1.0.3): drops every queued write to collectionPath/docId. Returns how many rows went. */
