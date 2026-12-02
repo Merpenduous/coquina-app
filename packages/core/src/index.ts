@@ -103,6 +103,7 @@ export * from './photo/sha256';
 export * from './photo/photoUpload';
 export * from './misc/boundedCache';
 export * from './misc/accountDeletion';
+export * from './misc/appUpdate';
 export * from './kotlin/stateFlow';
 export * from './cloud/advancedFeature';
 export * from './cloud/advancedAccount';

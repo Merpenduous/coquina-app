@@ -156,13 +156,13 @@ export const AI_KINDS = [
   'ASK',
   'ORGANIZE',
   'TIDY',
-  /** 1.0.10: read photos of a handwritten card or a cookbook page (2 uses on the server). */
+  /** 1.0.10: read photos of a handwritten card or a cookbook page (2 actions; 3 for three photos while on Opus). */
   'SCAN',
   /** 1.0.11: work out an unknown import file format once. */
   'LEARN_FORMAT',
-  /** 1.0.21: "Adapt to my preferences" (1 use). */
+  /** 1.0.21: "Adapt to my preferences" (2 actions while it runs on Opus, 1 on Sonnet: ActionCosts). */
   'ADAPT',
-  /** 1.0.22: Save of a "partly" Adapt answer: 1 use, no model call. */
+  /** 1.0.22: Save of a "partly" Adapt answer: the Adapt price, no model call. */
   'ADAPT_SAVE',
   /** 1.0.38: batch Clean up, up to 6 recipes per call. Last, so the older kinds keep their places. */
   'TIDY_BATCH',
@@ -200,7 +200,60 @@ export interface AiQuota {
   readonly starterKinds: readonly string[] | null;
   /** 2026-12-02: this month's starter pool is used up; starter actions rest until this ISO date (getQuota). */
   readonly starterPausedUntil: string | null;
+  /** AI economics review (2026-12-02): getQuota's `costs`, actions per request by server kind ('adapt', 'scan', ...),
+   * priced on the model each runs on right now. Absent = a server from before it (ActionCosts.defaults apply). */
+  readonly costs?: Readonly<Record<string, number>>;
 }
+
+/**
+ * AI economics review (Todd 2026-12-02, "your recommendations"): what a feature costs in actions, shown before the tap
+ * ("Adapt: 2 actions"). The server is the source of truth (getQuota `costs`, from the model each kind runs on, so a
+ * switch in its config/ai changes the price with no app update); these defaults are its prices when it doesn't say.
+ * One place to retune: functions/config.js ACTION_COSTS holds the same numbers.
+ */
+export const ACTION_COST_DEFAULTS = Object.freeze({
+  simplify: 1,
+  standardize: 1,
+  compare: 1,
+  tidy: 1,
+  /** On Opus 5.5 until its side-by-side test passes on Sonnet 5.5 (then 1). */
+  adapt: 2,
+  /** Snap with up to two photos... */
+  scan: 2,
+  /** ...and with three (packs-only economics 2026-12-02: 3 on Opus; the same as `scan` on Sonnet). */
+  scan3: 3,
+  /** Learning an import file's layout: free (still needs a bought pack). */
+  learnformat: 0,
+});
+export type PricedKind = keyof typeof ACTION_COST_DEFAULTS;
+
+export const ActionCosts = {
+  defaults: ACTION_COST_DEFAULTS,
+  /** Actions one [kind] request costs: the server's price in [q], else the default. */
+  of(q: AiQuota | null | undefined, kind: PricedKind): number {
+    const n = q?.costs?.[kind];
+    return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : ACTION_COST_DEFAULTS[kind];
+  },
+  /** "free", "1 action", "2 actions". */
+  words: (n: number): string => (n <= 0 ? 'free' : n === 1 ? '1 action' : `${n} actions`),
+  /** Snap's price before the tap: "2 actions (3 for three photos)", or "2 actions" when three photos cost the same. */
+  snapWords(q: AiQuota | null | undefined): string {
+    const two = ActionCosts.of(q, 'scan');
+    const three = ActionCosts.of(q, 'scan3');
+    return three === two ? ActionCosts.words(two) : `${ActionCosts.words(two)} (${three} for three photos)`;
+  },
+  /** Actions a Snap of [photos] photos costs (the server's prices; it decides). */
+  snap: (q: AiQuota | null | undefined, photos: number): number => ActionCosts.of(q, photos >= 3 ? 'scan3' : 'scan'),
+  /** getQuota's `costs`, kept only as whole numbers of 0 or more under lowercase kind names; undefined when none. */
+  fromWire(v: unknown): Readonly<Record<string, number>> | undefined {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
+    const out: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+      if (/^[a-z][a-z0-9]{0,31}$/.test(k) && typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1000) out[k] = n;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  },
+};
 
 export const aiQuota = (
   used: number,
@@ -215,6 +268,7 @@ export const aiQuota = (
     starterBalance?: number | null;
     starterKinds?: readonly string[] | null;
     starterPausedUntil?: string | null;
+    costs?: Readonly<Record<string, number>>;
   } = {},
 ): AiQuota => ({
   used,
@@ -228,7 +282,15 @@ export const aiQuota = (
   starterBalance: f.starterBalance ?? null,
   starterKinds: f.starterKinds ?? null,
   starterPausedUntil: f.starterPausedUntil ?? null,
+  ...(f.costs !== undefined ? { costs: f.costs } : {}),
 });
+
+const sameCosts = (a: Readonly<Record<string, number>> | undefined, b: Readonly<Record<string, number>> | undefined): boolean => {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+};
 
 const ktN = (v: unknown): string => (v === null || v === undefined ? 'null' : String(v));
 
@@ -264,7 +326,8 @@ export const AiQuotas = {
       a.balance === b.balance &&
       a.starterBalance === b.starterBalance &&
       (a.starterKinds ?? []).join() === (b.starterKinds ?? []).join() &&
-      a.starterPausedUntil === b.starterPausedUntil),
+      a.starterPausedUntil === b.starterPausedUntil &&
+      sameCosts(a.costs, b.costs)),
   toString: (q: AiQuota): string =>
     `AiQuota(used=${q.used}, limit=${q.limit}, resetsOn=${ktN(q.resetsOn)}, plus=${q.plus}, plusSource=${ktN(q.plusSource)}, ` +
     `usedToday=${ktN(q.usedToday)}, dailyLimit=${ktN(q.dailyLimit)}${q.balance === null ? '' : `, balance=${q.balance}`})`,
@@ -272,10 +335,12 @@ export const AiQuotas = {
 
 /** Ok: text is the model's answer (often JSON); remaining = asks left, if known; counted false (1.0.36) when the server
  * gave the use back; givenBack (1.0.38) = recipes a batch Clean up left unchanged. LimitReached.outOfActions (1.0.13) =
- * the ledger refused. Error.reason/detail (1.0.22) = the server's refusal reason ('notAdaptable', 'consent', ...). */
+ * the ledger refused; its balance (2026-12-02) = the actions the server says are left (a request can cost more than one,
+ * so "not enough" is not always "none left"). Error.reason/detail (1.0.22) = the server's refusal reason ('notAdaptable',
+ * 'consent', ...). */
 export type AiResult =
   | { readonly kind: 'Ok'; readonly text: string; readonly remaining: number | null; readonly counted: boolean; readonly givenBack: number; readonly brand?: string; readonly category?: string }
-  | { readonly kind: 'LimitReached'; readonly message: string; readonly resetsOn: LocalDate | null; readonly outOfActions: boolean }
+  | { readonly kind: 'LimitReached'; readonly message: string; readonly resetsOn: LocalDate | null; readonly outOfActions: boolean; readonly balance?: number }
   | { readonly kind: 'Error'; readonly message: string; readonly reason: string | null; readonly detail: string | null };
 
 export const AiResults = {
@@ -290,7 +355,13 @@ export const AiResults = {
     // The label read's pantry category (Todd 2026-12-01); "" (unsure) and an older server leave it out.
     ...(f.category !== undefined && f.category !== '' ? { category: f.category } : {}),
   }),
-  limitReached: (message: string, resetsOn: LocalDate | null, outOfActions = false): AiResult => ({ kind: 'LimitReached', message, resetsOn, outOfActions }),
+  limitReached: (message: string, resetsOn: LocalDate | null, outOfActions = false, balance: number | null = null): AiResult => ({
+    kind: 'LimitReached',
+    message,
+    resetsOn,
+    outOfActions,
+    ...(balance !== null ? { balance } : {}),
+  }),
   error: (message: string, f: { reason?: string | null; detail?: string | null } = {}): AiResult => ({
     kind: 'Error',
     message,

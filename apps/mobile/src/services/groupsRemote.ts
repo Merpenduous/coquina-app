@@ -45,7 +45,7 @@ import {
   where,
   writeBatch,
 } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 
 const WRITE_WAIT_MS = 4000;
 const CACHE_READ_MS = 1000;

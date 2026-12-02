@@ -9,6 +9,7 @@
 //  1. No actions left (the server's ledger says 0, not on the family allowlist): nothing is sent; onOutOfActions.
 //     Not for `label`: the server charges it 1 action per 50 reads, so a person who paid for a block and has 0 left can
 //     still use the rest of it; the server alone refuses ('balance') when a new block would start at 0.
+//     Not for `learnformat` either (2026-12-02): it is free to anyone who has bought a pack; the server decides.
 //  2. Consent: before a person's first real use, askConsent. "Not now" = nothing is sent. Kept per account.
 //  3. Then the request goes to the server, which still decides and charges nothing for a failure.
 import { AiQuotas, AiResults, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../cloud/cloudContracts';
@@ -182,7 +183,7 @@ export class AiGate implements AiServerStatus {
       }
     }
     // 2026-12-02: starter actions count only for the kinds they cover (the server says which); the server decides anyway.
-    if (kind !== 'LABEL' && q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && AiQuotas.spendableFor(q, FunctionsAiGateway.serverKind(kind)) <= 0) {
+    if (kind !== 'LABEL' && kind !== 'LEARN_FORMAT' && q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && AiQuotas.spendableFor(q, FunctionsAiGateway.serverKind(kind)) <= 0) {
       this.onOutOfActions?.();
       const starterOnly = (q.starterBalance ?? 0) > 0;
       const why = !starterOnly ? FunctionsAiGateway.outOfActionsMessage
@@ -199,7 +200,7 @@ export class AiGate implements AiServerStatus {
       // other features, so it is not simply 0).
       if (r.kind === 'LimitReached' && r.outOfActions) {
         if (now.starterKinds !== null && now.starterBalance !== 0) this.forget();
-        else this.quota = { ...now, balance: 0 };
+        else this.quota = { ...now, balance: r.balance ?? 0 };
       }
       // The split between starter and pack actions isn't in an answer: unknown (null) until getQuota is read again.
       if (r.kind === 'Ok' && r.remaining !== null) this.quota = { ...now, balance: r.remaining, starterBalance: null };
