@@ -38,6 +38,7 @@ import {
 import type { Step } from '../model/units';
 import { PlanCourses, planEntryToJson, type PlanEntry } from '../model/plan';
 import { PantryDraw, reconciled, withFraction, type PantryUse } from '../pantry/draw';
+import { addContainer, amountsOf, containerBars, inUseIndex, setContainerBars, usedUpContainer } from '../pantry/containers';
 import { PhotoRefs } from '../photo/photoBackup';
 import { RecipePhotos } from '../tidy/duplicates';
 import { kx } from '../kotlin/jsonElement';
@@ -97,7 +98,7 @@ export const cookLog = (id: string, recipeId: string, cookedAt: number, f: Parti
 export const nextPantryLevel = (l: PantryLevel): PantryLevel => ({ FULL: 'HALF', HALF: 'LOW', LOW: 'OUT', OUT: 'FULL' } as const)[l];
 
 /** PantryItem.withLevel: a whole bucket; the fraction goes to its top value. */
-export const withLevel = (p: PantryItem, level: PantryLevel): PantryItem => ({ ...p, level, fraction: topFraction(level) });
+export const withLevel = (p: PantryItem, level: PantryLevel): PantryItem => ({ ...p, level, fraction: topFraction(level), containers: null });
 
 // Value equality for the data classes, by their full kotlinx text.
 const sameText = <T>(enc: (x: T) => unknown) => (a: T, b: T): boolean => kotlinJsonEncode(enc(a)) === kotlinJsonEncode(enc(b));
@@ -570,11 +571,12 @@ export class RecipeRepository {
 
 // ---------------------------------------------------------------------------------------------- pantry
 
-const toPantryItem = (e: PantryEntity, counts: ReadonlyMap<string, number>): PantryItem =>
+const toPantryItem = (e: PantryEntity, counts: ReadonlyMap<string, number>, containers: ReadonlyMap<string, number[]>): PantryItem =>
   reconciled(
     pantryItem(e.id, e.name, {
       category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction,
       count: counts.get(e.id) ?? null,
+      containers: containers.get(e.id) ?? null,
     }),
   );
 
@@ -595,13 +597,15 @@ export class PantryRepository {
     const emit = distinctUntilChanged(listEquals(pantryItemEquals), onValue);
     return this.db.pantry.observe((rows) => {
       const counts = this.db.pantry.counts();
-      emit(rows.map((r) => toPantryItem(r, counts)));
+      const containers = this.db.pantry.containers();
+      emit(rows.map((r) => toPantryItem(r, counts, containers)));
     });
   }
 
   all(): PantryItem[] {
     const counts = this.db.pantry.counts();
-    return this.db.pantry.all().map((r) => toPantryItem(r, counts));
+    const containers = this.db.pantry.containers();
+    return this.db.pantry.all().map((r) => toPantryItem(r, counts, containers));
   }
 
   /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
@@ -623,6 +627,7 @@ export class PantryRepository {
     const stored = items.map((it) => ({ ...reconciled(it), id: kotlinIsBlank(it.id) ? newId() : it.id, updatedAt: now }));
     this.db.pantry.upsertAll(stored.map(toPantryEntity));
     this.db.pantry.setCounts(stored.map((it) => [it.id, it.count] as const));
+    this.db.pantry.setContainers(stored.map((it) => [it.id, it.containers] as const));
     for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
   }
 
@@ -659,6 +664,37 @@ export class PantryRepository {
     });
   }
 
+  /** Several containers (Todd 2026-12-01): "Add another container", a new full one. Bought, so a restock. */
+  addContainer(item: PantryItem): void {
+    this.db.transaction(() => {
+      const current = this.stored(item.id) ?? item;
+      this.write([{ ...addContainer(current), usesSinceRestock: 0 }]);
+    });
+  }
+
+  /** "Used up" on container i; the last one makes the item Out. The new level; null when the item is gone. */
+  usedUpContainer(item: PantryItem, i: number): PantryLevel | null {
+    return this.db.transaction(() => {
+      const current = this.stored(item.id);
+      if (current === null) return null;
+      const next = usedUpContainer(current, i);
+      this.write([next]);
+      return next.level;
+    });
+  }
+
+  /** Bars tapped on container i (0 = used up). The new level; null when the item is gone. */
+  setContainerBars(item: PantryItem, i: number, bars: number): PantryLevel | null {
+    return this.db.transaction(() => {
+      const current = this.stored(item.id);
+      if (current === null) return null;
+      const next = setContainerBars(current, i, bars);
+      const a = amountsOf(current);
+      this.write([{ ...next, usesSinceRestock: bars >= PANTRY_BARS && i < a.length && containerBars(a[i]!) < PANTRY_BARS ? 0 : current.usesSinceRestock }]);
+      return next.level;
+    });
+  }
+
   /** "Count it" / "Use bars" from the hold menu. */
   setCounted(item: PantryItem, counted: boolean): void {
     this.db.transaction(() => {
@@ -678,6 +714,14 @@ export class PantryRepository {
       if (current === null) return null;
       if (current.count !== null) {
         const next = withCount(current, current.count - 1);
+        this.write([next]);
+        return next.level;
+      }
+      if (current.containers !== null) {
+        // Several containers: one bar from the one in use; its last bar uses it up.
+        const a = amountsOf(current);
+        const i = inUseIndex(a);
+        const next = setContainerBars(current, i, containerBars(a[i]!) - 1);
         this.write([next]);
         return next.level;
       }

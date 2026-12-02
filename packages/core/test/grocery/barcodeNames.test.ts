@@ -24,7 +24,7 @@ describe('barcode names', () => {
     renamePantryScan(data, first, 'Ground cumin');
     names.remember('96385074', 'Ground cumin');
     const again = await scanIntoPantry(data, lookup, '96385074');
-    expect(again).toMatchObject({ id: first.id, name: 'Ground cumin', known: true, line: 'Ground cumin (full again)' });
+    expect(again).toMatchObject({ id: first.id, name: 'Ground cumin', known: true, line: 'Ground cumin (now ×2)' });
     expect(data.pantry.all().length).toBe(1);
     expect(new BarcodeNames(files, path).nameOf('96385074')).toBe('Ground cumin');
   });

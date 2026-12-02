@@ -10,6 +10,7 @@ import type { Closeable } from '../cooktogether/cookTogether';
 import type { DataContainer } from '../data/dataContainer';
 import { FileText, type FilePort } from '../data/filePort';
 import { withLevel } from '../data/repositories';
+import { addContainer } from '../pantry/containers';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { javaUrlEncode, kotlinTrim } from '../kotlin/strings';
 import { AISLES, groceryItem, pantryItem, withCount, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
@@ -259,7 +260,8 @@ export function restockFromGrocery(data: DataContainer, item: GroceryItem): Pant
   if (same !== null) {
     // A counted item gets as many as were bought ("3 cans black beans" = 3; anything else = 1).
     const bought = item.unit === null && item.amount !== null && Number.isInteger(item.amount.min) && item.amount.min >= 1 && item.amount.min <= 50 ? item.amount.min : 1;
-    const full = same.count !== null ? withCount(same, same.count + bought) : withLevel(same, 'FULL');
+    // Several containers (2026-12-01): what was bought is another full container.
+    const full = same.count !== null ? withCount(same, same.count + bought) : same.containers !== null ? addContainer(same) : withLevel(same, 'FULL');
     data.pantry.upsert([{ ...full, usesSinceRestock: 0 }]);
     return { id: same.id, before: same };
   }

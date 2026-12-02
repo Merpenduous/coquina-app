@@ -323,3 +323,37 @@ test('countedPantryItemSurvivesAnOlderPhone', async () => {
   expect(c.pantry.all()[0]).toMatchObject({ count: 0, level: 'OUT' });
   sync.stop();
 });
+
+test('pantryContainersSurviveAnOlderPhone', async () => {
+  // Todd (2026-12-01): "two containers of pepper". `containers` goes up with its level and fraction (one stamp); an
+  // older phone only sends what it changed: a rename keeps the containers, and a bar it used comes off the one in use.
+  await signIn();
+  c.pantry.upsert([pantryItem('pepper', 'Black pepper', { category: 'SPICES', level: 'HALF', fraction: 0.4 })]);
+  expect(await sync.drainOnce()).toBe(true);
+  c.pantry.addContainer(c.pantry.all()[0]!);
+  expect(await sync.drainOnce()).toBe(true);
+  const doc = fake.doc('users/u1/pantry', 'pepper')!;
+  expect(kx.toString(doc.fields.get('containers')!)).toBe('[0.4,1.0]');
+  expect(kx.toString(doc.fields.get('level')!)).toBe('"FULL"');
+  // level and fraction carry the same stamp as containers
+  expect(doc.ts.get('level')).toBe(doc.ts.get('containers'));
+  expect(doc.ts.get('fraction')).toBe(doc.ts.get('containers'));
+  sync.start();
+  fake.remoteWrite('users/u1/pantry', 'pepper', stamped({ name: kx.str('Pepper'), updatedAt: kx.long(9e12) }, 9e12));
+  expect(c.pantry.all()[0]).toMatchObject({ name: 'Pepper', containers: [0.4, 1], level: 'FULL' });
+  // An older phone taps once: its gauge showed full (5 bars of 7), now 4.
+  fake.remoteWrite('users/u1/pantry', 'pepper', StampedDocs.stamped({ level: kx.str('FULL'), fraction: kx.double(0.8) }, 9e12 + 1));
+  expect(c.pantry.all()[0]).toMatchObject({ containers: [0.2, 1], level: 'FULL' });
+  // An older phone marks it out: all used up.
+  fake.remoteWrite('users/u1/pantry', 'pepper', StampedDocs.stamped({ level: kx.str('OUT'), fraction: kx.double(0) }, 9e12 + 2));
+  expect(c.pantry.all()[0]).toMatchObject({ containers: null, level: 'OUT' });
+  sync.stop();
+});
+
+test('aPantryDocWithoutContainersReadsAsBefore', async () => {
+  await signIn();
+  sync.start();
+  fake.remoteWrite('users/u1/pantry', 'salt', stamped({ name: kx.str('Salt'), level: kx.str('HALF'), updatedAt: kx.long(5000) }, 5000));
+  expect(c.pantry.all()[0]).toMatchObject({ name: 'Salt', level: 'HALF', containers: null, count: null });
+  sync.stop();
+});

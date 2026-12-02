@@ -6,6 +6,7 @@ import { GroceryMerger } from '../grocery/merger';
 import { kotlinDoubleCompare } from '../kotlin/numbers';
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { pantryItemToString, withCount, type PantryCategory, type PantryItem } from '../model/models';
+import { amountsOf, withContainers } from '../pantry/containers';
 import { reconciled, withFraction } from '../pantry/draw';
 import { STARTER_ID_PREFIX } from '../pantry/logic';
 import { compareStrings, sortedNatural } from './duplicates';
@@ -50,6 +51,8 @@ function merge(group: readonly PantryItem[]): PantryItem {
     const total = group.map(reconciled).reduce((n, it) => n + (it.count ?? (it.level === 'OUT' ? 0 : 1)), 0);
     return withCount(base, total);
   }
+  // Several containers (2026-12-01): when any row has them, the merged item keeps every container of every row.
+  if (group.some((it) => it.containers !== null)) return withContainers(base, group.map(reconciled).flatMap(amountsOf));
   return withFraction(base, fullest.fraction);
 }
 

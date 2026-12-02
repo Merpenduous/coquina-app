@@ -410,6 +410,7 @@ export class RecipeDatabase {
     this.transaction(() => {
       for (const t of tables) this.write([t], `DELETE FROM ${q(t)}`);
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
+      if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_containers');
       if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
@@ -551,9 +552,55 @@ export class RecipeDao {
 export const PANTRY_COUNTS_TABLE =
   'CREATE TABLE IF NOT EXISTS `pantry_counts` (`id` TEXT NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`id`))';
 
+/**
+ * Several containers of one thing (Todd 2026-12-01, "two containers of pepper"): an item with two or more keeps the
+ * amount left in each as a JSON list ("[1.0,0.4]") in a table of its own, `pantry_containers`, for the same reason as
+ * pantry_counts (Room's `pantry` table keeps its version-6 shape; older builds ignore a table they don't know). One row
+ * per item, not per container: nothing reads one container alone, and the list syncs as one field.
+ */
+export const PANTRY_CONTAINERS_TABLE =
+  'CREATE TABLE IF NOT EXISTS `pantry_containers` (`id` TEXT NOT NULL, `amounts` TEXT NOT NULL, PRIMARY KEY(`id`))';
+
+/** A stored amounts list, or null when it isn't a list of numbers (then the item is one container). */
+function amountsFromText(text: string): number[] | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as number[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 export class PantryDao {
   constructor(private readonly db: RecipeDatabase) {
     db.sql.exec(PANTRY_COUNTS_TABLE);
+    db.sql.exec(PANTRY_CONTAINERS_TABLE);
+  }
+
+  /** id -> the amount in each container, for items with two or more (no row = one container). */
+  containers(): Map<string, number[]> {
+    const out = new Map<string, number[]>();
+    for (const r of this.db.sql.all('SELECT id, amounts FROM pantry_containers')) {
+      const a = amountsFromText(String(r['amounts']));
+      if (a !== null) out.set(String(r['id']), a);
+    }
+    return out;
+  }
+
+  containersOf(id: string): number[] | null {
+    const r = this.db.sql.all('SELECT amounts FROM pantry_containers WHERE id = ?', [id])[0];
+    return r === undefined ? null : amountsFromText(String(r['amounts']));
+  }
+
+  /** Sets (or, with null, clears) each item's containers. Pantry watchers re-run. */
+  setContainers(entries: readonly (readonly [string, readonly number[] | null])[]): void {
+    if (entries.length === 0) return;
+    this.db.transaction(() => {
+      for (const [id, amounts] of entries) {
+        if (amounts === null) this.db.write(['pantry'], 'DELETE FROM pantry_containers WHERE id = ?', [id]);
+        else this.db.write(['pantry'], 'INSERT OR REPLACE INTO pantry_containers (id, amounts) VALUES (?, ?)', [id, JSON.stringify(amounts)]);
+      }
+    });
   }
 
   /** id -> count, for the counted items (a row with no count here is on the five bars). */
