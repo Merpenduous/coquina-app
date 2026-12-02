@@ -197,6 +197,23 @@ test('a larger size already here is shown, never a download of a smaller one', a
   expect(ph2.cached(r, 'original')).toBeNull();
 });
 
+test('the recipe page: the small thumbnail a list fetched stands in for the medium one, with no download for it', async () => {
+  const r = put('a');
+  store.objects.set(thumbOf(r, 384), webp);
+  store.objects.set(thumbOf(r, 768), webp);
+  const ph = photos();
+  expect(ph.cachedSmaller(r, 'medium')).toBeNull(); // nothing here yet: nothing early, and nothing fetched for it
+  expect(store.gets).toEqual([]);
+  const small = await ph.fetch(r, undefined, 'small'); // the grid
+  expect(ph.cached(r, 'medium')).toBeNull(); // the page still downloads its medium one
+  expect(ph.cachedSmaller(r, 'medium')).toBe(small); // and shows the small one meanwhile
+  expect(ph.cachedSmaller(r, 'small')).toBeNull();
+  const medium = await ph.fetch(r, undefined, 'medium');
+  expect(ph.cachedSmaller(r, 'original')).toBe(medium); // the largest smaller one
+  expect(ph.cachedSmaller('not a ref', 'medium')).toBeNull();
+  expect(store.gets).toEqual([thumbOf(r, 384), thumbOf(r, 768)]);
+});
+
 test('no thumbnail yet: the original at once, kept, and shown for every size after', async () => {
   const r = put('a');
   const ph = photos();

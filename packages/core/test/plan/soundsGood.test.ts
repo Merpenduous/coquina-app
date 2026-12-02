@@ -140,7 +140,7 @@ describe('the Sounds good list', () => {
     expect(SoundsGood.fromRate([])).toEqual([]);
   });
 
-  test("family: waiting ones only, most votes first; only the person's own for their own plan", () => {
+  test("family: planned ones too (round 4), most votes first, who said it; only the person's own for their own plan", () => {
     const wishes = [
       mealWish('w1', 'r1', 'One', 'me', { wishedAt: 10 * DAY }),
       mealWish('w2', 'r2', 'Two', 'sis', { wishedAt: 11 * DAY }),
@@ -148,10 +148,11 @@ describe('the Sounds good list', () => {
       mealWish('w4', 'r3', 'Three', 'me', { wishedAt: 13 * DAY, plannedFor: 20, planEntryId: 'p' }),
     ];
     expect(SoundsGood.fromWishes(wishes)).toEqual([
-      { recipeId: 'r2', since: 12 },
-      { recipeId: 'r1', since: 10 },
+      { recipeId: 'r2', since: 12, by: ['sis', 'me'] },
+      { recipeId: 'r3', since: 13, by: ['me'] },
+      { recipeId: 'r1', since: 10, by: ['me'] },
     ]);
-    expect(SoundsGood.fromWishes(wishes, 'sis')).toEqual([{ recipeId: 'r2', since: 11 }]);
+    expect(SoundsGood.fromWishes(wishes, 'sis')).toEqual([{ recipeId: 'r2', since: 11, by: ['sis'] }]);
   });
 
   test('merge keeps the first place and the latest day', () => {
@@ -160,9 +161,26 @@ describe('the Sounds good list', () => {
       { recipeId: 'b', since: 9 },
       { recipeId: 'c', since: 2 },
     ]);
+    // and everyone who said it
+    expect(SoundsGood.merge([{ recipeId: 'a', since: 5, by: ['me'] }], [{ recipeId: 'a', since: 3, by: ['sis', 'me'] }])).toEqual([{ recipeId: 'a', since: 5, by: ['me', 'sis'] }]);
   });
 
-  test('still to try: not cooked or planned since its Sounds good', () => {
+  test("Rate with the person's uid says who; the people choice keeps only the people picked", () => {
+    const days = [court('2026-12-01', [['m_a', 'up']])];
+    expect(SoundsGood.fromRate(days, 'me')).toEqual([{ recipeId: 'a', since: day('2026-12-01'), by: ['me'] }]);
+    const marks = SoundsGood.merge(SoundsGood.fromRate(days, 'me'), [{ recipeId: 'b', since: 1, by: ['sis'] }, { recipeId: 'c', since: 1, by: ['dad', 'me'] }]);
+    expect(SoundsGood.byPeople(marks, null).map((m) => m.recipeId)).toEqual(['a', 'b', 'c']);
+    expect(SoundsGood.byPeople(marks, new Set(['me'])).map((m) => m.recipeId)).toEqual(['a', 'c']);
+    expect(SoundsGood.byPeople(marks, new Set(['sis', 'dad'])).map((m) => m.recipeId)).toEqual(['b', 'c']);
+    expect(SoundsGood.byPeople(marks, new Set())).toEqual([]);
+  });
+
+  test('a thumbs up years ago still counts until a later answer changes it (no expiry)', () => {
+    const days = [court('2019-03-04', [['m_old', 'up'], ['m_gone', 'up']]), court('2026-12-01', [['m_gone', 'down']])];
+    expect(SoundsGood.fromRate(days).map((m) => m.recipeId)).toEqual(['old']);
+  });
+
+  test('order: planning never drops one; the ones not planned or cooked since go first, then the least recently used', () => {
     const marks = [
       { recipeId: 'cookedAfter', since: 100 },
       { recipeId: 'cookedBefore', since: 100 },
@@ -179,7 +197,38 @@ describe('the Sounds good list', () => {
       planEntry('p2', 90, 'RECIPE', 'x', { recipeId: 'plannedBefore' }),
       planEntry('p3', 95, 'NOTE', 'a note'),
     ];
-    expect(SoundsGood.stillToTry(marks, cooked, planned).map((m) => m.recipeId)).toEqual(['cookedBefore', 'plannedBefore', 'untouched']);
+    expect(SoundsGood.order(marks, cooked, planned).map((m) => m.recipeId)).toEqual(['cookedBefore', 'plannedBefore', 'untouched', 'plannedAfter', 'cookedAfter']);
+    expect(SoundsGood.stillToTry(marks, cooked, planned)).toEqual(SoundsGood.order(marks, cooked, planned));
+    // a later plan puts it further back; the list order breaks ties
+    const later = [...planned, planEntry('p4', 105, 'RECIPE', 'x', { recipeId: 'cookedBefore' })];
+    expect(SoundsGood.order(marks, cooked, later).map((m) => m.recipeId)).toEqual(['plannedBefore', 'untouched', 'plannedAfter', 'cookedAfter', 'cookedBefore']);
+    expect(SoundsGood.order([{ recipeId: 'x', since: 1 }, { recipeId: 'y', since: 1 }], NO, [planEntry('a', 5, 'RECIPE', 'y', { recipeId: 'y' }), planEntry('b', 5, 'RECIPE', 'x', { recipeId: 'x' })]).map((m) => m.recipeId)).toEqual(['x', 'y']);
+  });
+
+  test('who said it, per box: your Rate answers on that box, the family or friend group wishes, a class\'s marks', () => {
+    const days = [court('2026-12-01', [['m_a', 'up'], ['m_b', 'down'], ['f_fam_k1', 'up'], ['f_pals_k9', 'up'], ['g_cls_r1', 'up'], ['g_other_r1', 'up']])];
+    const wishes = [mealWish('w1', 'a', 'A', 'sis', { wishedByName: 'Sis' }), mealWish('w2', 'k1', 'K', 'dad', { plannedFor: 3 }), mealWish('w3', 'k1', 'K', 'me')];
+    const as = (m: Map<string, Set<string>>): Record<string, string[]> => Object.fromEntries([...m].map(([k, v]) => [k, [...v].sort()]));
+    expect(as(SoundsGood.whoInBox({ kind: 'own' }, { me: 'me', days, wishes }))).toEqual({ a: ['me', 'sis'], k1: ['dad', 'me'] });
+    expect(as(SoundsGood.whoInBox({ kind: 'family', familyId: 'fam' }, { me: 'me', days, wishes }))).toEqual({ a: ['sis'], k1: ['dad', 'me'] });
+    expect(as(SoundsGood.whoInBox({ kind: 'family', familyId: 'pals' }, { me: 'me', days }))).toEqual({ k9: ['me'] });
+    const groupMarks = new Map<string, Record<string, number>>([['r1', { ann: 5 }], ['r2', { me: 6, bob: 7 }]]);
+    expect(as(SoundsGood.whoInBox({ kind: 'group', groupId: 'cls' }, { me: 'me', days, wishes, groupMarks }))).toEqual({ r1: ['ann', 'me'], r2: ['bob', 'me'] });
+    expect(as(SoundsGood.whoInBox({ kind: 'own' }, { me: null, days }))).toEqual({});
+  });
+
+  test('the people offered: Anyone and You first, then by name; blocked people left out', () => {
+    const who = new Map([['a', new Set(['me', 'zed'])], ['b', new Set(['amy', 'blocked'])]]);
+    const names = new Map([['zed', 'Zed'], ['amy', 'amy'], ['blocked', 'Mallory']]);
+    expect(SoundsGood.people(who, 'me', names, new Set(['blocked']))).toEqual([
+      { uid: '*', name: 'Anyone' },
+      { uid: 'me', name: 'You' },
+      { uid: 'amy', name: 'amy' },
+      { uid: 'zed', name: 'Zed' },
+    ]);
+    expect(SoundsGood.people(new Map([['a', new Set(['me'])]]), 'me', names)).toEqual([{ uid: 'me', name: 'You' }]);
+    expect(SoundsGood.people(new Map([['a', new Set(['x'])]]), null, new Map())).toEqual([{ uid: '*', name: 'Anyone' }, { uid: 'x', name: 'Someone' }]);
+    expect([...SoundsGood.withoutBlocked(who, new Set(['blocked'])).entries()].map(([k, v]) => [k, [...v]])).toEqual([['a', ['me', 'zed']], ['b', ['amy']]]);
   });
 
   test('recipes: in order, gone ones skipped', () => {

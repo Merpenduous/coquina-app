@@ -1,8 +1,9 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Dimensions, Image, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Dimensions, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
+import { PhotoImage } from './photoImage';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
 import { BRAND, navBarInset, ON_BRAND, radius, space, useTheme } from './theme';
@@ -92,6 +93,23 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size:
   return fetched === null ? null : { uri: `file://${fetched}` };
 }
 
+/** A smaller copy of a recipe's photo than [size] that is already on this phone (the 384 px thumbnail a list showed, for
+ * the recipe page's and Rate's 768 px one), to show at once while [size] loads; null when there is none. It never
+ * downloads anything and makes no server call: only backed-up and family box photos have smaller copies (a photo of the
+ * phone's own, a website's or a sample is shown as it is, so has none). Faster recipe pages, 2026-12-02. */
+export function useSmallerPhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size: PhotoSize): ImageSourcePropType | null {
+  const own = photoSource(recipe.photo) !== null;
+  const ref = recipe.photoRef;
+  // Looked up once per photo and size (the page re-renders often; each look is a file check).
+  return useMemo(() => {
+    if (own || size === 'small') return null;
+    const familyId = FamilyBoxLists.photoIdOf(ref);
+    if (familyId !== null) return familySource(familyPhotos?.cachedSmaller(familyId, size) ?? null);
+    const f = ref === null ? null : (cloudPhotos?.cachedSmaller(ref, size) ?? null);
+    return f === null ? null : { uri: `file://${f}` };
+  }, [own, ref, size]);
+}
+
 /** iPhones with a Home button (SE, 6 to 8 and their Plus models, all under 800 points tall) have a 20-point status bar,
  * not the notch's 44 to 59, so 48 left an empty red band over every bar there. Every iPhone with a notch or Dynamic
  * Island is 812 points or taller and keeps 48, as before. */
@@ -140,8 +158,21 @@ export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
   // The smallest thumbnail that fills the tile on this screen: small for rows and the grid, medium for a big one.
   const src = useRecipePhoto(recipe, photoSizeForPixels(size * PixelRatio.get()));
-  // resize: Android decodes the photo at the tile's size, not the full photo for every card in the grid.
-  if (src !== null) return <Image source={src} resizeMethod="resize" style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
+  // Drawn by expo-image (store build 1013; photoImage.tsx): decoded at the tile's size, kept in memory for scrolling
+  // back, and keyed by the recipe so a reused list cell never shows the previous recipe's photo. The tint while it
+  // loads is the letter tile's. resize: React Native's Image (a build without expo-image) decodes at the tile's size on
+  // Android, as before.
+  if (src !== null)
+    return (
+      <PhotoImage
+        source={src}
+        resizeMethod="resize"
+        style={{ width: size, height: size, borderRadius: 14 }}
+        recyclingKey={recipe.id}
+        placeholderColor={t.primaryContainer}
+        accessibilityIgnoresInvertColors
+      />
+    );
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
   return (
     <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>

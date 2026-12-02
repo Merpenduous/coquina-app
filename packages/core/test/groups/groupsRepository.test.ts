@@ -422,3 +422,25 @@ test("Tidy up flags on a group's copy: only the sharer's own, only the tidy fiel
   expect(GroupDocs.shareFields(parsed).has('tidy')).toBe(false); // a re-share never overwrites the flags
   expect(groupRecipeFromJson(groupRecipeToJson(parsed)).tidy).toEqual({ organize: 7 });
 });
+
+// Todd (2026-12-02): "sounds good filter by people in family or group". Rate's thumbs up on a Cooking Class recipe.
+test('Sounds good on a group recipe: on and off through the remote, shown on the recipe, members only', async () => {
+  auth.setUser(ann);
+  const g = ok(await groups.create('Family'));
+  const r = recipe('r1', 'Pie');
+  await groups.shareRecipe(g.id, r);
+  const sub = groups.observeRecipes(g.id, () => {});
+  remote.putRecipe(groupRecipe(g.id, copyRecipe(r, { boxId: g.id }), 'ann', { ownerName: 'Ann', sharedAt: 1, soundsGood: { cat: 5 } }));
+  await groups.soundsGood(g.id, 'r1', true);
+  expect(groups.recipesNow(g.id)[0]!.soundsGood).toEqual({ cat: 5, ann: 1700000000000 });
+  await groups.soundsGood(g.id, 'r1', false);
+  expect(groups.recipesNow(g.id)[0]!.soundsGood).toEqual({ cat: 5 });
+  await expect(groups.soundsGood(g.id, 'gone', true)).rejects.toThrow('no longer in the group');
+  auth.setUser(bob);
+  await expect(groups.soundsGood(g.id, 'r1', true)).rejects.toThrow();
+  // kept through the JSON cache
+  const round = groupRecipeFromJson(groupRecipeToJson(groupRecipe(g.id, r, 'ann', { soundsGood: { x: 2 } })));
+  expect(round.soundsGood).toEqual({ x: 2 });
+  expect(groupRecipeFromJson(groupRecipeToJson(groupRecipe(g.id, r, 'ann'))).soundsGood).toBeUndefined();
+  sub.close();
+});

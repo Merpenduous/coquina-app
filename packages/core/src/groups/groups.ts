@@ -166,14 +166,26 @@ export interface GroupRecipe {
   readonly votes: Readonly<Record<string, number>>;
   /** Tidy up's flags on the shared copy (tidy/tidyMarks.ts, 2026-12-01), written by the sharer. */
   readonly tidy?: TidyRecord | null;
+  /** Who said Sounds good on it (Todd, 2026-12-02): uid -> when (epoch ms), from the group's vote copy
+   * (groupSoundsGood). Absent = nobody, or a server from before it. */
+  readonly soundsGood?: Readonly<Record<string, number>>;
 }
 
 export const groupRecipe = (
   groupId: string,
   r: Recipe,
   ownerUid: string,
-  f: { ownerName?: string | null; sharedAt?: number; votes?: Readonly<Record<string, number>>; tidy?: TidyRecord | null } = {},
-): GroupRecipe => ({ groupId, recipe: r, ownerUid, ownerName: f.ownerName ?? null, sharedAt: f.sharedAt ?? 0, votes: f.votes ?? {}, ...(f.tidy ? { tidy: f.tidy } : {}) });
+  f: { ownerName?: string | null; sharedAt?: number; votes?: Readonly<Record<string, number>>; tidy?: TidyRecord | null; soundsGood?: Readonly<Record<string, number>> } = {},
+): GroupRecipe => ({
+  groupId,
+  recipe: r,
+  ownerUid,
+  ownerName: f.ownerName ?? null,
+  sharedAt: f.sharedAt ?? 0,
+  votes: f.votes ?? {},
+  ...(f.tidy ? { tidy: f.tidy } : {}),
+  ...(f.soundsGood !== undefined && Object.keys(f.soundsGood).length > 0 ? { soundsGood: f.soundsGood } : {}),
+});
 
 export const copyGroupRecipe = (g: GroupRecipe, f: Partial<GroupRecipe>): GroupRecipe => ({ ...g, ...f });
 
@@ -189,6 +201,7 @@ export const groupRecipeEquals = (a: GroupRecipe, b: GroupRecipe): boolean =>
   a.ownerName === b.ownerName &&
   a.sharedAt === b.sharedAt &&
   votesEqual(a.votes, b.votes) &&
+  votesEqual(a.soundsGood ?? {}, b.soundsGood ?? {}) &&
   TidyRecords.equals(a.tidy ?? null, b.tidy ?? null);
 
 export const groupRecipeToString = (g: GroupRecipe): string =>
@@ -204,6 +217,7 @@ export function groupRecipeFromJson(v: unknown, p = 'groupRecipe'): GroupRecipe 
     sharedAt: opt(j, 'sharedAt', long, () => 0),
     votes: opt(j, 'votes', mapOf(int32), () => ({})),
     tidy: TidyRecords.parse(j['tidy']),
+    soundsGood: opt(j, 'soundsGood', mapOf(long), () => ({})),
   });
 }
 
@@ -214,6 +228,7 @@ export function groupRecipeToJson(g: GroupRecipe, encodeDefaults = false): Json 
   if (d || g.sharedAt !== 0) out['sharedAt'] = g.sharedAt;
   if (d || Object.keys(g.votes).length > 0) out['votes'] = { ...g.votes };
   if (g.tidy) out['tidy'] = TidyRecords.toJson(g.tidy);
+  if (g.soundsGood !== undefined && Object.keys(g.soundsGood).length > 0) out['soundsGood'] = { ...g.soundsGood };
   return out;
 }
 
@@ -459,4 +474,7 @@ export interface GroupsRemote {
   inviteByEmail(groupId: string, email: string): Promise<void>;
   /** Deletes an invite addressed to you (joined, or "No thanks"). */
   dismissInvite(inviteId: string): Promise<void>;
+  /** Todd (2026-12-02): your own Sounds good on a shared recipe, on or off (the callable groupSoundsGood). Needs the
+   * network. Absent on a remote that can't (then Sounds good on a group's recipe stays private to Rate). */
+  soundsGood?(groupId: string, recipeId: string, on: boolean): Promise<void>;
 }

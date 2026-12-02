@@ -1,6 +1,7 @@
 // CI (ci.yml "iOS project generates"): after `expo prebuild -p ios`, checks that the Share Extension target is in the
 // Xcode project with the Flutter bundle id, that the app and the extension carry the App Group, that the app carries
-// aps-environment, and that the extension's version matches the app's (App Store Connect rejects a mismatch).
+// aps-environment and App Attest, that App Check starts before Firebase, and that the extension's version matches the
+// app's (App Store Connect rejects a mismatch).
 const fs = require('fs');
 const path = require('path');
 
@@ -28,6 +29,18 @@ const app = ents.find((e) => e.s.includes('aps-environment'));
 if (app === undefined) problems.push('no entitlements file with aps-environment');
 if (ents.filter((e) => e.s.includes(group)).length < 2) problems.push(`the App Group ${group} is not on both the app and the extension`);
 
+// App Check (2026-12-02): the App Attest entitlement on the app, and the provider factory registered before Firebase
+// starts (the @react-native-firebase/app-check config plugin edits AppDelegate.swift).
+if (!ents.some((e) => e.s.includes('com.apple.developer.devicecheck.appattest-environment'))) problems.push('no App Attest entitlement (com.apple.developer.devicecheck.appattest-environment)');
+const delegate = find(ios, (n) => n === 'AppDelegate.swift' || n === 'AppDelegate.mm' || n === 'AppDelegate.m').map(read).join('\n');
+const factoryAt = delegate.search(/RNFBAppCheckModule\.sharedInstance\(\)|\[RNFBAppCheckModule sharedInstance\]/);
+const configureAt = delegate.search(/FirebaseApp\.configure\(\)|\[FIRApp configure\]/);
+if (factoryAt < 0) problems.push('AppDelegate does not register the App Check provider factory (RNFBAppCheckModule)');
+else if (configureAt < 0 || factoryAt > configureAt) problems.push('AppDelegate registers App Check after FirebaseApp.configure() (it must come first)');
+if ((delegate.match(/FirebaseApp\.configure\(\)/g) || []).length > 1) problems.push('AppDelegate calls FirebaseApp.configure() more than once');
+const header = find(ios, (n) => n.endsWith('-Bridging-Header.h')).map(read).join('\n');
+if (delegate.includes('RNFBAppCheckModule.sharedInstance()') && !header.includes('RNFBAppCheckModule.h')) problems.push('the Swift bridging header does not import RNFBAppCheckModule.h');
+
 const config = read(path.join(mobile, 'app.config.ts'));
 const version = /const VERSION = '([^']+)'/.exec(config)?.[1];
 const build = /const BUILD = (\d+)/.exec(config)?.[1];
@@ -40,4 +53,4 @@ if (problems.length > 0) {
   console.error(problems.map((p) => `- ${p}`).join('\n'));
   process.exit(1);
 }
-console.log('iOS project OK: ShareExtension target, App Group on both, aps-environment, versions match');
+console.log('iOS project OK: ShareExtension target, App Group on both, aps-environment, App Attest + App Check factory, versions match');

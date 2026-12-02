@@ -30,7 +30,9 @@ import type { Recipe } from '../model/models';
 export const FOOD_COURT_ROUND_SIZE = 15;
 /** When this few or fewer are left once a round reaches its size, the round carries on to finish them (so 15 to 18). */
 export const FOOD_COURT_ROUND_TAIL = 3;
-/** How far back a verdict keeps a card out of the deck (a recipe judged longer ago than this gets another look). */
+/** How far back a verdict keeps a card out of the deck (a recipe judged longer ago than this gets another look). Only the
+ * deck: a thumbs up stays on the Sounds good list however old (Todd, 2026-12-02 round 4: "Sounds good stays until the
+ * person changes it"), so FoodCourt reads every answer (CourtDays.ALL) and a newer answer on the card replaces it. */
 export const FOOD_COURT_MEMORY_DAYS = 90;
 /** Todd (2026-12-02): "intermittently throws in recipes that don't have photos, but rarely". The chance that a card in
  * a round is one without a photo (about 1 in 15, so about one a round at most), while recipes with photos are left to
@@ -184,11 +186,34 @@ export const FoodCourtRound = {
   },
 };
 
+/** Which kind of box Rate is rating: My box, the family box, a friend group's box or a Cooking Class's. */
+export type RateBoxKind = 'own' | 'family' | 'friends' | 'group';
+
+/** Rate's words that depend on the box (FoodCourtScreen, the website's Rate). */
+export const FoodCourtWords = {
+  /** What the chevron opens: what a thumbs up does and who sees it (Todd, 2026-12-02 round 4: Sounds good stays until
+   * the person changes it, and a friend group or a Cooking Class sees who said it in the Sounds good filter). */
+  more(kind: RateBoxKind, inFamily: boolean, boxName: string): string {
+    const head =
+      'Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe. It stays on your list until you change your answer. ';
+    const plan = 'Plan my meals can include Sounds good recipes when you plan a week or month.';
+    if (kind === 'friends' || kind === 'group') {
+      return `${head}Everyone in ${boxName} can see your Sounds good (the Sounds good filter on Recipes). Thumbs down stays private. ${plan}`;
+    }
+    return inFamily
+      ? `${head}Your family sees your Sounds good on the Plan tab and in the Sounds good filter. Thumbs down stays private. ${plan}`
+      : `${head}Nobody else sees your answers. ${plan}`;
+  },
+};
+
 export const CourtDays = {
   idOf: (epochDay: number): string => LocalDate.ofEpochDay(epochDay).toString(),
 
-  /** The oldest day doc that still counts (ids sort as dates). */
+  /** The oldest day doc that still keeps a card out of the deck (ids sort as dates). */
   sinceId: (epochDay: number): string => LocalDate.ofEpochDay(epochDay - FOOD_COURT_MEMORY_DAYS + 1).toString(),
+
+  /** Listen from here: every day doc (each id is a yyyy-mm-dd date, so all sort after it). Sounds good never expires. */
+  ALL: '0000-01-01',
 
   /** A day doc from Firestore data (anything unusable is skipped). */
   from(id: string, data: unknown): CourtDay | null {
@@ -265,7 +290,8 @@ export class FoodCourt {
         this.daysFlow.value = [];
         this.loadedFlow.value = u === null;
         if (u !== null) {
-          this.sub = this.remote.listen(u, CourtDays.sinceId(this.today()), (days) => {
+          // Every answer, however old: a thumbs up stays Sounds good (the deck keeps its own 90 days, judged()).
+          this.sub = this.remote.listen(u, CourtDays.ALL, (days) => {
             if (this.listening !== u) return;
             this.daysFlow.value = days;
             this.loadedFlow.value = true;
