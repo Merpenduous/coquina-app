@@ -3,7 +3,7 @@
 // page first. A failure to open the data (a newer app's database, a damaged file) shows what happened instead.
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, BackHandler, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
@@ -53,6 +53,8 @@ import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './src/ui/theme';
 import { AboveNavBar } from './src/ui/components';
+import { noteArrival, planToday, useMealtimeOpen, type MealtimeTarget } from './src/ui/mealtime';
+import type { CookInviteFor } from './src/ui/CookInvite';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -262,6 +264,7 @@ export default function App() {
     const open = (text: string | null, launch = false): void => {
       const url = SharedText.firstUrl(text);
       if (url === null) return;
+      noteArrival('share', launch);
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
@@ -272,6 +275,7 @@ export default function App() {
     // An export file shared to Coquina or opened with it (Flutter app.dart: the Import preview).
     const openFile = (file: SharedFile | null, launch = false): void => {
       if (file === null) return;
+      noteArrival('share', launch);
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
@@ -424,6 +428,42 @@ export default function App() {
     if (!hidden.has('collection')) visible.push('collection');
     countShown(opened.data, visible);
   }, [opened, shownTabs, hidden, krogerShown, auth]);
+
+  // Open to the meal I'm about to cook (Todd, 2026-12-02; ui/mealtime.ts): around a meal, the recipe planned for it
+  // today opens over the tabs with its Cook mode ladle inviting Start cooking; Back comes to the tab underneath.
+  const [mealInvite, setMealInvite] = useState<{ key: string; invite: CookInviteFor } | null>(null);
+  useEffect(() => {
+    if (mealInvite !== null && mealInvite.key !== recipeId && mealInvite.key !== familyBoxItem?.key) setMealInvite(null);
+  }, [mealInvite, recipeId, familyBoxItem]);
+  const atRest = useRef(false);
+  atRest.current =
+    recipeId === null && familyBoxItem === null && !account && editor === null && tidy === null && groupView === null && friendGroupView === null &&
+    !mealTrains && cooking === null && adaptId === null && foodCourt === null && !collection && !starter && !packs && scan === null && krogerCart === null;
+  const openMealtime = useCallback(
+    (target: MealtimeTarget, title: string) => {
+      const invite = { slot: target.slot, title };
+      if (target.kind === 'own') {
+        setMealInvite({ key: target.id, invite });
+        setRecipeId(target.id);
+      } else if (target.kind === 'box') {
+        setMealInvite({ key: target.item.key, invite });
+        openFamilyBoxItem(target.item, target.box);
+      } else if (target.kind === 'snapshot') {
+        setRecipeId(target.id);
+      } else {
+        setTab('Plan');
+        planToday.value = planToday.value + 1;
+      }
+    },
+    [openFamilyBoxItem],
+  );
+  useMealtimeOpen({
+    data: 'data' in opened ? opened.data : null,
+    cloud: 'data' in opened ? cloudFor(opened.data, auth) : null,
+    ready: 'data' in opened && inFirstRun === false && !hidden.has('plan'),
+    atRest: () => atRest.current,
+    open: openMealtime,
+  });
 
   if ('error' in opened) {
     return (
@@ -650,6 +690,7 @@ export default function App() {
                 data={data}
                 id={familyBoxItem.key}
                 family={host}
+                invite={mealInvite?.key === familyBoxItem.key ? mealInvite.invite : null}
                 onBack={() => setFamilyBoxItem(null)}
                 onEdit={host.edit}
                 ai={recipeAi}
@@ -662,7 +703,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, classesICanAddTo(cloud.groups.groups.value, cloud.groups)), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
+          <RecipeScreen data={data} id={recipeId} invite={mealInvite?.key === recipeId ? mealInvite.invite : null} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, classesICanAddTo(cloud.groups.groups.value, cloud.groups)), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
         ) : foodCourt !== null && cloud !== null ? (
           // Under the recipe pages it opens (family, group, or your own), so their back comes here.
           <FoodCourtScreen
@@ -711,8 +752,8 @@ export default function App() {
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} safety={cloud?.safety ?? null} />
       {!hidden.has('prompts') && <RateLaterPrompt data={data} />}
       {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
-      {!hidden.has('prompts') && <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null} onSeePacks={() => setPacks(true)} />}
-      <BackupReminder data={data} paused={packs || cooking !== null} />
+      {!hidden.has('prompts') && <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null || mealInvite !== null} onSeePacks={() => setPacks(true)} />}
+      <BackupReminder data={data} paused={packs || cooking !== null || mealInvite !== null} />
       <TidySuggestion data={data} paused={packs || cooking !== null || !tabsShown} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>

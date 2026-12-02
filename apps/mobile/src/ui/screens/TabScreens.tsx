@@ -12,7 +12,7 @@ import {
   type PlanEntry,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
@@ -21,6 +21,7 @@ import { FillWeek } from './FillWeek';
 import { FamilyWishes } from './FamilyParts';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import { PlanQuickAdd, type QuickAddDay } from './PlanQuickAdd';
+import { planToday } from '../mealtime';
 import { radius, space, useTheme } from '../theme';
 
 import { Icon } from '../icons';
@@ -65,6 +66,15 @@ export function PlanScreen({
   // Only the family has a shared plan; the tables follow the choice (FamilyService.planSide, set in services/cloud.ts).
   const placed = usePlaces('plan', { data, familyBox, family, friendGroups, groups });
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
+  // Open to the meal I'm about to cook, for a meal planned by name: the Plan opens on this week (ui/mealtime.ts).
+  useEffect(() => {
+    let first = true;
+    const sub = planToday.subscribe(() => {
+      if (first) return void (first = false);
+      setWeekStart(mondayOf(LocalDate.now().toEpochDay()));
+    });
+    return () => sub.close();
+  }, []);
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
   const today = LocalDate.now().toEpochDay();
   const [filling, setFilling] = useState(false);

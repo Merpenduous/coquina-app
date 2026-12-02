@@ -15,6 +15,7 @@ import { Chip } from './components';
 import { Icon, type IconName } from './icons';
 import { navBarInset, radius, space, useTheme } from './theme';
 import { display, Text, TextInput } from './typography';
+import { useSheetOpen } from './openSheets';
 
 /** The system's Reduce motion (iOS) / Remove animations (Android) setting, kept up to date. */
 export function useReduceMotion(): boolean {
@@ -167,6 +168,7 @@ export function ChoiceMenu<T>({
 }) {
   const t = useTheme();
   const reduce = useReduceMotion();
+  useSheetOpen(visible);
   return (
     <Modal visible={visible} transparent animationType={reduce ? 'none' : 'fade'} onRequestClose={onClose}>
       <Pressable style={styles.menuScrim} onPress={onClose} accessibilityLabel="Close">
@@ -220,6 +222,7 @@ export function ChoiceMenu<T>({
 export function FilterSheet({ visible, onClose, onClearAll, showLabel, children }: { visible: boolean; onClose: () => void; onClearAll: () => void; showLabel: string; children: ReactNode }) {
   const t = useTheme();
   const reduce = useReduceMotion();
+  useSheetOpen(visible);
   return (
     <Modal visible={visible} animationType={reduce ? 'none' : 'slide'} transparent onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />

@@ -8,6 +8,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { rateLater } from '../services/notifications';
 import { Checkbox } from './faces';
 import { useStateFlow } from './hooks';
+import { useSheetOpen } from './openSheets';
 import { radius, space, useTheme } from './theme';
 import { Text } from './typography';
 
@@ -52,6 +53,7 @@ export function TidySuggestion({ data, paused }: { data: DataContainer; paused: 
     return () => clearTimeout(timer);
   }, [paused, offer, hiddenStored, data]);
 
+  useSheetOpen(offer !== null && offer.length > 0);
   if (offer === null) return null;
   const close = (): void => setOffer([]);
   const labelOf = (f: ExperienceFeature): string => EXPERIENCE_FEATURES.find((x) => x.name === f)?.label ?? f;

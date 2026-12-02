@@ -12,6 +12,7 @@ import type { Cloud } from '../services/cloud';
 import { rateLater } from '../services/notifications';
 import { openFeedback } from './feedback';
 import { useStateFlow } from './hooks';
+import { useSheetOpen } from './openSheets';
 import { radius, space, useTheme } from './theme';
 
 export const FreeNoteWords = {
@@ -49,6 +50,7 @@ export function FreeNotePrompt({ data, cloud, paused, onSeePacks }: { data: Data
     return () => clearTimeout(timer);
   }, [eligible, paused, open, data]);
 
+  useSheetOpen(open);
   if (!open) return null;
   const close = (): void => setOpen(false);
   return (

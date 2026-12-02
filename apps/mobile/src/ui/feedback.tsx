@@ -28,6 +28,7 @@ import { Text, TextInput } from './typography';
 import { currentDeviceInfo, feedbackStatus, sendFeedbackDoc } from '../services/feedbackRemote';
 import { discardFeedbackImages, FEEDBACK_IMAGES_MAX, pickFeedbackImages, uploadFeedbackImages } from '../services/feedbackImages';
 import { useStateFlow } from './hooks';
+import { useSheetOpen } from './openSheets';
 import { ensureTermsAccepted } from './safetyUi';
 import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
@@ -87,6 +88,7 @@ export function FeedbackHost({ auth, ideas, agreements, safety }: { auth: AuthSe
   const user = useStateFlow(auth.signedInUser);
   const close = (): void => void (openFor.value = null);
   const board = ideas !== null && agreements !== null && safety !== null ? { ideas, agreements, safety } : null;
+  useSheetOpen(screen !== null);
   return (
     <Modal visible={screen !== null} animationType="slide" transparent onRequestClose={close}>
       <Pressable style={styles.scrim} onPress={close} accessibilityLabel="Close" />

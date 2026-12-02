@@ -131,6 +131,8 @@ export const SettingsKeys = {
   simplifiedBy: 'simplified_by',
   experienceHidden: 'experience_hidden',
   featureUsage: 'feature_usage',
+  mealtimeOpen: 'mealtime_open',
+  mealtimeShown: 'mealtime_shown',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -424,6 +426,13 @@ export class SettingsStore {
   /** The tidy-up suggestion's counts, per phone and never sent (settings/experience.ts FeatureUsage). */
   featureUsage = (): string | null => PrefRead.string(this.p, SettingsKeys.featureUsage);
   setFeatureUsage = (json: string): void => this.put(SettingsKeys.featureUsage, pref.string(json));
+
+  /** Todd (2026-12-02): Settings > "Open to the meal I'm about to cook" (plan/mealtime.ts). Default on. Per phone. */
+  readonly mealtimeOpen = this.view((p) => PrefRead.boolean(p, SettingsKeys.mealtimeOpen) ?? true);
+  setMealtimeOpen = (on: boolean): void => this.put(SettingsKeys.mealtimeOpen, pref.boolean(on));
+  /** The meal it last opened on this phone (Mealtime.key, "<epochDay>:<slot>"), so it opens once per meal window. */
+  mealtimeShown = (): string | null => PrefRead.string(this.p, SettingsKeys.mealtimeShown);
+  setMealtimeShown = (key: string): void => this.put(SettingsKeys.mealtimeShown, pref.string(key));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {
