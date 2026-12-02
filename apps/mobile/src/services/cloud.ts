@@ -3,6 +3,7 @@
 // (aiRequest / getQuota behind the consent gate). Started once the data is open; sync follows the app to the front
 // and back (start / stop).
 import { reportCallFailure, startCrashReports } from './crashReports';
+import { diagnosticVersion } from './runningVersion';
 import {
   SharedMarks,
   FoodCourt,
@@ -60,7 +61,6 @@ import {
 } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, doc, getDoc, getDocFromServer, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from './callables';
 import { expoFiles } from '../data/expoFiles';
@@ -189,7 +189,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   } catch {
     return null; // no Firebase in this build: everything stays on the phone
   }
-  startCrashReports(); // audit item 12: release builds only, a no-op without the native module
+  startCrashReports(diagnosticVersion()); // audit item 12: release builds only, a no-op without the native module
   const gate = new CloudSyncGate(auth, data.settings, (uid) =>
     CloudSyncGate.ask({
       family: async () => familyFromQuota((await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'getQuota')(null)).data),
@@ -364,7 +364,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     exists: async (u, id) => (await getDocFromServer(doc(getFirestore(), `users/${u}/consents/${id}`))).exists(),
     create: (u, id, fields) => setDoc(doc(getFirestore(), `users/${u}/consents/${id}`), { ...fields, acceptedAt: serverTimestamp() }),
   };
-  const adaptConsent = new AdaptConsentStore(expoFiles, AdaptConsentStore.fileIn(paths.filesDir), consentRemote, () => Platform.OS, () => `${Constants.expoConfig?.version ?? ''}`);
+  const adaptConsent = new AdaptConsentStore(expoFiles, AdaptConsentStore.fileIn(paths.filesDir), consentRemote, () => Platform.OS, diagnosticVersion);
   const safety = new Safety(auth, () => safetyRemote);
   safety.blocked.subscribe((m) => groups.setBlocked(new Set(m.keys())));
   // After each sign-in, meal-train rows still waiting to sync are queued again for that account (Flutter cloud_services).

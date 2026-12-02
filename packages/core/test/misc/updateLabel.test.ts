@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   centralTime,
+  diagnosticVersionText,
+  DIAGNOSTIC_VERSION_MAX,
   nextUpdateLabel,
   updateLabelHour,
   updateLetter,
@@ -9,6 +11,8 @@ import {
   versionLineText,
   UPDATE_LABEL_TIME_ZONE,
 } from '../../src/misc/updateLabel';
+import { FeedbackLimits, FeedbackPayloads, deviceInfo } from '../../src/feedback/feedback';
+import { AdaptConsentStore } from '../../src/ai/adaptConsent';
 
 const at = (iso: string): number => Date.parse(iso);
 
@@ -147,5 +151,39 @@ describe('versionLineText (Settings)', () => {
 
   it('an update with neither: the version alone, as built in', () => {
     expect(versionLineText('Coquina 2.0.0', { embedded: false, label: null, createdAt: null })).toBe('Coquina 2.0.0 · built in');
+  });
+});
+
+describe('diagnosticVersionText (feedback, the Adapt consent record, the backup manifest, crash reports)', () => {
+  it('names the update the way Settings does, without "Coquina"', () => {
+    expect(diagnosticVersionText('2.0.0 (1013)', { embedded: false, label: '12.02.26.9a', createdAt: null })).toBe('2.0.0 (1013) · update 12.02.26.9a');
+    expect(diagnosticVersionText('2.0.0 (1013)', { embedded: true, label: '12.02.26.9a' })).toBe('2.0.0 (1013) · built in');
+    expect(diagnosticVersionText('2.0.0 (1012)', { embedded: false, label: null, createdAt: new Date('2026-12-02T07:47:00Z') })).toBe('2.0.0 (1012) · update 12.02.26.1');
+    expect(diagnosticVersionText('', { embedded: true })).toBe('2.0.0 · built in');
+  });
+
+  it('fits the rules’ 40 characters (feedbackOk, the consents rule): the longest real label does', () => {
+    expect(DIAGNOSTIC_VERSION_MAX).toBe(FeedbackLimits.APP_VERSION_MAX);
+    const longest = diagnosticVersionText('2.0.0 (10130)', { embedded: false, label: '12.31.26.23zz' });
+    expect(longest).toBe('2.0.0 (10130) · update 12.31.26.23zz');
+    expect(longest.length).toBeLessThanOrEqual(40);
+  });
+
+  it('past 40 characters it sends the version alone, never a clipped label', () => {
+    expect(diagnosticVersionText('2.0.0 (1013)', { embedded: false, label: 'x'.repeat(40) })).toBe('2.0.0 (1013)');
+    expect(diagnosticVersionText('9'.repeat(50), { embedded: true })).toBe('9'.repeat(40));
+  });
+
+  it('goes into feedback’s existing appVersion field (the rules’ key set is unchanged)', () => {
+    const v = diagnosticVersionText('2.0.0 (1013)', { embedded: false, label: '12.02.26.9a' });
+    const p = FeedbackPayloads.build('BUG', 'It broke', 'plan', true, deviceInfo(v, 'Google Pixel 8', 'Android 16 (API 36)'), null);
+    expect(FeedbackPayloads.toFields(p)).toMatchObject({ appVersion: '2.0.0 (1013) · update 12.02.26.9a' });
+    expect(Object.keys(FeedbackPayloads.toFields(p))).toEqual(['type', 'message', 'screen', 'appVersion', 'device', 'os', 'uid', 'email', 'status']);
+  });
+
+  it('and into the Adapt consent record’s appVersion', () => {
+    const store = new AdaptConsentStore(null, null, null, () => 'android', () => diagnosticVersionText('2.0.0 (1013)', { embedded: true }));
+    expect(store.fields()).toMatchObject({ appVersion: '2.0.0 (1013) · built in', platform: 'android' });
+    expect(Object.keys(store.fields()).sort()).toEqual(['appVersion', 'disclaimerVersion', 'platform', 'textHash']);
   });
 });
