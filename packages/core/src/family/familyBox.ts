@@ -66,6 +66,18 @@ export interface PendingFamilyRecipe {
   readonly ph: boolean;
   /** A change to a recipe already in the family box (not a new one). */
   readonly edit?: boolean;
+  /** Minutes and servings for its tile in the box (a server from 2026-12-02 on; absent before). */
+  readonly m?: number | null;
+  readonly s?: number | null;
+}
+
+/** One recipe (or change) waiting for the owner, opened whole (familyBoxRecipe with pending: true). */
+export interface FetchedPendingRecipe {
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly edit: boolean;
+  readonly submittedByName: string;
+  /** Its photo as base64 JPEG, when asked for and it has one. */
+  readonly photoBase64: string | null;
 }
 
 export interface DecideResult {
@@ -127,6 +139,9 @@ export interface FamilyBoxRemote {
   /** Edit one in place (the adder or the owner): the owner's goes straight in, the adder's waits for the owner. */
   update(familyId: string, id: string, fields: Record<string, unknown>): Promise<'updated' | 'pending'>;
   fetchRecipe(familyId: string, id: string, photo: boolean): Promise<FetchedFamilyRecipe>;
+  /** A recipe waiting for approval, whole (the owner any, a member their own). Null when the server can't hand it out
+   * (one from before 2026-12-02) or it no longer waits. Missing on a remote that can't. */
+  fetchPending?(familyId: string, id: string, photo: boolean): Promise<FetchedPendingRecipe | null>;
   /** tidy (2026-12-01): Tidy up's flags on each recipe, when the server sends them (markFamilyBoxTidy). */
   exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown>; tidy?: TidyRecord | null }[]; next: string | null }>;
   /** Tidy up's flags on family recipes (Todd, 2026-12-01: a flag on every recipe for what's been done): the callable
@@ -499,6 +514,23 @@ export class FamilyBox {
     }
     await this.refreshPending();
     return { approved, declined, duplicates };
+  }
+
+  /** Todd (2026-12-02): Accept or Reject on one waiting recipe, from its page. */
+  decideOne(id: string, approve: boolean): Promise<DecideResult> {
+    return this.decide({ ids: [id], approve });
+  }
+
+  /** A waiting recipe (or the proposed version of a change), whole, to look at before deciding. Null when the server
+   * can't hand it out (older) or it no longer waits; [photo] asks for its photo too. */
+  async openPending(p: PendingFamilyRecipe, photo = false): Promise<{ recipe: Recipe; photoBase64: string | null } | null> {
+    const fetchPending = this.d.remote.fetchPending?.bind(this.d.remote);
+    if (fetchPending === undefined) return null;
+    const got = await fetchPending(this.fid(), p.id, photo && p.ph);
+    if (got === null) return null;
+    const r = FamilyBoxLists.decode(p.id, got.fields);
+    if (r === null) throw new Error("That recipe couldn't be read.");
+    return { recipe: r, photoBase64: got.photoBase64 };
   }
 
   private fid(): string {
