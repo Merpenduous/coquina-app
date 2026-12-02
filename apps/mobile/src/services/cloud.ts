@@ -62,7 +62,7 @@ import { getApp } from '@react-native-firebase/app';
 import { collection, doc, getDoc, getDocFromServer, getDocs, getFirestore, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import { expoFiles } from '../data/expoFiles';
 import { firestoreSharedMarksRemote } from './sharedMarksRemote';
 import { firestoreFoodCourtRemote } from './foodCourtRemote';

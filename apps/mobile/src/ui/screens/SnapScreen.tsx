@@ -1,13 +1,13 @@
 // Snap a recipe (Flutter features/add/snap/snap_screen.dart + snap_photos.dart, Todd's change 1.0.10): a handwritten
 // card or a cookbook page. Up to three photos (front and back, two pages), each can be turned and cropped. With
-// advanced features on, Claude reads the photos themselves (Todd 2026-12-01, counts as 2 uses); off, a cookbook page is
+// advanced features on, Claude reads the photos themselves (Todd 2026-12-01; 2 actions, 3 for three photos on Opus); off, a cookbook page is
 // read on the phone (free) and laid out here, and nothing is sent. Always ends on the check screen before
 // anything is saved; the first photo becomes the recipe's own photo, the original. The photo work and the reading are
 // in the intake module (Android: ML Kit's on-phone text recognizer, as Flutter's OcrChannel).
-import { AdvancedFeatures, copyRecipe, draftToRecipe, newId, SnapModes, SnapText, type AiGate, type AiResult, type DataContainer, type Recipe, type SnapMode, type SnapResult } from '@coquina/core';
+import { ActionCosts, AdvancedFeatures, copyRecipe, draftToRecipe, newId, SnapModes, SnapText, type AiGate, type AiQuota, type AiResult, type DataContainer, type Recipe, type SnapMode, type SnapResult } from '@coquina/core';
 import { File } from 'expo-file-system';
 import { launchCameraAsync, launchImageLibraryAsync } from 'expo-image-picker';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Text } from '../typography';
 import { Intake } from '../../../modules/coquina-intake';
@@ -31,8 +31,25 @@ interface SnapPhoto {
 const FULL: SnapPhoto['crop'] = [0, 0, 1, 1];
 const plainPath = (uri: string): string => decodeURI(uri.replace(/^file:\/\//, ''));
 
+/** Packs-only economics (Todd 2026-12-02): the price before the tap, from the server (getQuota `costs`). */
+export const SnapWords = {
+  handwritten: (price: string): string => `Claude reads the handwriting: ${price}. Up to 3 photos: front and back.`,
+  cookbook: (price: string): string => `Claude reads the page and lays out the recipe: ${price}. Up to 3 photos: two pages is fine.`,
+};
+
 export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: DataContainer; ai: AiGate | null; mode: SnapMode; onBack: () => void; onDraft: (recipe: Recipe) => void }) {
   const t = useTheme();
+  const [quota, setQuota] = useState<AiQuota | null>(() => {
+    const me = data.auth.signedInUser.value?.uid ?? null;
+    return me === null || ai === null ? null : ai.knownQuota(me);
+  });
+  useEffect(() => {
+    let live = true;
+    ai?.remaining().then((q) => live && q !== null && setQuota(q)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ai]);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const off = AdvancedFeatures.parse(useStateFlow(data.settings.advancedOff));
   // Todd's change (1.0.39): Snap's own switch counts too.
@@ -169,8 +186,8 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
           {!advanced
             ? OFFLINE_HINT
             : mode === 'handwritten'
-              ? 'Claude reads the handwriting (counts as 2 uses). Up to 3 photos: front and back.'
-              : 'Claude reads the page and lays out the recipe (counts as 2 uses). Up to 3 photos: two pages is fine.'}
+              ? SnapWords.handwritten(ActionCosts.snapWords(quota))
+              : SnapWords.cookbook(ActionCosts.snapWords(quota))}
         </Text>
         <View style={[styles.row, { flexWrap: 'wrap', gap: space.sm }]}>
           {photos.map((p, i) => (

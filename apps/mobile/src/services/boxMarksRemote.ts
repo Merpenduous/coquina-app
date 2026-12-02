@@ -1,7 +1,7 @@
 // Everyone's stars, faces and hearts on a family or group recipe (Todd, 2026-12-01): through the server only
 // (Merpenduous/coquina firebase/functions/boxMarks.js checks membership; notes are never sent).
 import { getApp } from '@react-native-firebase/app';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 import type { PersonalMarks } from '@coquina/core';
 import type { OthersMarks } from '../ui/screens/RecipeScreen';
 

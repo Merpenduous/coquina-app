@@ -1,5 +1,6 @@
 // "Adapt to my preferences" (Flutter features/detail/adapt_screen.dart + adapt_controller.dart, Todd's changes 1.0.21
-// and 1.0.22). Pick suggestion chips or type preferences, one advanced feature use, review before / after per line,
+// and 1.0.22). Pick suggestion chips or type preferences, the Adapt price (AI economics review 2026-12-02: 2 actions
+// while it runs on Opus, 1 on Sonnet; the server says which in getQuota `costs`, shown before the tap), review before / after per line,
 // then Save as a NEW copy "<title> (adapted)". The original is never written. In the order a tap goes through them:
 //   1. the phone's own pre-check (AdaptPreCheck): "Probably not adaptable. Try anyway?", nothing sent;
 //   2. the one-time disclaimer: "I understand" writes the server record first (AdaptConsentStore.accept);
@@ -7,6 +8,7 @@
 //      changed, and the one use is paid only on Save (ADAPT_SAVE); Cancel costs nothing.
 // Same words as Flutter; nothing here says the result is safe for an allergy or meets a diet.
 import {
+  ActionCosts,
   AdaptLogic,
   AdaptPreCheck,
   FunctionsAiGateway,
@@ -19,7 +21,7 @@ import {
   type Recipe,
   type Safety,
 } from '@coquina/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
@@ -32,9 +34,10 @@ import { Icon } from '../icons';
 export const AdaptWords = {
   button: 'Adapt to my preferences',
   title: 'Adapt to my preferences',
-  intro:
+  /** [cost] = actions an Adapt costs right now (ActionCosts.of(quota, 'adapt')). */
+  intro: (cost: number): string =>
     'Pick what to change, or type your own. Coquina rewrites the ingredients and steps and saves a new copy. ' +
-    "The original stays as it is. 1 advanced feature use, none if it can't be adapted.",
+    `The original stays as it is. Adapt: ${ActionCosts.words(cost)}, none if it can't be adapted.`,
   typeHint: 'Something else, e.g. no onions',
   ask: 'Adapt this recipe',
   pickOne: 'Pick or type at least one preference.',
@@ -59,7 +62,7 @@ export const AdaptWords = {
   noUse: 'No advanced feature use was counted.',
   partlyHead: 'Not everything could be changed.',
   notChanged: (unmet: readonly string[]): string => `Not changed: ${unmet.join(', ')}`,
-  paysOnSave: 'Saving uses 1 advanced feature use. Cancel costs nothing.',
+  paysOnSave: (cost: number): string => `Saving uses ${ActionCosts.words(cost)}. Cancel costs nothing.`,
   consentAgain: 'Please read the note about adapted recipes again, then tap Adapt this recipe.',
 };
 
@@ -81,6 +84,19 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
   const [probablyNot, setProbablyNot] = useState<string | null>(null);
   const [notAdaptable, setNotAdaptable] = useState<string | null>(null);
   const [disclaimer, setDisclaimer] = useState<((yes: boolean) => void) | null>(null);
+  // The price before the tap: the server's (getQuota `costs`), read when the screen opens; its default until then.
+  const [quota, setQuota] = useState(() => {
+    const me = data.auth.signedInUser.value?.uid ?? null;
+    return me === null ? null : ai.knownQuota(me);
+  });
+  useEffect(() => {
+    let live = true;
+    ai.remaining().then((q) => live && q !== null && setQuota(q)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ai]);
+  const cost = ActionCosts.of(quota, 'adapt');
 
   const clearNotes = (): void => {
     setMessage(null);
@@ -208,7 +224,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
     const chips = [...AdaptLogic.suggestions, ...picked.filter((p) => !AdaptLogic.suggestions.includes(p))];
     body = (
       <>
-        <Text style={{ color: t.onSurface }}>{AdaptWords.intro}</Text>
+        <Text style={{ color: t.onSurface }}>{AdaptWords.intro(cost)}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {chips.map((c) => (
             <Chip key={c} label={c} selected={picked.includes(c)} onPress={() => toggle(c)} />
@@ -266,7 +282,7 @@ export function AdaptScreen({ data, ai, consent, safety, recipeId, onBack, onSav
             <Text style={{ color: t.onSurface, fontWeight: '700' }}>{AdaptWords.partlyHead}</Text>
             {answer.unmet.length > 0 && <Text style={{ color: t.onSurface }}>{AdaptWords.notChanged(answer.unmet)}</Text>}
             {answer.reason !== '' && <Text style={{ color: t.onSurfaceVariant }}>{answer.reason}</Text>}
-            {paysOnSave(answer) && <Text style={{ color: t.onSurfaceVariant }}>{AdaptWords.paysOnSave}</Text>}
+            {paysOnSave(answer) && <Text style={{ color: t.onSurfaceVariant }}>{AdaptWords.paysOnSave(cost)}</Text>}
           </View>
         )}
         <View style={[styles.card, { borderColor: t.outlineVariant, backgroundColor: t.surfaceContainerLow }]}>
