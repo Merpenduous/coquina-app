@@ -11,7 +11,7 @@ import {
   FriendGroups,
   OwnerTransfer,
   familyInviteShareText,
-  familySyncs,
+  FamilySyncStatus,
   InviteCodes,
   MutableStateFlow,
   type AuthService,
@@ -43,8 +43,6 @@ const NO_BOX_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 /** Every switch on the screen sits in a column this wide at the row's end. */
 const SWITCH_COL_WIDTH = 92;
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
-
-const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
 export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, groups: _groups, startAtFamily = false, onBack }: {
   family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox;
@@ -155,7 +153,18 @@ export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, gro
               <>
                 <Text style={[styles.h2, { color: t.onSurface }]}>Your family</Text>
                 <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }}>{f.name}</Text>
-                <Text style={{ color: t.onSurfaceVariant }}>{familySyncs(f) ? 'You share one meal plan and one grocery list.' : FAMILY_NEEDS_PACK}</Text>
+                {/* 2026-12-02: the 12-month sync window: the date while it is on, a gentle reminder in its last 30 days,
+                    and when it has paused, that nothing was deleted and any pack turns it back on. */}
+                {(() => {
+                  const n = FamilySyncStatus.note(f);
+                  if (n.kind === 'none') return <Text style={{ color: t.onSurfaceVariant }}>You share one meal plan and one grocery list.</Text>;
+                  if (n.kind === 'on') return <Text style={{ color: t.onSurfaceVariant }}>{`You share one meal plan and one grocery list. ${n.text}`}</Text>;
+                  return (
+                    <View accessibilityRole="text" style={[styles.card, { backgroundColor: n.kind === 'remind' ? t.tertiaryContainer : t.surfaceContainerLow, borderColor: t.outlineVariant }]}>
+                      <Text style={{ color: t.onSurface }}>{n.text}</Text>
+                    </View>
+                  );
+                })()}
 
                 {/* Todd (2026-12-01): one Invite someone button. It asks for their email, makes a code, and lets them send
                     the invite by email or text (the share sheet; on Android it also has Copy). With the owner's email

@@ -3,6 +3,7 @@
 // recipe with the group's votes; and sharing a recipe of yours into a group. Same words as Flutter.
 import {
   displayFull,
+  familySyncs,
   GroupRecipes,
   Groups,
   InviteCodes,
@@ -47,7 +48,8 @@ import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip, Empty, RecipeTile, TabBar } from '../components';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
 import { useObserved, useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
@@ -432,7 +434,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                     <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>{fam.name || 'Family'}</Text>
                     <Text style={{ color: t.onSurfaceVariant }}>
                       {fam.members.length} {fam.members.length === 1 ? 'member' : 'members'} ·{' '}
-                      {fam.entitled ? 'sharing one meal plan and grocery list' : 'sharing starts once someone has a feature pack'}
+                      {familySyncs(fam) ? 'sharing one meal plan and grocery list' : fam.syncUntil !== null ? 'family sync paused' : 'sharing starts once someone has a feature pack'}
                     </Text>
                   </>
                 ) : (
