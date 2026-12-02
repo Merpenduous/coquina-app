@@ -20,6 +20,14 @@
         "APP_VARIANT": "development"
       }
     },
+    "staging": {
+      "distribution": "internal",
+      "channel": "staging",
+      "environment": "preview",
+      "env": {
+        "APP_ENV": "staging"
+      }
+    },
     "production": {
       "channel": "production",
       "environment": "production"
