@@ -324,6 +324,7 @@ export class FirestoreSyncService implements SyncService {
       this.photoMemory.remember(photos);
       out.leaveCooksToOthers(newUid);
       out.deleteRecipesOwnedByOthers(newUid);
+      this.db.recipeTidy.dropOrphans();
       out.deletePantryOwnedByOthers(newUid);
       out.deletePlanOwnedByOthers(newUid);
       out.deleteGroceryOwnedByOthers(newUid);

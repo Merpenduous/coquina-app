@@ -6,6 +6,7 @@ import { FAMILY_ADD_BATCH, FamilyBox, FamilyBoxLists, type AddOutcome, type BoxE
 import { MutableStateFlow } from '../../src/kotlin/stateFlow';
 import { recipe, type Recipe } from '../../src/model/models';
 import { IngredientParser } from '../../src/parse/parsing';
+import type { TidyRecord } from '../../src/tidy/tidyMarks';
 
 const ing = (raw: string) => IngredientParser.parse(raw);
 const fam = (...uids: string[]): Family => family('f1', 'Clarks', uids.map((u) => familyMember(u, u.toUpperCase(), null)));
@@ -50,7 +51,12 @@ class FakeRemote implements FamilyBoxRemote {
   calls: number[] = [];
   outcomes: (title: string) => AddOutcome = () => 'added';
   oldDeletes: string[] = [];
-  pages: { id: string; fields: Record<string, unknown> }[][] = [];
+  pages: { id: string; fields: Record<string, unknown>; tidy?: TidyRecord | null }[][] = [];
+  sentAdds: { fields: Record<string, unknown>; tidy?: Record<string, number> }[] = [];
+  tidyCalls: { id: string; tidy: TidyRecord }[][] = [];
+  async markTidy(_f: string, marks: readonly { id: string; tidy: TidyRecord }[]): Promise<void> {
+    this.tidyCalls.push([...marks]);
+  }
   failOnCall: number | null = null;
   pendingList: PendingFamilyRecipe[] = [];
   owner = false;
@@ -74,8 +80,9 @@ class FakeRemote implements FamilyBoxRemote {
     this.pendingList = [];
     return { approved: o.approve ? n : 0, declined: o.approve ? 0 : n, duplicates: [], left: 0 };
   }
-  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string }[]) {
+  async add(_f: string, rs: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; tidy?: Record<string, number> }[]) {
     this.calls.push(rs.length);
+    this.sentAdds.push(...rs);
     if (this.failOnCall === this.calls.length) throw new Error('offline');
     return rs.map((r) => ({ outcome: this.outcomes(String(r.fields['title'])), id: 'x' }));
   }
@@ -98,7 +105,7 @@ class FakeRemote implements FamilyBoxRemote {
   }
 }
 
-function setup(mine: Recipe[]) {
+function setup(mine: Recipe[], tidyOf?: (id: string) => TidyRecord | null) {
   const remote = new FakeRemote();
   const box = new Map(mine.map((r) => [r.id, r]));
   let txs = 0;
@@ -128,6 +135,7 @@ function setup(mine: Recipe[]) {
       return b();
     },
     savePhoto: async () => '/mine/p.jpg',
+    tidyOf,
   });
   fb.start();
   return { remote, box, fb, added, txs: () => txs };
@@ -311,6 +319,21 @@ test("editable: the owner gets every family recipe whole, a member only the ones
   s.remote.owner = true;
   await s.fb.refreshPending();
   expect((await s.fb.editable()).map((x) => x.recipe.title).sort()).toEqual(['Pie', 'Soup']);
+});
+
+// Todd (2026-12-01): "tidy up needs to have a flag on every recipe for what's been done".
+test('Tidy up flags: editable hands out the box\'s flags, markTidy sends them by box id, an add brings the own ones', async () => {
+  const s = setup([recipe('own', 'Soup')], (id) => (id === 'own' ? { cleanup: 5 } : null));
+  s.remote.owner = true;
+  s.remote.push([entry('mine1', 'Soup', 'ann'), entry('bobs1', 'Pie', 'bob')]);
+  s.remote.pages = [[{ id: 'mine1', fields: { title: 'Soup' }, tidy: { organize: 3, junk: 1 } as TidyRecord }, { id: 'bobs1', fields: { title: 'Pie' } }]];
+  await s.fb.refreshPending();
+  const xs = await s.fb.editable();
+  expect(xs.map((x) => [x.item.key, x.tidy])).toEqual([['mine1', { organize: 3 }], ['bobs1', null]]);
+  await s.fb.markTidy([[xs[1]!.item, { cleanup: 9 }]]);
+  expect(s.remote.tidyCalls).toEqual([[{ id: 'bobs1', tidy: { cleanup: 9 } }]]);
+  await s.fb.add(['own']);
+  expect(s.remote.sentAdds.map((r) => r.tidy)).toEqual([{ cleanup: 5 }]);
 });
 
 test('allRecipes reads every page for a group cookbook and saves nothing', async () => {

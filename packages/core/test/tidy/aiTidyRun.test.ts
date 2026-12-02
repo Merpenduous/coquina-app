@@ -156,7 +156,7 @@ async function started(gateway: AiGateway, o: { done?: TidyDoneStore; runFile?: 
   return vm;
 }
 
-test('one tap runs every recipe; the next tap skips the done ones until one is edited', async () => {
+test('one tap runs every recipe; the next tap skips the done ones, edited or not', async () => {
   seed(['aple pie', 'bean sop', 'carrot cake']);
   const gateway = new Fixer();
   const done = new TidyDoneStore(null, null, false);
@@ -179,15 +179,28 @@ test('one tap runs every recipe; the next tap skips the done ones until one is e
   expect(second.state.value.stage).toBe('PICK');
   expect(gateway.asked).toBe(3);
 
+  // Todd (2026-12-01): "don't have editing a recipe count as new again".
   const carrot = data.recipes.all().find((r) => r.title === 'carrot cake')!;
   data.recipes.save(copyRecipe(carrot, { steps: [step('Cook.'), step('Cool.')] }));
   const third = await started(gateway, { done });
-  expect(third.doneCounts.value).toEqual([1, 2]);
-  third.runAllNew();
-  await until(() => third.state.value.stage === 'REVIEW');
+  expect(third.doneCounts.value).toEqual([0, 3]);
+  expect(third.runAllNew()).toBe(false);
+  expect(gateway.asked).toBe(3);
+  // Only "Redo recipes already tidied" (off by default) or picking one by hand sends a done recipe again.
+  expect(third.state.value.redo).toBe(false);
+  third.selectOnly(third.state.value.recipes);
+  expect(third.state.value.selected.size).toBe(0);
+  third.setRedo(true);
+  third.selectOnly(third.state.value.recipes);
+  expect(third.state.value.selected.size).toBe(3);
+  third.setRedo(false);
+  expect(third.state.value.selected.size).toBe(0); // what Redo's bulk pick took goes again
+  third.toggle(carrot.id);
+  third.setRedo(true);
+  third.setRedo(false);
+  expect([...third.state.value.selected]).toEqual([carrot.id]); // one ticked by hand stays
+  await third.run();
   expect(gateway.asked).toBe(4);
-  third.forgetDone();
-  expect(third.doneCounts.value[1]).toBe(0);
 });
 
 test('a run that stops early still remembers every recipe it got an answer for', async () => {

@@ -18,6 +18,7 @@ import { planEntryFromJson, planEntryToJson, type PlanEntry } from '../model/pla
 import { reconciled } from '../pantry/draw';
 import { FieldMerge } from '../sync/fieldMerge';
 import { RecipePhotos } from '../tidy/duplicates';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SYNC_OWNED_NEVER_SENT, type RecipeDatabase } from './recipeDatabase';
 
 /** Kotlin `typealias Clock = () -> Long` (epoch millis). */
@@ -90,6 +91,22 @@ export const SyncMappers = {
     return m;
   },
 
+  /** Tidy up's flags as the synced field (always in the same order, longs). */
+  tidyElement: (r: TidyRecord): JsonElement => kx.obj(Object.fromEntries(Object.entries(TidyRecords.toJson(r)).map(([k, v]) => [k, kx.long(v)]))),
+
+  /** A recipe's `tidy` field read back (null = none, or not readable). */
+  tidyOf(fields: Fields): TidyRecord | null {
+    const e = fields.get(TidyRecords.field);
+    return e === undefined || e instanceof KxNull ? null : TidyRecords.parse(kx.toModelJson(e));
+  },
+
+  /** A recipe's fields with its tidy flags (none: without the field). */
+  withTidy(fields: Map<string, JsonElement>, tidy: TidyRecord | null): Map<string, JsonElement> {
+    fields.delete(TidyRecords.field);
+    if (tidy !== null) fields.set(TidyRecords.field, SyncMappers.tidyElement(tidy));
+    return fields;
+  },
+
   photoOf(fields: Fields): string | null {
     const p = fields.get(PHOTO);
     return p !== undefined && !(p instanceof KxNull) && 'isString' in p ? kx.contentOrNull(p) : null;
@@ -157,7 +174,7 @@ export const SyncMappers = {
     switch (c) {
       case 'RECIPES': {
         const r = SyncMappers.decodeRecipe(id, fields);
-        return r === null ? null : SyncMappers.recipeFields(r);
+        return r === null ? null : SyncMappers.withTidy(SyncMappers.recipeFields(r), SyncMappers.tidyOf(fields));
       }
       case 'PANTRY': {
         const p = SyncMappers.decodePantry(id, fields);
@@ -229,6 +246,16 @@ export class SyncOutboxWriter {
   /** Photo backup: where the recipe's photo is kept, stamped just after the recipe's own last edit. */
   photoRef(owner: string, recipe: Recipe, ref: string): void {
     this.enqueue(SyncCollections.path('RECIPES', owner), recipe.id, new Map([[SyncMappers.PHOTO_REF, kx.str(ref)]]), recipe.updatedAt + 1);
+  }
+
+  /** Tidy up's flags on one of the person's recipes (tidy/tidyMarks.ts): the `tidy` field alone, stamped at. False when
+   * nobody is signed in (then the recipe is uploaded whole at the next sign-in). */
+  recipeTidy(docId: string, tidy: TidyRecord, at: number): boolean {
+    const u = this.uid();
+    if (u === null) return false;
+    const to = this.neverSentOwner('RECIPES', docId, u) ?? u;
+    this.enqueue(SyncCollections.path('RECIPES', to), docId, new Map([[TidyRecords.field, SyncMappers.tidyElement(tidy)]]), at, to);
+    return true;
   }
 
   /** A soft delete: an isDeleted = true tombstone with its own timestamp. */

@@ -95,10 +95,12 @@ function boxSaved(s: BoxTidyState, name: string): string | null {
   if (s.updated > 0) bits.push(`${s.updated} saved to ${name}`);
   if (s.pending > 0) bits.push(`${s.pending} sent to the family's owner for approval`);
   if (s.failed > 0) bits.push(`${s.failed} couldn't be saved (check the connection, then run it again)`);
+  // Todd (2026-12-01): which recipes are done is kept in the box, for every member; say when it wasn't.
+  if (s.flagsFailed) bits.push("which recipes are tidied couldn't be saved to the box yet (it tries again)");
   return bits.length === 0 ? null : `${bits.join('; ')}.`;
 }
 
-const NO_BOX_STATE = new MutableStateFlow<BoxTidyState>({ stage: 'READY', count: 0, updated: 0, pending: 0, failed: 0, error: null });
+const NO_BOX_STATE = new MutableStateFlow<BoxTidyState>({ stage: 'READY', count: 0, updated: 0, pending: 0, failed: 0, error: null, flagsFailed: false });
 
 /** [box]: Tidy up opened on the family box or a group's box (Todd, 2026-12-01). Its recipes are in [data] (the box's
  * own container); only the advanced features tools are offered there, since Find duplicates merges and deletes and the

@@ -165,6 +165,7 @@ export const GroupDocs = {
       ownerName: name !== null && !kotlinIsBlank(name) ? name : null,
       sharedAt: SyncMappers.longOrNull(fields.get(GroupDocs.sharedAt)) ?? 0,
       votes,
+      tidy: SyncMappers.tidyOf(fields),
     });
   },
 

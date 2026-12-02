@@ -1,7 +1,7 @@
 // Standalone family box on Firestore (core family/familyBox.ts): the titles at families/{fid}/familyBoxIndex, and the
 // callables in Merpenduous/coquina firebase/functions/familyRecipes.js for everything else (add, remove, one recipe,
 // copy all). The family's recipes themselves are never read straight from Firestore by a phone.
-import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe } from '@coquina/core';
+import { base64Bytes, FamilyBoxLists, type AddOutcome, type BoxEntry, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe, TidyRecords } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
@@ -108,10 +108,15 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
     async exportPage(familyId, after) {
       const d = await call('familyBoxExport', after === null ? { familyId } : { familyId, after });
       const recipes = (Array.isArray(d['recipes']) ? (d['recipes'] as unknown[]) : []).flatMap((x) => {
-        const o = x as { id?: unknown; fields?: unknown };
-        return typeof o?.id === 'string' && o.fields !== null && typeof o.fields === 'object' ? [{ id: o.id, fields: o.fields as Record<string, unknown> }] : [];
+        const o = x as { id?: unknown; fields?: unknown; tidy?: unknown };
+        return typeof o?.id === 'string' && o.fields !== null && typeof o.fields === 'object' ? [{ id: o.id, fields: o.fields as Record<string, unknown>, tidy: TidyRecords.parse(o.tidy) }] : [];
       });
       return { recipes, next: typeof d['next'] === 'string' ? d['next'] : null };
+    },
+
+    // Tidy up's flags (Todd, 2026-12-01: "a flag on every recipe for what's been done"): server only, like the box.
+    async markTidy(familyId, marks) {
+      await call('markFamilyBoxTidy', { familyId, marks: marks.map((m) => ({ id: m.id, tidy: TidyRecords.toJson(m.tidy) })) });
     },
 
     // Family box photos to show (familyBoxPhotos, up to 12 a call): {h, b} a stored JPEG, {u} a website photo.

@@ -8,6 +8,7 @@ import { reconciled } from '../pantry/draw';
 import { PANTRY_CATEGORIES, PLAN_KINDS, type RecipeDatabase } from './recipeDatabase';
 import { RecipeJson, toRecipeEntity } from './repositories';
 import type { SqlRow } from './sqlPort';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SyncMappers, type Fields, type SyncCollection } from './syncOutboxWriter';
 
 /** Kotlin LocalSyncStore.Row. */
@@ -63,6 +64,11 @@ export class LocalSyncStore {
         if (r === null) return false;
         const stamped = r.updatedAt > 0 ? r : { ...r, updatedAt: o.updatedAt };
         this.db.recipes.upsert({ ...toRecipeEntity(stamped), isDeleted: o.deleted, pendingSync: o.pendingSync });
+        // Tidy up's flags (2026-12-01): their own table, so recipe.db stays readable by older builds.
+        const tidy = SyncMappers.tidyOf(fields);
+        const was = this.db.recipeTidy.get(id);
+        const now = tidy === null ? null : JSON.stringify(TidyRecords.toJson(tidy));
+        if (was !== now) this.db.recipeTidy.put(id, now, o.updatedAt);
         return true;
       }
       case 'PANTRY': {
@@ -137,7 +143,7 @@ export class LocalSyncStore {
     let fields: Fields;
     switch (c) {
       case 'RECIPES':
-        fields = SyncMappers.recipeFields(RecipeJson.decodeRecipe(str('json')));
+        fields = SyncMappers.withTidy(SyncMappers.recipeFields(RecipeJson.decodeRecipe(str('json'))), this.tidyOf(id));
         break;
       case 'PANTRY': {
         const cat = str('category');
@@ -177,6 +183,16 @@ export class LocalSyncStore {
         break;
     }
     return [id, { fields, deleted: long('isDeleted') !== 0, pendingSync: long('pendingSync') !== 0, updatedAt: long('updatedAt') }];
+  }
+
+  private tidyOf(id: string): TidyRecord | null {
+    const t = this.db.recipeTidy.get(id);
+    if (t === null) return null;
+    try {
+      return TidyRecords.parse(JSON.parse(t));
+    } catch {
+      return null;
+    }
   }
 
   /** Kotlin LocalSyncStore.parseFields: a JSON object's fields, or empty when the text is not one. */

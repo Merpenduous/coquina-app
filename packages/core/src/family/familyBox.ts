@@ -15,6 +15,7 @@ import { ingredient } from '../model/units';
 import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
 import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 
 /** One family recipe in the titles list. */
 export interface BoxEntry {
@@ -112,14 +113,19 @@ export interface FetchedFamilyRecipe {
 export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
   /** fromBox (2026-12-01): a copy from another family or friend group box the person is in; its photo comes along. */
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string } }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  /** tidy (2026-12-01): Tidy up's flags on the person's own copy go along, so the family box knows it is done. */
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string }; tidy?: Record<string, number> }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
   /** Edit one in place (the adder or the owner): the owner's goes straight in, the adder's waits for the owner. */
   update(familyId: string, id: string, fields: Record<string, unknown>): Promise<'updated' | 'pending'>;
   fetchRecipe(familyId: string, id: string, photo: boolean): Promise<FetchedFamilyRecipe>;
-  exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown> }[]; next: string | null }>;
+  /** tidy (2026-12-01): Tidy up's flags on each recipe, when the server sends them (markFamilyBoxTidy). */
+  exportPage(familyId: string, after: string | null): Promise<{ recipes: { id: string; fields: Record<string, unknown>; tidy?: TidyRecord | null }[]; next: string | null }>;
+  /** Tidy up's flags on family recipes (Todd, 2026-12-01: a flag on every recipe for what's been done): the callable
+   * markFamilyBoxTidy, for the recipes the caller may change (the adder, or the owner). Missing on a remote that can't. */
+  markTidy?(familyId: string, marks: readonly { id: string; tidy: TidyRecord }[]): Promise<void>;
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
   deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
   /** Up to FAMILY_PHOTOS_BATCH family recipes' photos to show (familyBoxPhotos): a stored JPEG or a website photo.
@@ -137,6 +143,8 @@ export const FAMILY_PHOTO_REF = 'familybox:';
 
 /** The server takes at most 40 a call. */
 export const FAMILY_ADD_BATCH = 40;
+/** markFamilyBoxTidy takes at most this many recipes a call. */
+export const FAMILY_TIDY_BATCH = 200;
 /** Photos sent from the phone: at most this many a call (each up to 512 KB, so a call stays well under 10 MB). */
 export const FAMILY_PHOTO_BATCH = 8;
 /** A pending move whose photo went with it (so the personal copy may go once approved). */
@@ -297,6 +305,9 @@ export interface FamilyBoxDeps {
   };
   /** One database transaction (many deletes wake the recipe watchers once, not once per recipe). */
   readonly transaction?: <R>(block: () => R) => R;
+  /** Tidy up's flags on the person's own recipes (Todd, 2026-12-01: a recipe tidied in My box isn't tidied, and paid
+   * for, again in the family box). */
+  readonly tidyOf?: (id: string) => TidyRecord | null;
   readonly now?: () => number;
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
@@ -518,7 +529,10 @@ export class FamilyBox {
       try {
         results = await this.d.remote.add(
           fid,
-          batch.map(({ r, photo }) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}) })),
+          batch.map(({ r, photo }) => {
+            const tidy = this.d.tidyOf?.(r.id) ?? null;
+            return { fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}), ...(tidy !== null ? { tidy: TidyRecords.toJson(tidy) } : {}) };
+          }),
         );
       } catch (e) {
         failed += mine.length - (at - batch.length);
@@ -583,14 +597,24 @@ export class FamilyBox {
     return out;
   }
 
+  /** Saves Tidy up's flags on these family recipes (FAMILY_TIDY_BATCH a call). Throws when the server can't take them
+   * (a server from before markFamilyBoxTidy): the flags then last only while this Tidy up is open. */
+  async markTidy(marks: readonly (readonly [FamilyBoxItem, TidyRecord])[]): Promise<void> {
+    const mark = this.d.remote.markTidy?.bind(this.d.remote);
+    if (mark === undefined) throw new Error("This family box can't keep Tidy up's marks yet.");
+    const fid = this.fid();
+    const list = marks.map(([item, tidy]) => ({ id: item.entry.i, tidy }));
+    for (let at = 0; at < list.length; at += FAMILY_TIDY_BATCH) await mark(fid, list.slice(at, at + FAMILY_TIDY_BATCH));
+  }
+
   /** The family recipes this person may change, whole (Tidy up on the family box): every one for the owner, the ones
    * they added for anyone else. Read a page of 200 at a time, the same as copy all. */
-  async editable(): Promise<{ item: FamilyBoxItem; recipe: Recipe }[]> {
+  async editable(): Promise<{ item: FamilyBoxItem; recipe: Recipe; tidy: TidyRecord | null }[]> {
     const fid = this.fid();
     const me = this.d.uid.value;
     const owner = this.ownerFlow.value;
     const byId = new Map(this.itemsFlow.value.filter((x) => owner || (me !== null && x.entry.by === me)).map((x) => [x.key, x]));
-    const out: { item: FamilyBoxItem; recipe: Recipe }[] = [];
+    const out: { item: FamilyBoxItem; recipe: Recipe; tidy: TidyRecord | null }[] = [];
     if (byId.size === 0) return out;
     let after: string | null = null;
     do {
@@ -598,7 +622,7 @@ export class FamilyBox {
       for (const x of page.recipes) {
         const item = byId.get(x.id);
         const r = item === undefined ? null : FamilyBoxLists.decode(x.id, x.fields);
-        if (item !== undefined && r !== null) out.push({ item, recipe: r });
+        if (item !== undefined && r !== null) out.push({ item, recipe: r, tidy: TidyRecords.clean(x.tidy ?? null) });
       }
       after = page.next;
     } while (after !== null);
