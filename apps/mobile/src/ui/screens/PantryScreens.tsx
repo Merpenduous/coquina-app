@@ -33,6 +33,9 @@ import {
   applyPantryCleanUpOn,
   PantryCleanUpWords,
   type DataContainer,
+  type FamilyBox,
+  type FamilyService,
+  type GroupsRepository,
   type PantryCategory,
   type PantryItem,
 } from '@coquina/core';
@@ -46,8 +49,9 @@ import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 import { RowList } from '../rowList';
-import { PantrySideToggle } from './FamilyParts';
 import { useHidden } from './ExperienceScreen';
+import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
+import type { FriendGroupsService } from '../../services/friendGroups';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
 
@@ -198,10 +202,31 @@ function NoteCard({ bold, text, action, onAction, warn = false }: { bold: string
   );
 }
 
-export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContainer; onOpenStarter: () => void; onScan?: () => void }) {
+export function PantryScreen({
+  data,
+  onOpenStarter,
+  onScan,
+  familyBox = null,
+  family = null,
+  friendGroups = null,
+  groups = null,
+}: {
+  data: DataContainer;
+  onOpenStarter: () => void;
+  onScan?: () => void;
+  /** The place switcher's sources (PlaceSwitcher.tsx): the family, Friend Groups and Cooking Classes. */
+  familyBox?: FamilyBox | null;
+  family?: FamilyService | null;
+  friendGroups?: FriendGroupsService | null;
+  groups?: GroupsRepository | null;
+}) {
   const t = useTheme();
   // Todd (2026-12-01): "family should share a pantry (you should switch between 'Me' and 'Family' in pantry)". Everything
-  // here works on the pantry the switch shows (the family's only while the current family syncs); kept per phone.
+  // here works on the pantry the switch shows (the family's only while the current family syncs). Since 2026-12-02 the
+  // switch is the place switcher Recipes and Plan have (Todd: "recipes, plan, and pantry should all behave identically
+  // (just different locations)"): the place picked on any of them; the family's pantry for Family, else your own
+  // (App follows the choice with pantryPlaces.show). +, Quick-add, the scanner and the starter use that pantry.
+  const placed = usePlaces('pantry', { data, familyBox, family, friendGroups, groups });
   const place = useStateFlow(data.pantryPlaces.place);
   const pantry = data.pantryPlaces.pantryFor(place.side);
   const onFamily = place.side === 'family';
@@ -212,7 +237,6 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden." Hidden: no card, no quick-add icon.
   const starterHidden = useHidden(data).has('starter');
   const sort = useStateFlow(data.settings.pantrySort);
-  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<ReadonlySet<PantryCategory>>(new Set());
   const seenIn = useRef<Map<string, PantryCategory> | null>(null);
@@ -233,6 +257,15 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
 
   const view = useMemo(() => pantryView(items ?? [], query), [items, query]);
   const searchingNow = query.trim() !== '';
+  // Another place picked: a fresh search and folds, as the old Me | Family toggle did.
+  const shownSide = useRef(place.side);
+  useEffect(() => {
+    if (shownSide.current === place.side) return;
+    shownSide.current = place.side;
+    setQuery('');
+    setOpen(new Set());
+    seenIn.current = null;
+  }, [place.side]);
 
   // An item added, brought back by Undo or moved opens its section, so what you just did is never folded away.
   useEffect(() => {
@@ -318,10 +351,6 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
         { label: 'Remove', onPick: () => remove(item) },
       ],
     });
-  const toggleSearch = (): void => {
-    if (searching) setQuery('');
-    setSearching(!searching);
-  };
 
   const itemRow = (item: PantryItem): React.ReactNode => (
     <Pressable
@@ -484,10 +513,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
       <TabBar
         title="Pantry"
         right={
-          <View style={{ flexDirection: 'row' }}>
-            <Pressable onPress={toggleSearch} accessibilityRole="button" accessibilityLabel={searching ? 'Close search' : 'Search the pantry'} style={styles.barIcon}>
-              <Icon name={searching ? 'close_rounded' : 'search_rounded'} size={28} color={ON_BRAND} />
-            </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             {starterHidden ? null : (
               <Pressable onPress={onOpenStarter} accessibilityRole="button" accessibilityLabel="Quick-add staples" style={styles.barIcon}>
                 <Icon name="kitchen_outlined" size={28} color={ON_BRAND} />
@@ -504,36 +530,17 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             >
               <Icon name="more_vert_rounded" size={28} color={ON_BRAND} />
             </Pressable>
+            <View style={{ marginRight: space.sm }}>
+              <PlaceButton tab="pantry" placed={placed} />
+            </View>
           </View>
         }
       />
-      {place.familyId !== null && (
-        <PantrySideToggle
-          side={place.side}
-          familyName={place.familyName ?? FamilyPantryWords.family}
-          onPick={(side) => {
-            if (side === place.side) return;
-            setQuery('');
-            setOpen(new Set());
-            seenIn.current = null;
-            data.pantryPlaces.show(side);
-          }}
-        />
-      )}
-      {searching && (
-        <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
-          <TextInput
-            autoFocus
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search the pantry"
-            placeholderTextColor={t.onSurfaceVariant}
-            style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
-          />
-        </View>
-      )}
+      <PlaceNote note={placed.shown.note} />
+      {/* The search sits in the body under the header, as on Recipes (same place, look and behaviour; Todd 2026-12-02). */}
+      <SearchField value={query} onChange={setQuery} placeholder="Search the pantry" />
       {/* Only the rows near the screen are built (rowList.tsx): a big pantry no longer lays out every item at once. */}
-      <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 96, gap: 2 }}>{body()}</RowList>
+      <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: 96, gap: 2 }}>{body()}</RowList>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan into the pantry" style={[styles.fab, { backgroundColor: t.primary }]}>
           <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
@@ -583,6 +590,35 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             })
           }
         />
+      )}
+    </View>
+  );
+}
+
+/** The Recipes tab's search box (LibraryScreen SearchControls): a round box with the magnifier, under the header,
+ * always there; typing narrows the list at once. */
+export function SearchField({ value, onChange, placeholder }: { value: string; onChange: (text: string) => void; placeholder: string }) {
+  const t = useTheme();
+  return (
+    <View style={styles.searchRow}>
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <View style={styles.searchIcon} pointerEvents="none">
+          <Icon name="search_rounded" size={22} color={t.onSurfaceVariant} />
+        </View>
+        <TextInput
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor={t.onSurfaceVariant}
+          accessibilityLabel={placeholder}
+          style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+          returnKeyType="search"
+        />
+      </View>
+      {value !== '' && (
+        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={8} style={{ padding: 4 }}>
+          <Icon name="close_rounded" size={24} color={t.onSurfaceVariant} />
+        </Pressable>
       )}
     </View>
   );
@@ -721,6 +757,10 @@ const styles = StyleSheet.create({
   containerBarHit: { paddingVertical: 6, paddingHorizontal: 3 },
   containerBar: { width: 13, height: 14, borderRadius: 2 },
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
+  // The Recipes tab's search row and box (LibraryScreen styles.searchRow, searchIcon, search).
+  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
+  searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
+  search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
   snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },

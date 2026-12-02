@@ -18,6 +18,7 @@ import {
   FamilyPhotos,
   PendingMoves,
   MutableStateFlow,
+  Places,
   AccountAgreements,
   AiCallErrors,
   AiCallException,
@@ -70,6 +71,7 @@ import { firestoreFoodCourtRemote } from './foodCourtRemote';
 import { expoSql, openScratch } from '../data/expoSql';
 import { openDatabaseSync } from 'expo-sqlite';
 import { askAiConsent } from '../ui/aiConsent';
+import { currentBox } from '../ui/boxChoice';
 import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
@@ -198,6 +200,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     }),
   );
   let sync: FirestoreSyncService | null = null;
+  // The family the person is in that shares its plan and list, whichever one the tables show (FamilyService.planSide).
+  const memberFamily = new MutableStateFlow<string | null>(null);
   const scheduler = new InProcessSyncScheduler(async () => (sync === null ? true : sync.drainOnce()));
   const paths = phonePaths();
   sync = new FirestoreSyncService(data.db, data.settings, auth, {
@@ -208,6 +212,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     // Family (2026-11-27): the tables may hold the family's plan and list (files/family_state.json), and only the
     // family's sync for someone without a pack of their own.
     family: data.familyRoute.active,
+    memberFamily,
     personal: gate.personalAllowed,
     // SY-1: what the server says about time (`_m`, stamps) corrects the clock every local edit is stamped with.
     syncClock: data.syncClock,
@@ -282,6 +287,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     // The plan's recipe snapshots carry the whole recipe and its Tidy up flags, so Save a copy keeps them (2026-12-02).
     tidy: { get: (id) => data.tidyMarks.get(id), adopt: (id, t) => data.tidyMarks.adopt(id, t, data.clock()) },
   });
+  // One place switcher for Recipes, Plan and Pantry (Todd, 2026-12-02): the plan and list the tables hold follow the place
+  // picked (the family's for Family, the person's own for anything else), without changing the account's current family.
+  currentBox.subscribe((ref) => family.setPlanSide(Places.planSide(ref)));
+  family.family.subscribe((f) => (memberFamily.value = f !== null && familySyncs(f) ? f.id : null));
   family.start();
   // Family pantry (Todd 2026-12-01: "family should share a pantry"): there while the current family syncs, as the
   // family list (FamilyService routes the list the same way); synced on its own (pantry/familyPantry.ts).

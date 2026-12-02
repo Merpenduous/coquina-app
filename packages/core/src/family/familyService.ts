@@ -49,6 +49,7 @@ export class FamilyService {
   private readonly pendingCodeFlow = new MutableStateFlow<string | null>(null);
   private readonly choicesFlow = new MutableStateFlow<readonly FamilyChoice[]>([]);
   private readonly invitesFlow = new MutableStateFlow<readonly FamilyInviteTo[]>([]);
+  private readonly planSideFlow = new MutableStateFlow<'me' | 'family'>('family');
   private invitesSub: Closeable | null = null;
   private authSub: Closeable | null = null;
   private familySub: Closeable | null = null;
@@ -116,6 +117,26 @@ export class FamilyService {
   get routed(): StateFlow<string | null> {
     return this.route.active;
   }
+  /** Which plan and list this phone shows while the person's family shares them (Todd 2026-12-02: one place switcher
+   * for Recipes, Plan and Pantry, library/places.ts): 'family' = the family's (as before), 'me' = the person's own,
+   * while they stay in the family (its recipe box, pantry and wishes stay there). Only this phone; the account's current
+   * family (switchTo) is not changed. */
+  get planSide(): StateFlow<'me' | 'family'> {
+    return this.planSideFlow;
+  }
+
+  /** Shows the person's own plan and list ('me') or the family's ('family', when it shares them). The tables move at
+   * once, as they do when the current family changes; nothing is sent to the server. */
+  setPlanSide(side: 'me' | 'family'): void {
+    if (side === this.planSideFlow.value) return;
+    this.planSideFlow.value = side;
+    const uid = this.uid ?? null;
+    const f = this.familyFlow.value;
+    if (uid === null || f === null) return;
+    if (side === 'family' && familySyncs(f)) this.enterTables(uid, f.id);
+    else this.leaveTables(uid);
+  }
+
   /** Todd's change (1.0.43): the family this account was last in on this phone (the toggle's Family side). */
   get lastFamilyId(): string | null {
     return this.lastFamily;
@@ -196,7 +217,7 @@ export class FamilyService {
     }
     const syncs = familySyncs(f);
     this.o.onFamilySyncs?.(syncs);
-    if (syncs) this.enterTables(uid, f.id);
+    if (syncs && this.planSideFlow.value === 'family') this.enterTables(uid, f.id);
     else this.leaveTables(uid);
   }
 
@@ -428,7 +449,8 @@ export class FamilyService {
   /** Puts a wish on epochDay (through the plan, so it lands in the family's plan) and marks it planned. */
   async planWish(w: MealWish, epochDay: number, slot: MealSlot | null = null): Promise<PlanEntry | null> {
     const f = this.familyFlow.value;
-    if (f === null) return null;
+    // Only onto the family's plan: with the person's own plan showing (planSide 'me') the tables are theirs.
+    if (f === null || this.route.active.value !== f.id) return null;
     const entry = planEntry(newId(), epochDay, 'RECIPE', w.title, { recipeId: w.recipeId, course: slot });
     this.plan.upsert(entry);
     await this.remote.putWish(f.id, { ...w, plannedFor: epochDay, planEntryId: entry.id });
@@ -441,6 +463,13 @@ export class FamilyService {
     const f = this.familyFlow.value;
     const uid = this.uid ?? null;
     if (f === null || uid === null) return null;
+    // The person's own plan showing (planSide 'me'): the entry goes there, naming the recipe by its id in the box (the
+    // plan opens it there, plan/planFollow.ts); no family snapshot is needed for a plan only they see.
+    if (this.route.active.value !== f.id) {
+      const own = planEntry(newId(), epochDay, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot });
+      this.plan.upsert(own);
+      return own;
+    }
     try {
       await this.remote.putRecipe(f.id, FamilyRecipes.of(recipe, uid, this.now(), tidy));
     } catch {

@@ -117,6 +117,10 @@ export class FirestoreSyncService implements SyncService {
       syncUser?: StateFlow<string | null>;
       /** Family (2026-11-27): the family whose plan and list the tables hold, or null. */
       family?: StateFlow<string | null>;
+      /** The family the person is in and that shares its plan and list (FamilyService), whichever plan the tables hold:
+       * while the person's own plan shows (FamilyService.planSide 'me', 2026-12-02) writes queued for that family's plan
+       * and list wait for it to show again instead of being dropped as a family left behind. */
+      memberFamily?: StateFlow<string | null>;
       /** Whether the person's OWN collections sync (their pack). */
       personal?: StateFlow<boolean>;
       /** SY-1: the app's sync clock (DataContainer.syncClock), fed with what the server says. */
@@ -446,6 +450,7 @@ export class FirestoreSyncService implements SyncService {
             // Writes for a family this phone no longer routes (left it) can't go anywhere.
             const fam = SyncCollections.familyOf(collection);
             if (fam !== null && fam !== this.familyId) {
+              if (fam === (this.o.memberFamily?.value ?? null)) continue;
               this.db.syncOutbox.delete(group.filter((e) => e.writerUid === null || e.writerUid === u).map((e) => e.id));
               continue;
             }

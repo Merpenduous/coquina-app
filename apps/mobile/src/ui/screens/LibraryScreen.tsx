@@ -15,6 +15,7 @@ import {
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyBoxMember,
+  type FamilyService,
   type AddSummary,
   type CourtCard,
   FoodCourtCards,
@@ -51,7 +52,7 @@ import {
   type RecipeSearchQuery,
   type RecipeSearchResult,
 } from '@coquina/core';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, Text, TextInput } from '../typography';
 import { Chip, Empty, RecipeTile, TabBar } from '../components';
@@ -61,7 +62,8 @@ import { Icon } from '../icons';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../theme';
 import { friendBoxId, useGroupRecipes } from './GroupsScreens';
 import { showingBox, type FriendGroup, type FriendGroupsService } from '../../services/friendGroups';
-import { boxRefOf, showBox } from '../boxChoice';
+import { boxRefOf, currentBox } from '../boxChoice';
+import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import { useHidden } from './ExperienceScreen';
 import { PendingRecipeSheet } from './PendingRecipeScreen';
 
@@ -77,8 +79,8 @@ const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
 /** The Family chip's box id: not a group id and not a recipe box id. */
 const FAMILY_BOX_ID = '__family_box__';
 const FAMILY_BOX = makeBox(FAMILY_BOX_ID, 'Family', false);
-/** Settings > Default recipe box ('' = My box, 'family', or a group id) as a box id here. */
-const defaultBoxId = (v: string): string => (v === '' ? MY_BOX : v === 'family' ? FAMILY_BOX_ID : v);
+/** The shared place (a BoxRef: '' = My box, 'family', 'friends:<fid>' or a group id) as a box id here. */
+const boxIdOf = (ref: BoxRef): string => (ref === '' ? MY_BOX : ref === 'family' ? FAMILY_BOX_ID : ref);
 /** Stands in for the hook's fixed call order when there is no Firebase; it is never asked for a group. */
 const NO_GROUPS = { recipesNow: () => [], observeRecipes: () => ({ close: () => {} }) } as unknown as GroupsRepository;
 
@@ -98,6 +100,7 @@ export function LibraryScreen({
   familyBox = null,
   onOpenFamilyBoxRecipe,
   friendGroups = null,
+  family = null,
   sharedMarks = null,
   myUid = null,
   onGroupAdd,
@@ -133,6 +136,8 @@ export function LibraryScreen({
   onOpenFamilyBoxRecipe?: (item: FamilyBoxItem, box: FamilyBox) => void;
   /** Friend Groups (2026-12-01): each one's shared box is a chip after Family. */
   friendGroups?: FriendGroupsService | null;
+  /** The person's families, for the place switcher (a family that isn't current any more is still offered). */
+  family?: FamilyService | null;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
@@ -147,27 +152,15 @@ export function LibraryScreen({
     const friendBoxes = friends.map((g) => makeBox(friendBoxId(g.id), g.family.name, false));
     return [groupBoxes[0]!, ...(familyActive ? [FAMILY_BOX] : []), ...friendBoxes, ...groupBoxes.slice(1)];
   }, [groupBoxes, familyActive, friends]);
-  const [boxId, setPickedBox] = useState<string>(MY_BOX);
-  // Todd (2026-12-01): Settings > Default recipe box. The tab opens on it as soon as that box is known (the family and
-  // the groups load a moment after start); a box the person picks first wins, and a box they've left stays My box.
-  const defaultBox = useStateFlow(data.settings.defaultBox);
-  const userPicked = useRef(false);
-  // The box showing is the one the person is in (picked, or the default box once it is there), not the stand-in My box
-  // the tab shows while the default box loads: only then is it remembered as the last box (Settings last_box).
-  const [settled, setSettled] = useState(false);
-  const setBoxId = useCallback((id: string) => {
-    userPicked.current = true;
-    setSettled(true);
-    setPickedBox(id);
-  }, []);
-  useEffect(() => {
-    if (userPicked.current) return;
-    const want = defaultBoxId(defaultBox);
-    if (boxes.some((b) => b.id === want)) {
-      setPickedBox(want);
-      setSettled(true);
-    }
-  }, [defaultBox, boxes]);
+  // One place switcher for Recipes, Plan and Pantry (Todd, 2026-12-02: "recipes, plan, and pantry should all behave
+  // identically (just different locations) when toggling between me and groups"): the box showing is the place picked
+  // on any of the three tabs (boxChoice.ts currentBox, Settings last_box). At a start it is Settings > Recipe box on
+  // startup, or where the person left off (App's startPlace). A box not listed yet (the family and the groups load a
+  // moment after start) or left behind shows My box, and the choice stays.
+  const placed = usePlaces('recipes', { data, familyBox, family, friendGroups, groups });
+  const boxId = boxIdOf(useStateFlow(currentBox));
+  const pickPlace = placed.pick;
+  const setBoxId = useCallback((id: string) => pickPlace(boxRefOf(id, FAMILY_BOX_ID)), [pickPlace]);
   // After joining a group, Groups asks for its box; switch once the box is listed (it can arrive a moment later).
   const wantedBox = useStateFlow(groups?.requestedBox ?? NO_BOX_REQUEST);
   useEffect(() => {
@@ -182,19 +175,17 @@ export function LibraryScreen({
   const isFamily = activeBox !== null;
   const boxLabel = friend !== null ? friend.family.name : 'the family box';
   const familyMembers = useStateFlow(activeBox?.members ?? NO_FAMILY_MEMBERS);
-  // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02); remembered on the phone too, for a recipe
-  // shared in while Coquina was closed.
+  // Every way of adding a recipe goes to the box picked (Todd, 2026-12-02; boxChoice.ts currentBox, remembered on the
+  // phone too for a recipe shared in while Coquina was closed). A group's name, once known, is remembered with it.
   useEffect(() => {
-    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings, box.name, settled);
     showingBox.value = activeBox;
-  }, [box.id, box.name, activeBox, data, settled]);
-  const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
-  const onShared = box.id !== MY_BOX;
-  // The Me | Group button goes back to the shared box last looked at.
-  const [lastShared, setLastShared] = useState<string | null>(null);
+  }, [activeBox]);
   useEffect(() => {
-    if (onShared) setLastShared(box.id);
-  }, [onShared, box.id]);
+    if (box.id === boxId && (friend !== null || box.isGroup)) {
+      const name = friend !== null ? friend.family.name : box.name;
+      if (data.settings.lastBoxName.value !== name) data.settings.setLastBoxName(name);
+    }
+  }, [box.id, box.name, box.isGroup, boxId, friend, data]);
   const shared = useGroupRecipes(groups ?? NO_GROUPS, groups !== null && box.isGroup ? box.id : null);
   const familyItems = useStateFlow(activeBox !== null ? activeBox.items : NO_FAMILY_ITEMS);
   const familyByKey = useMemo(() => new Map(familyItems.map((x) => [x.key, x])), [familyItems]);
@@ -396,9 +387,6 @@ export function LibraryScreen({
       { text: 'Cancel', style: 'cancel' },
     ]);
   };
-  // Todd (2026-12-01): "long press the group button in the top should pull up a list of groups". A tap still
-  // switches Me <-> Group; a long press lists My box, the family box and every group's box to jump straight to one.
-  const [boxMenu, setBoxMenu] = useState(false);
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -416,26 +404,13 @@ export function LibraryScreen({
             </Pressable>
             {/* Todd (2026-12-01): the name circle went (it only opened Settings, like the gear); in its place one
                 button switches between your own recipes (Me) and the shared ones (Group: the family box and each
-                group's box, picked by a long press on this button). */}
-            {sharedBoxes.length > 0 && (
-              <Pressable
-                onPress={() => setBoxId(onShared ? MY_BOX : (lastShared !== null && sharedBoxes.some((b) => b.id === lastShared) ? lastShared : sharedBoxes[0]!.id))}
-                onLongPress={() => setBoxMenu(true)}
-                accessibilityRole="button"
-                accessibilityLabel={onShared ? 'Showing group recipes. Tap to show your own.' : 'Showing your recipes. Tap to show group recipes.'}
-                accessibilityHint="Long press to pick a group"
-                accessibilityActions={[{ name: 'longpress', label: 'Pick a group' }]}
-                onAccessibilityAction={(e) => e.nativeEvent.actionName === 'longpress' && setBoxMenu(true)}
-                hitSlop={8}
-                style={[styles.mePill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
-              >
-                <Icon name={onShared ? 'groups_rounded' : 'person_rounded'} size={22} color={ON_BRAND} />
-                <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16 }}>{onShared ? 'Group' : 'Me'}</Text>
-              </Pressable>
-            )}
+                group's box, picked by a long press on this button). Since 2026-12-02 the same button on Plan and
+                Pantry (PlaceSwitcher.tsx), and the place picked is shared by the three tabs. */}
+            <PlaceButton tab="recipes" placed={placed} />
           </View>
         }
       />
+      <PlaceNote note={placed.shown.note} />
       <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null} />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
@@ -560,14 +535,6 @@ export function LibraryScreen({
         selected={sort}
         onPick={(s) => data.settings.setLibrarySort(s)}
         onClose={() => setSortMenu(false)}
-      />
-      <PickMenu
-        visible={boxMenu}
-        title="Show recipes from"
-        options={boxes.map((b) => ({ value: b.id, label: b.id === MY_BOX ? 'Me (my recipes)' : b.name }))}
-        selected={box.id}
-        onPick={(id) => setBoxId(id)}
-        onClose={() => setBoxMenu(false)}
       />
     </View>
   );

@@ -8,6 +8,7 @@ import {
   type FamilyBoxItem,
   type FamilyService,
   type FoodCourt,
+  type GroupsRepository,
   type PlanEntry,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
@@ -17,8 +18,10 @@ import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
 import { useObserved } from '../hooks';
 import { FillWeek } from './FillWeek';
-import { FamilyToggle, FamilyWishes } from './FamilyParts';
-import { radius, space, useTheme } from '../theme';
+import { FamilyWishes } from './FamilyParts';
+import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
+import { radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -39,6 +42,7 @@ export function PlanScreen({
   myUid = null,
   familyBox = null,
   friendGroups = null,
+  groups = null,
   onOpenBoxRecipe,
 }: {
   data: DataContainer;
@@ -51,9 +55,14 @@ export function PlanScreen({
    * box"): an entry naming a recipe of the family's box or a Friend Group's opens it there, as it stands. */
   familyBox?: FamilyBox | null;
   friendGroups?: FriendGroupsService | null;
+  /** Cooking Class groups, to name the place picked on another tab (they have no shared plan). */
+  groups?: GroupsRepository | null;
   onOpenBoxRecipe?: (item: FamilyBoxItem, box: FamilyBox) => void;
 }) {
   const t = useTheme();
+  // The place switcher (Todd, 2026-12-02): the same header button as Recipes and Pantry, one choice for the three.
+  // Only the family has a shared plan; the tables follow the choice (FamilyService.planSide, set in services/cloud.ts).
+  const placed = usePlaces('plan', { data, familyBox, family, friendGroups, groups });
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
   const today = LocalDate.now().toEpochDay();
@@ -91,8 +100,8 @@ export function PlanScreen({
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <TabBar title="Plan" />
-      {family != null && <FamilyToggle family={family} />}
+      <TabBar title="Plan" right={<View style={{ marginRight: space.sm }}><PlaceButton tab="plan" placed={placed} /></View>} />
+      <PlaceNote note={placed.shown.note} />
       {family != null && <FamilyWishes family={family} />}
       <View style={styles.weekRow}>
         <Pressable onPress={() => setWeekStart(weekStart - 7)} accessibilityLabel="Previous week" hitSlop={10}>
