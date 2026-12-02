@@ -4,6 +4,7 @@ import {
   LocalDate,
   type DataContainer,
   type FamilyService,
+  type FoodCourt,
   type PlanEntry,
 } from '@coquina/core';
 import { useState, type ReactNode } from 'react';
@@ -26,7 +27,20 @@ const mondayOf = (epochDay: number): number => epochDay - (((epochDay + 3) % 7) 
 
 // ---------------------------------------------------------------------------------------------- Plan
 
-export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOpen: (id: string) => void; family?: FamilyService | null }) {
+export function PlanScreen({
+  data,
+  onOpen,
+  family,
+  court = null,
+  myUid = null,
+}: {
+  data: DataContainer;
+  onOpen: (id: string) => void;
+  family?: FamilyService | null;
+  /** Rate's answers, for Plan my meals' "Include Sounds good recipes" (Todd, 2026-12-02). */
+  court?: FoodCourt | null;
+  myUid?: string | null;
+}) {
   const t = useTheme();
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
@@ -40,7 +54,8 @@ export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOp
   const addAll = (): void => {
     for (const e of entries) {
       if (e.recipeId === null) continue;
-      const r = data.recipes.get(e.recipeId);
+      // A family member's Sounds good planned here is the family's snapshot, not a recipe in My box.
+      const r = data.recipes.get(e.recipeId) ?? family?.recipeFor(e.recipeId) ?? null;
       if (r !== null) data.grocery.addRecipeOnce(r, e.servings !== null && r.servings ? e.servings / r.servings : 1, `plan:${e.id}`);
     }
   };
@@ -65,6 +80,9 @@ export function PlanScreen({ data, onOpen, family }: { data: DataContainer; onOp
         {filling ? (
           <FillWeek
             data={data}
+            court={court}
+            family={family ?? null}
+            myUid={myUid}
             weekStart={weekStart}
             onDone={(added) => {
               setFilling(false);
