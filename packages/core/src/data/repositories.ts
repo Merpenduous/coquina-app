@@ -458,6 +458,13 @@ export class RecipeRepository {
     });
   }
 
+  /** Every cook of recipe [from] on this phone now belongs to [to] (a recipe moved into a family box: its cooks follow
+   * it to its id there; Copy all brings them back to the copy), their docs in the account too. */
+  moveAllCooks(from: string, to: string): void {
+    if (from === to) return;
+    this.moveCooks(this.db.cookLog.idsFor(from), from, to);
+  }
+
   /** Merging duplicates, and its Undo: the cooks follow the recipe, and so do their docs in the account. */
   moveCooks(ids: readonly string[], from: string, to: string): void {
     if (ids.length === 0) return;

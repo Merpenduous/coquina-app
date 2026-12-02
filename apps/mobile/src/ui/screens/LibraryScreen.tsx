@@ -147,14 +147,21 @@ export function LibraryScreen({
   // the groups load a moment after start); a box the person picks first wins, and a box they've left stays My box.
   const defaultBox = useStateFlow(data.settings.defaultBox);
   const userPicked = useRef(false);
+  // The box showing is the one the person is in (picked, or the default box once it is there), not the stand-in My box
+  // the tab shows while the default box loads: only then is it remembered as the last box (Settings last_box).
+  const [settled, setSettled] = useState(false);
   const setBoxId = useCallback((id: string) => {
     userPicked.current = true;
+    setSettled(true);
     setPickedBox(id);
   }, []);
   useEffect(() => {
     if (userPicked.current) return;
     const want = defaultBoxId(defaultBox);
-    if (boxes.some((b) => b.id === want)) setPickedBox(want);
+    if (boxes.some((b) => b.id === want)) {
+      setPickedBox(want);
+      setSettled(true);
+    }
   }, [defaultBox, boxes]);
   // After joining a group, Groups asks for its box; switch once the box is listed (it can arrive a moment later).
   const wantedBox = useStateFlow(groups?.requestedBox ?? NO_BOX_REQUEST);
@@ -173,9 +180,9 @@ export function LibraryScreen({
   // Every way of adding a recipe goes to the box showing (Todd, 2026-12-02); remembered on the phone too, for a recipe
   // shared in while Coquina was closed.
   useEffect(() => {
-    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings);
+    showBox(boxRefOf(box.id, FAMILY_BOX_ID), data.settings, box.name, settled);
     showingBox.value = activeBox;
-  }, [box.id, activeBox, data]);
+  }, [box.id, box.name, activeBox, data, settled]);
   const sharedBoxes = useMemo(() => boxes.filter((b) => b.id !== MY_BOX), [boxes]);
   const onShared = box.id !== MY_BOX;
   // The Me | Group button goes back to the shared box last looked at.
@@ -930,8 +937,10 @@ function familySummary(sum: AddSummary, move: boolean, where = 'the family box')
   const n = (k: number, w: string): string => `${k} ${k === 1 ? 'recipe' : 'recipes'} ${w}`;
   if (sum.added > 0) parts.push(n(sum.added, `added to ${where}.`));
   if (sum.updated > 0) parts.push(n(sum.updated, `updated in ${where} (you'd added them before).`));
-  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved.' : ''}`);
-  if (move && sum.moved > 0) parts.push(n(sum.moved, 'moved out of your box.'));
+  // Todd (2026-12-02): "moving to family box should move everything": the mover's own part goes along (server
+  // functions/lib/moveCarry.js), so say so.
+  if (sum.pending > 0) parts.push(`${n(sum.pending, "sent to the family's owner for approval.")}${move ? ' They leave your box once approved, with your stars, notes and cook history.' : ''}`);
+  if (move && sum.moved > 0) parts.push(`${n(sum.moved, 'moved out of your box.')} Your stars, notes and cook history went with ${sum.moved === 1 ? 'it' : 'them'}.`);
   if (move && sum.photoKept.length > 0) {
     parts.push(`${n(sum.photoKept.length, 'stayed in your box too')} because their photos aren't backed up yet (Account, Photo backup). Move them again once it finishes.`);
   }

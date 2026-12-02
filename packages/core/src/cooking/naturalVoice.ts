@@ -16,14 +16,28 @@ export interface NaturalVoiceOption {
   readonly label: string;
 }
 
-/** Ids are the server's list (functions/lib/speak.js VOICES). */
+/** Ids are the server's list (functions/lib/speak.js VOICES). AI economics review (Todd 2026-12-02): Google WaveNet
+ * voices, a quarter of Neural2's price; the same names, languages and voices (same letter = same gender). */
 export const NATURAL_VOICES: readonly NaturalVoiceOption[] = [
-  { id: 'en-US-Neural2-F', label: 'Ava (US)' },
-  { id: 'en-US-Neural2-D', label: 'Ben (US)' },
-  { id: 'en-US-Neural2-C', label: 'Cara (US)' },
-  { id: 'en-GB-Neural2-B', label: 'Hugh (UK)' },
-  { id: 'en-GB-Neural2-A', label: 'Rose (UK)' },
+  { id: 'en-US-Wavenet-F', label: 'Ava (US)' },
+  { id: 'en-US-Wavenet-D', label: 'Ben (US)' },
+  { id: 'en-US-Wavenet-C', label: 'Cara (US)' },
+  { id: 'en-GB-Wavenet-B', label: 'Hugh (UK)' },
+  { id: 'en-GB-Wavenet-A', label: 'Rose (UK)' },
 ];
+
+/** The Neural2 ids picked before the switch (saved in Settings): each is its WaveNet twin now (speak.js LEGACY_VOICES). */
+export const LEGACY_NATURAL_VOICES: Readonly<Record<string, string>> = Object.freeze({
+  'en-US-Neural2-F': 'en-US-Wavenet-F',
+  'en-US-Neural2-D': 'en-US-Wavenet-D',
+  'en-US-Neural2-C': 'en-US-Wavenet-C',
+  'en-GB-Neural2-B': 'en-GB-Wavenet-B',
+  'en-GB-Neural2-A': 'en-GB-Wavenet-A',
+});
+
+/** A saved voice id as it is now: an old Neural2 pick becomes its WaveNet twin; anything else is unchanged. */
+export const currentVoiceId = (id: string | null): string | null =>
+  id !== null && Object.prototype.hasOwnProperty.call(LEGACY_NATURAL_VOICES, id) ? LEGACY_NATURAL_VOICES[id]! : id;
 
 export const isNaturalVoice = (id: string | null | undefined): boolean => id != null && NATURAL_VOICES.some((v) => v.id === id);
 
