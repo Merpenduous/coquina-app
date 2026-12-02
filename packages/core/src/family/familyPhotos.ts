@@ -11,7 +11,7 @@
 // server from before thumbnails, or a thumbnail not made yet, sends the original, kept as <id>.jpg and then shown for
 // every size. The default is the original, so every caller from before is unchanged.
 import type { FilePort } from '../data/filePort';
-import { isPhotoImage, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from '../photo/photoSizes';
+import { isPhotoImage, photoSizesBelow, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from '../photo/photoSizes';
 import { FAMILY_PHOTOS_BATCH, type FamilyBoxRemote, type FamilyPhoto } from './familyBox';
 
 const GATHER_MS = 60;
@@ -78,6 +78,22 @@ export class FamilyPhotos {
     } catch {
       return null;
     }
+  }
+
+  /** A smaller thumbnail than [size] already here (the largest one), to show while [size] loads; null when there is
+   * none. Never calls the server (a website photo is the same address at every size, so it has none). */
+  cachedSmaller(id: string, size: PhotoSize): string | null {
+    const w = this.where(id);
+    if (w === null) return null;
+    try {
+      for (const s of photoSizesBelow(size)) {
+        const f = w.file(s);
+        if (this.files.exists(f) && (this.files.size?.(f) ?? 1) > 0) return f;
+      }
+    } catch {
+      // not readable: nothing to show early
+    }
+    return null;
   }
 
   /** The photo at [size] (default: the original), fetched if need be (once); null = show the letter tile. */

@@ -105,7 +105,7 @@ test('a family nobody has a pack for does not take over the plan; leaving puts y
   expect(data.plan.range(0, 1000).map((e) => e.title)).toEqual(['Pizza night']);
 });
 
-test('wishes: Sounds good shares the recipe; putting a wish on a day plans it in the family plan', async () => {
+test('wishes: Sounds good shares the recipe; putting a wish on a day plans it and it stays Sounds good (round 4)', async () => {
   const pie = data.recipes.save(recipe('', 'Pie'));
   remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);
   remote.entitled = true;
@@ -114,10 +114,21 @@ test('wishes: Sounds good shares the recipe; putting a wish on a day plans it in
   await until(() => family.wishes.value.length === 1, 'wish listed');
   expect(family.wishes.value[0]!.wishedByName).toBe('Ann');
   expect(remote.recipes.get('f1')!.get(pie.id)!.title).toBe('Pie');
-  const e = (await family.planWish(w, 120))!;
+  const before = remote.wishWrites;
+  await family.planWish(w, 120);
   expect(data.plan.range(120, 120).map((x) => x.recipeId)).toEqual([pie.id]);
-  await until(() => MealWishes.planned(family.wishes.value[0]!), 'wish planned');
-  expect(family.wishes.value[0]!.planEntryId).toBe(e.id);
+  // Planning writes nothing to the wish: it stays a Sounds good, and a second tap adds no second one.
+  expect(remote.wishWrites).toBe(before);
+  expect(MealWishes.planned(family.wishes.value[0]!)).toBe(false);
+  await family.planWishes([w], 121);
+  expect(data.plan.range(121, 121).map((x) => x.recipeId)).toEqual([pie.id]);
+  expect((await family.wish(pie))!.id).toBe(w.id);
+  expect(remote.wishWrites).toBe(before);
+  // An older build's planned wish is still yours: no duplicate.
+  await remote.putWish('f1', { ...w, plannedFor: 120, planEntryId: 'old' });
+  await until(() => MealWishes.planned(family.wishes.value[0]!), 'older build marked it');
+  expect((await family.wish(pie))!.id).toBe(w.id);
+  expect(family.wishes.value).toHaveLength(1);
   await family.dropWish(family.wishes.value[0]!);
   await until(() => family.wishes.value.length === 0, 'wish dropped');
 });
@@ -278,4 +289,31 @@ test('picking a family (start, join, switch) tells the place switcher; a friend 
   await family.join('AAAA2345');
   await family.switchTo(null);
   expect(chosen).toEqual(['Clarks', null]);
+});
+
+// Todd (2026-12-02): "sounds good filter by people in family or group". Rate's thumbs up on a friend group's recipe.
+test('a friend group: Sounds good goes into its wishes once per person per recipe, and can be listened to', async () => {
+  remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);
+  remote.entitled = true;
+  await until(() => family.routed.value === 'f1', 'routed');
+  const seen: string[][] = [];
+  const h = family.listenWishesOf('pals', (ws) => seen.push(ws.map((w) => `${w.wishedBy}:${w.recipeId}`)));
+  const w = (await family.wishIn('pals', { id: 'k1', title: 'Pie' }, 'Ann'))!;
+  expect(w.id).toBe('sg-ann-k1');
+  await until(() => seen.at(-1)?.join() === 'ann:k1', 'heard');
+  // once per person per recipe: the same id again, or nothing when the caller already has it
+  expect((await family.wishIn('pals', { id: 'k1', title: 'Pie' }, 'Ann'))!.id).toBe('sg-ann-k1');
+  const writes = remote.wishWrites;
+  expect((await family.wishIn('pals', { id: 'k1', title: 'Pie' }, 'Ann', [w]))!.id).toBe(w.id);
+  expect(remote.wishWrites).toBe(writes);
+  // not the family's own list, and no snapshot
+  expect(family.wishes.value).toEqual([]);
+  expect(remote.recipes.get('pals')?.get('k1')).toBeUndefined();
+  h.close();
+  // the current family's own list comes from what is already listened to
+  const mine: number[] = [];
+  const h2 = family.listenWishesOf('f1', (ws) => mine.push(ws.length));
+  await family.wish(data.recipes.save(recipe('', 'Soup')));
+  await until(() => mine.at(-1) === 1, 'family list');
+  h2.close();
 });

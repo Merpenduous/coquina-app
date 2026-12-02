@@ -143,11 +143,13 @@ export function firestoreGroupsRemote(): GroupsRemote {
       // undefined = not heard yet; null = no built copy (an older server, or no vote since it deployed): then one
       // listener per shared recipe, as before.
       let copy: Map<string, Record<string, number>> | null | undefined;
+      // Who said Sounds good (Todd, 2026-12-02), from the same copy docs (groupSoundsGood writes it).
+      let soundsGood = new Map<string, Record<string, number>>();
       let closed = false;
       const emit = (): void => {
         const out: GroupRecipe[] = [];
         for (const [id, fields] of docs) {
-          const r = GroupDocs.parseRecipe(groupId, id, fields, (copy ? copy.get(id) : votes.get(id)) ?? {});
+          const r = GroupDocs.parseRecipe(groupId, id, fields, (copy ? copy.get(id) : votes.get(id)) ?? {}, soundsGood.get(id) ?? {});
           if (r !== null) out.push(r);
         }
         onRecipes(out);
@@ -190,7 +192,9 @@ export function firestoreGroupsRemote(): GroupsRemote {
         collection(db, GroupDocs.votesCopyPath(groupId)),
         (snap) => {
           if (closed) return;
-          copy = GroupDocs.parseVotesCopy(snap.docs.map((d) => ({ id: d.id, data: d.data() ?? {} })));
+          const copyDocs = snap.docs.map((d) => ({ id: d.id, data: d.data() ?? {} }));
+          copy = GroupDocs.parseVotesCopy(copyDocs);
+          soundsGood = GroupDocs.parseSoundsGoodCopy(copyDocs);
           syncRatings();
           emit();
         },
@@ -312,6 +316,20 @@ export function firestoreGroupsRemote(): GroupsRemote {
           code === 'not-found' && (message === null || !message.includes('group')) ? "In-app invites aren't ready yet. Use Share invite to send the link." : (message ?? GENERIC),
           TRANSIENT_FUNCTIONS.has(code),
         );
+      }
+    },
+
+    /** Todd (2026-12-02): your own Sounds good on a shared recipe (functions groupVotes.js groupSoundsGood). */
+    async soundsGood(groupId: string, recipeId: string, on: boolean): Promise<void> {
+      try {
+        await callable('groupSoundsGood', { groupId, recipeId, on });
+      } catch (e) {
+        const code = codeOf(e);
+        const m = (e as { message?: unknown })?.message;
+        const message = typeof m === 'string' ? m.replace(/^\[[^\]]*\]\s*/, '') : null;
+        if (code === '') throw new GroupsException(GroupResults.OFFLINE_JOIN_MESSAGE, true);
+        // 'not-found' without "recipe" in it: a server from before the callable.
+        throw new GroupsException(code === 'not-found' && (message === null || !message.includes('recipe')) ? "Sounds good in groups isn't ready yet." : (message ?? GENERIC), TRANSIENT_FUNCTIONS.has(code));
       }
     },
 

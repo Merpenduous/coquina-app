@@ -18,7 +18,7 @@ const APP_GROUP = 'group.digital.bluegrass.coquina';
 // don't overwrite it): hands-free Cook mode, saying a scanned item's name, and recording your own scan beep.
 const HANDS_FREE_MIC = "Coquina uses the microphone only for hands-free Cook mode, for saying a pantry item's name when you scan it, and for recording your own scan beep.";
 const VERSION = '2.0.0';
-const BUILD = 1012;
+const BUILD = 1013;
 
 // APP_ENV=staging -> the STAGING app (2026-12-02; Merpenduous/coquina docs/STAGING.md): its own id
 // digital.bluegrass.coquina.staging (installs beside the store and .dev apps), the staging Firebase project's config
@@ -126,6 +126,9 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
     entitlements: {
       'com.apple.security.application-groups': [APP_GROUP],
       'aps-environment': 'production',
+      // Firebase App Check's App Attest provider (src/services/appCheck.ts). 'production' works for TestFlight, ad hoc
+      // and App Store builds; EAS turns on the App Attest capability for the App ID from this entitlement.
+      'com.apple.developer.devicecheck.appattest-environment': 'production',
     },
     // The mic (modules/coquina-voice: hands-free Cook mode, the scanner's mic and own beep), "Open in" and push.
     infoPlist: {
@@ -196,6 +199,9 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    // App Check (2026-12-02): registers the provider factory before FirebaseApp.configure() in the iPhone's AppDelegate.
+    // A native module: needs a store build (src/services/appCheck.ts).
+    '@react-native-firebase/app-check',
     // Audit item 12 (2026-12-01): crash reports. A native module: needs a store build (src/services/crashReports.ts).
     '@react-native-firebase/crashlytics',
     // 2.0.0 (1011): work while the app is in the background (WorkManager on Android, BGTaskScheduler on iPhone). Only

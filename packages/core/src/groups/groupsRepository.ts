@@ -474,6 +474,16 @@ export class GroupsRepository {
     return GroupResults.ok({ group: g });
   }
 
+  /** Todd (2026-12-02): my Sounds good on a group's shared recipe (Rate's thumbs up), on or off, through the callable
+   * groupSoundsGood, so the group's members see who said it. Throws when it didn't reach (Rate says so). */
+  async soundsGood(groupId: string, recipeId: string, on: boolean): Promise<void> {
+    const user = this.auth.signedInUser.value;
+    if (user === null) throw new GroupsException('Sign in first.');
+    const remote = this.remote();
+    if (remote === null || remote.soundsGood === undefined) throw new GroupsException(GroupsRepository.noServer);
+    await remote.soundsGood(groupId, recipeId, on);
+  }
+
   /** Todd's change (1.0.3): takes back my vote. A queued vote is dropped first (it must not recreate the doc after the
    * delete); the delete needs the network. When it fails the vote is put back as it was and keeps showing. */
   async clearVote(groupId: string, recipeId: string): Promise<GroupResult> {
@@ -654,7 +664,7 @@ export class GroupsRepository {
     }
     for (const p of s.pendingShares.filter((it) => it.groupId === groupId)) {
       const remote = merged.get(p.recipe.id);
-      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: TidyRecords.merge(remote?.tidy ?? null, p.tidy ?? null) }));
+      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: TidyRecords.merge(remote?.tidy ?? null, p.tidy ?? null), ...(remote?.soundsGood !== undefined ? { soundsGood: remote.soundsGood } : {}) }));
     }
     for (const v of s.pendingVotes.filter((it: PendingVote) => it.groupId === groupId)) {
       const r = merged.get(v.recipeId);

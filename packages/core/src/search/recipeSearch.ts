@@ -148,7 +148,11 @@ export type RecipeFilter =
    * once from the Filters sheet (Todd's ask, 2026-11-30), and several then mean "any of these" like courses. */
   | { readonly kind: 'Ease'; readonly level: EaseLevel }
   | { readonly kind: 'Time'; readonly bucket: TimeBucket }
-  | { readonly kind: 'Protein'; readonly name: string };
+  | { readonly kind: 'Protein'; readonly name: string }
+  /** Todd (2026-12-02): "sounds good filter by people in family or group". A recipe someone said Sounds good on: uid is
+   * theirs (SOUNDS_GOOD_ANYONE = anyone), name how the chip reads. Several mean "any of these". For this visit only,
+   * and only for the box it was picked in (the screen drops them on a box switch). */
+  | { readonly kind: 'SoundsGood'; readonly uid: string; readonly name: string };
 
 export const RecipeFilters = {
   favorites: { kind: 'Favorites' } as RecipeFilter,
@@ -160,8 +164,9 @@ export const RecipeFilters = {
   ease: (level: EaseLevel): RecipeFilter => ({ kind: 'Ease', level }),
   time: (bucket: TimeBucket): RecipeFilter => ({ kind: 'Time', bucket }),
   protein: (name: string): RecipeFilter => ({ kind: 'Protein', name }),
+  soundsGood: (uid: string, name: string): RecipeFilter => ({ kind: 'SoundsGood', uid, name }),
 
-  sessionOnly: (f: RecipeFilter): boolean => f.kind === 'Ease' || f.kind === 'Time' || f.kind === 'Protein',
+  sessionOnly: (f: RecipeFilter): boolean => f.kind === 'Ease' || f.kind === 'Time' || f.kind === 'Protein' || f.kind === 'SoundsGood',
 
   /** Kotlin's toString ("Favorites", "Tag(name=x)", "ByCourse(course=LUNCH)"); also each filter's identity. */
   toString(f: RecipeFilter): string {
@@ -174,6 +179,7 @@ export const RecipeFilters = {
       case 'Ease': return `Ease(level=${f.level})`;
       case 'Time': return `Time(bucket=${f.bucket})`;
       case 'Protein': return `Protein(name=${f.name})`;
+      case 'SoundsGood': return `SoundsGood(uid=${f.uid})`;
     }
   },
 
@@ -191,6 +197,7 @@ export const RecipeFilters = {
       case 'Ease': return `ease:${f.level}`;
       case 'Time': return `time:${f.bucket}`;
       case 'Protein': return `protein:${f.name}`;
+      case 'SoundsGood': return `soundsgood:${f.uid}`;
     }
   },
 
@@ -360,6 +367,7 @@ function matchesFilter(r: Recipe, f: RecipeFilter): boolean {
     case 'Ease': return EaseLevels.of(r.easeRating) === f.level;
     case 'Time': return TimeBuckets.of(r) === f.bucket;
     case 'Protein': return ProteinGuess.of(r) === f.name;
+    case 'SoundsGood': return false; // matched in RecipeFinder.find, which has who said it
   }
 }
 
@@ -384,6 +392,11 @@ function mostCommonTags(recipes: readonly Recipe[]): string[] {
     .map(([label]) => label);
 }
 
+/** The Sounds good filter's "Anyone" chip: a recipe anyone (not blocked) said Sounds good on. */
+export const SOUNDS_GOOD_ANYONE = '*';
+
+const NO_WHO: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
 /** The one search + filter engine, for the recipe box and the plan's add-meal picker. */
 export class RecipeFinder {
   private lastList: readonly Recipe[] | null = null;
@@ -392,7 +405,9 @@ export class RecipeFinder {
 
   constructor(private readonly index: RecipeSearchIndex) {}
 
-  find(recipes: readonly Recipe[] | null, query: RecipeSearchQuery): RecipeSearchResult {
+  /** [soundsGood]: who said Sounds good on each recipe of this box (by recipe id), for the SoundsGood filter; without
+   * it a SoundsGood filter lets nothing through. */
+  find(recipes: readonly Recipe[] | null, query: RecipeSearchQuery, soundsGood: ReadonlyMap<string, ReadonlySet<string>> = NO_WHO): RecipeSearchResult {
     const all = recipes ?? [];
     const offers = this.cachedOffers(all) ?? this.remember(all, this.offersOf(all));
     const topTags = offers.tags;
@@ -406,7 +421,15 @@ export class RecipeFinder {
     const wantedDiets = new Set(query.filters.flatMap((f) => (f.kind === 'Diet' ? [f.key] : [])));
     const wantedIngredients = new Set(query.filters.flatMap((f) => (f.kind === 'Ingredient' ? [f.key] : [])));
     const wantedProteins = new Set(query.filters.flatMap((f) => (f.kind === 'Protein' ? [f.name] : [])));
-    const others = query.filters.filter((f) => f.kind === 'Favorites' || f.kind === 'Under30' || (RecipeFilters.sessionOnly(f) && f.kind !== 'Protein'));
+    const wantedPeople = new Set(query.filters.flatMap((f) => (f.kind === 'SoundsGood' ? [f.uid] : [])));
+    const saidBy = (r: Recipe): boolean => {
+      const who = soundsGood.get(r.id);
+      if (who === undefined || who.size === 0) return false;
+      if (wantedPeople.has(SOUNDS_GOOD_ANYONE)) return true;
+      for (const u of who) if (wantedPeople.has(u)) return true;
+      return false;
+    };
+    const others = query.filters.filter((f) => f.kind === 'Favorites' || f.kind === 'Under30' || (RecipeFilters.sessionOnly(f) && f.kind !== 'Protein' && f.kind !== 'SoundsGood'));
     return {
       query,
       chips: [chip(RecipeFilters.favorites, 'Favorites'), ...tagLabels.map((t) => chip(RecipeFilters.tag(t), t)), chip(RecipeFilters.under30, 'Under 30')],
@@ -427,6 +450,7 @@ export class RecipeFinder {
           (wantedIngredients.size === 0 || [...this.index.ingredientKeys(r)].some((k) => wantedIngredients.has(k))) &&
           (selectedTags.length === 0 || selectedTags.some((name) => hasTag(r, name))) &&
           (wantedProteins.size === 0 || wantedProteins.has(ProteinGuess.of(r))) &&
+          (wantedPeople.size === 0 || saidBy(r)) &&
           others.every((f) => matchesFilter(r, f)) &&
           this.index.matches(r, words, query.fields),
       ),

@@ -249,7 +249,11 @@ export class FakeFamilyRemote implements FamilyRemote {
     this.changed();
   }
 
+  /** How many wish writes there were (planning a wish writes none any more). */
+  wishWrites = 0;
+
   async putWish(familyId: string, w: MealWish, deleted = false): Promise<void> {
+    this.wishWrites++;
     let m = this.wishes.get(familyId);
     if (m === undefined) this.wishes.set(familyId, (m = new Map()));
     if (deleted) m.delete(w.id);
