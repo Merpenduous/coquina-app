@@ -215,3 +215,43 @@ test('each ask gets its own requestId by default (a version-4 UUID), and the wai
   expect(ids[0]).not.toBe(ids[1]);
   expect(FunctionsAiGateway.askTimeoutSeconds).toBeGreaterThan(180);
 });
+
+// AI economics review (Todd 2026-12-02): getQuota's `costs` (the price of each feature on the model it runs on now).
+test('getQuota costs: kept when well formed, the defaults otherwise; the words before the tap', async () => {
+  const { ActionCosts, ACTION_COST_DEFAULTS } = await import('../../src/cloud/cloudContracts');
+  const q = AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5, costs: { adapt: 2, scan: 2, learnformat: 0, simplify: 1 } })!;
+  expect(q.costs).toEqual({ adapt: 2, scan: 2, learnformat: 0, simplify: 1 });
+  expect(ActionCosts.of(q, 'adapt')).toBe(2);
+  const sonnet = AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5, costs: { adapt: 1 } })!;
+  expect(ActionCosts.of(sonnet, 'adapt')).toBe(1);
+  expect(AiQuotas.equals(q, sonnet)).toBe(false);
+  expect(AiQuotas.equals(q, AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5, costs: { simplify: 1, adapt: 2, learnformat: 0, scan: 2 } }))).toBe(true);
+  // an older server: no costs, so today's prices
+  const old = AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5 })!;
+  expect(old.costs).toBeUndefined();
+  expect(old).toEqual(aiQuota(0, 5, null, false, { plusSource: 'NONE', balance: 5 }));
+  expect(ActionCosts.of(old, 'adapt')).toBe(ACTION_COST_DEFAULTS.adapt);
+  expect(ActionCosts.of(null, 'learnformat')).toBe(0);
+  // junk is dropped
+  const junk = AiResponses.toQuota({ used: 0, limit: 5, plus: false, costs: { adapt: -1, scan: 1.5, Bad: 2, tidy: '1' } })!;
+  expect(junk.costs).toBeUndefined();
+  expect(ActionCosts.of(junk, 'adapt')).toBe(2);
+  expect([0, 1, 2].map(ActionCosts.words)).toEqual(['free', '1 action', '2 actions']);
+});
+
+test("a 'balance' refusal carries the actions the server says are left", () => {
+  expect(AiResponses.toResult({ ok: false, reason: 'balance', message: 'This needs 2 actions and you have 1.', balance: 1, cost: 2 }))
+    .toEqual(AiResults.limitReached('This needs 2 actions and you have 1.', null, true, 1));
+});
+
+// Packs-only economics (Todd 2026-12-02): Snap is 2 actions, 3 for three photos while it runs on Opus.
+test('Snap price words follow the server: "2 actions (3 for three photos)" on Opus, "2 actions" when equal', async () => {
+  const { ActionCosts } = await import('../../src/cloud/cloudContracts');
+  const opus = AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5, costs: { scan: 2, scan3: 3 } })!;
+  expect(opus.costs).toEqual({ scan: 2, scan3: 3 });
+  expect(ActionCosts.snapWords(opus)).toBe('2 actions (3 for three photos)');
+  expect([1, 2, 3].map((n) => ActionCosts.snap(opus, n))).toEqual([2, 2, 3]);
+  const sonnet = AiResponses.toQuota({ used: 0, limit: 5, plus: false, ledger: true, balance: 5, costs: { scan: 2, scan3: 2 } })!;
+  expect(ActionCosts.snapWords(sonnet)).toBe('2 actions');
+  expect(ActionCosts.snapWords(null)).toBe('2 actions (3 for three photos)');
+});

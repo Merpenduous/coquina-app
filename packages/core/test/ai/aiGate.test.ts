@@ -194,3 +194,27 @@ test("label at 0 actions: the server's 'balance' refusal comes through as the bu
   expect(r.kind === 'LimitReached' && r.outOfActions).toBe(true);
   expect(inner.asks).toBe(1);
 });
+
+// AI economics review (Todd 2026-12-02): learning an import layout is free to a pack buyer, so 0 actions does not stop it
+// here (the server decides); and a request that costs more than the actions left keeps the balance the server reports.
+test('learnformat is not blocked at 0 actions; a refusal for "not enough" keeps the balance the server says is left', async () => {
+  const inner = new Inner(broke);
+  const g = gate(inner);
+  expect((await g.ask('LEARN_FORMAT', '{}')).kind).toBe('Ok');
+  expect(inner.asks).toBe(1);
+
+  const one = new Inner(aiQuota(0, 1, null, false, { balance: 1 }));
+  one.answer = AiResults.limitReached('This needs 2 actions and you have 1.', null, true, 1);
+  const g1 = gate(one);
+  await g1.ask('ADAPT', '{}');
+  expect(g1.knownQuota('u1')?.balance).toBe(1);
+  one.answer = AiResults.ok('{"steps":[]}', 0);
+  expect((await g1.ask('SIMPLIFY', '{}')).kind).toBe('Ok');
+  expect(one.asks).toBe(2);
+  // an older server's refusal has no balance: none left, as before
+  const old = new Inner(aiQuota(0, 1, null, false, { balance: 1 }));
+  old.answer = AiResults.limitReached('Buy one', null, true);
+  const g2 = gate(old);
+  await g2.ask('ADAPT', '{}');
+  expect(g2.knownQuota('u1')?.balance).toBe(0);
+});
