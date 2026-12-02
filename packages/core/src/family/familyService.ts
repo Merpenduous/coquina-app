@@ -75,6 +75,9 @@ export class FamilyService {
     private readonly o: {
       onFamilySyncs?: (syncs: boolean) => void;
       now?: () => number;
+      /** The person picked a family here (started, joined or switched to one: its id or name; null = "Your own plan and
+       * list"): the place switcher shows it (2026-12-02, library/places.ts). */
+      onChosen?: (family: string | null) => void;
       /** Tidy up's flags on the person's own recipes (2026-12-02): a snapshot carries them, and Save a copy keeps them. */
       tidy?: { get(id: string): TidyRecord | null; adopt(id: string, t: TidyRecord, at: number): void };
     } = {},
@@ -272,9 +275,11 @@ export class FamilyService {
 
   // ------------------------------------------------------------------ actions
 
-  create(name: string): Promise<string> {
+  async create(name: string): Promise<string> {
     this.expectJoin = true;
-    return this.remote.create(name);
+    const id = await this.remote.create(name);
+    this.o.onChosen?.(id);
+    return id;
   }
 
   async join(code: string): Promise<string | JoinedFriendGroup> {
@@ -282,6 +287,7 @@ export class FamilyService {
     const j = await this.remote.join(code);
     // A friend group is never the current family: no plan or list to merge.
     if (typeof j !== 'string') this.expectJoin = false;
+    else this.o.onChosen?.(j);
     return j;
   }
 
@@ -321,8 +327,8 @@ export class FamilyService {
 
   /** Todd's change (1.0.41): make familyId this account's current family (null = "Just me"). */
   async switchTo(familyId: string | null): Promise<void> {
-    if (familyId === (this.familyFlow.value?.id ?? null)) return;
-    await this.remote.switchTo(familyId);
+    if (familyId !== (this.familyFlow.value?.id ?? null)) await this.remote.switchTo(familyId);
+    this.o.onChosen?.(familyId);
   }
 
   remove(uid: string): Promise<void> {

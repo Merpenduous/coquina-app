@@ -71,7 +71,7 @@ import { firestoreFoodCourtRemote } from './foodCourtRemote';
 import { expoSql, openScratch } from '../data/expoSql';
 import { openDatabaseSync } from 'expo-sqlite';
 import { askAiConsent } from '../ui/aiConsent';
-import { currentBox } from '../ui/boxChoice';
+import { currentBox, showBox } from '../ui/boxChoice';
 import { phonePaths } from '../data/phonePaths';
 import { firestoreRemote } from './firestoreRemote';
 import { firestoreGroupsRemote } from './groupsRemote';
@@ -284,6 +284,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const family = new FamilyService(firestoreFamilyRemote(undefined, new FamilyDeltaCursors(data.settings)), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
     // A family that syncs opens sync for a member without a pack of their own (only the family's plan and list).
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
+    // A family started, joined or picked in Settings > Family shows on Recipes, Plan and Pantry (the place switcher).
+    onChosen: (id) => showBox(id === null ? '' : 'family', data.settings),
     // The plan's recipe snapshots carry the whole recipe and its Tidy up flags, so Save a copy keeps them (2026-12-02).
     tidy: { get: (id) => data.tidyMarks.get(id), adopt: (id, t) => data.tidyMarks.adopt(id, t, data.clock()) },
   });
