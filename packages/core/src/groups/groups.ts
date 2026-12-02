@@ -16,7 +16,8 @@ import { KotlinRandom } from '../kotlin/random';
 import { JavaRegex, kotlinMatches, kotlinTake, kotlinTrim, substringBefore, trimEndChars } from '../kotlin/strings';
 import { startsWithIgnoreCase } from '../tidy/duplicates';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
-import { box, recipeEquals, recipeFromJson, recipeToJson, recipeToString, type Box, type Recipe } from '../model/models';
+import { box, copyRecipe, MY_BOX, recipeEquals, recipeFromJson, recipeToJson, recipeToString, type Box, type Recipe } from '../model/models';
+import type { PersonalMarks } from '../family/sharedMarks';
 
 export type GroupRole = 'OWNER' | 'MEMBER';
 const isGroupRole = (s: string): boolean => s === 'OWNER' || s === 'MEMBER';
@@ -218,6 +219,12 @@ export const GroupRecipes = {
     const v = Object.prototype.hasOwnProperty.call(g.votes, uid) ? g.votes[uid] : undefined;
     return v !== undefined && inStars(v) ? v : null;
   },
+  /** Copy to > My box (Todd, 2026-12-02: "pull flags and everything as-is (keep original, keep changes)"): the group's
+   * copy exactly as it stands (every field, the original steps beside the simplified ones) as a new recipe of the
+   * person's own ([id]), with their own marks on it: their vote as the stars, their face, heart and notes. Its Tidy up
+   * flags are g.tidy, for the caller to give the saved recipe (RecipeTidyMarks.adopt). */
+  myCopy: (g: GroupRecipe, id: string, marks: PersonalMarks, vote: number | null): Recipe =>
+    copyRecipe(g.recipe, { id, boxId: MY_BOX, favorite: marks.favorite, rating: vote, easeRating: marks.easeRating, notes: marks.notes, createdAt: 0, updatedAt: 0 }),
 };
 
 export const Ratings = {

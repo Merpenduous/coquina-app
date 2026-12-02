@@ -9,13 +9,11 @@ import {
   IngredientFormatter,
   newId,
   Ratings,
-  MY_BOX,
   copyRecipe,
   ContentFilter,
   ContentReports,
   GroupResults,
   countByAdder,
-  memberRecipeCountFor,
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
@@ -51,6 +49,7 @@ import { useObserved, useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
+import { MEMBER_COLUMN_FONT_CAP, MEMBER_REMOVE_WIDTH, MemberTable } from '../memberTable';
 import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
@@ -193,25 +192,25 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Anyone in the group can invite. Joining never takes anyone out of their family.</Text>
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members ({g.family.members.length})</Text>
-        {g.family.members.map((m) => (
-          <View key={m.uid} style={styles.memberRow}>
-            <Text style={{ color: t.onSurface, flex: 1 }}>
-              {m.name}
-              {m.uid === user.uid ? ' (you)' : ''}
-              {m.uid === g.ownerUid ? ' · started it' : ''}
-            </Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
-            {iStarted && m.uid !== user.uid && (
+        {/* Todd (2026-12-02): the recipes each member added, in one column every member lines up in. */}
+        <MemberTable
+          counts={memberCounts}
+          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          members={g.family.members.map((m) => ({
+            uid: m.uid,
+            name: m.uid === user.uid ? `${m.name} (you)` : m.name,
+            badge: m.uid === g.ownerUid ? ' · started it' : null,
+            actions: iStarted && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, 'They keep their own account and recipes, and can be invited back later.', 'Remove', () => void run(() => friendGroups.leave(g.id, m.uid), `${m.name} was removed.`))}
                 accessibilityRole="button"
                 hitSlop={8}
               >
-                <Text style={{ color: t.primary, fontWeight: '700' }}>Remove</Text>
+                <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
-            )}
-          </View>
-        ))}
+            ),
+          }))}
+        />
 
         {renaming !== null ? (
           <View style={{ gap: space.sm }}>
@@ -664,25 +663,25 @@ export function GroupDetailScreen({
         )}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members</Text>
-        {Groups.sortedMembers(g).map((m) => (
-          <View key={m.uid} style={styles.memberRow}>
-            <Text style={{ color: t.onSurface, flex: 1 }}>
-              {m.name}
-              {m.role === 'OWNER' ? ' (owner)' : ''}
-              {m.uid === user.uid ? ' (you)' : ''}
-            </Text>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
-            {owner && m.uid !== user.uid && (
+        {/* Todd (2026-12-02): the recipes each member shared into the group, in one column every member lines up in. */}
+        <MemberTable
+          counts={memberCounts}
+          actionsWidth={(f) => MEMBER_REMOVE_WIDTH * f}
+          members={Groups.sortedMembers(g).map((m) => ({
+            uid: m.uid,
+            name: m.uid === user.uid ? `${m.name} (you)` : m.name,
+            badge: m.role === 'OWNER' ? ' (owner)' : null,
+            actions: owner && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', () => void run(groups.removeMember(g.id, m.uid)))}
                 accessibilityRole="button"
                 hitSlop={8}
               >
-                <Text style={{ color: t.error }}>Remove</Text>
+                <Text style={{ color: t.error }} numberOfLines={1} maxFontSizeMultiplier={MEMBER_COLUMN_FONT_CAP}>Remove</Text>
               </Pressable>
-            )}
-          </View>
-        ))}
+            ),
+          }))}
+        />
 
         {owner &&
           (renaming === null ? (
@@ -715,7 +714,8 @@ function ShareRecipesScreen({ groups, data, group, shared, onBack, onDone }: { g
   }, [data, shared]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const share = async (): Promise<void> => {
-    for (const r of mine.filter((it) => picked.has(it.id))) await groups.shareRecipe(group.id, r);
+    // As it stands, with its Tidy up flags (2026-12-02).
+    for (const r of mine.filter((it) => picked.has(it.id))) await groups.shareRecipe(group.id, r, data.tidyMarks.get(r.id));
     onDone(`Shared ${picked.size} recipe${picked.size === 1 ? '' : 's'} with "${group.name}".`);
   };
   return (
@@ -854,7 +854,13 @@ export function GroupRecipeScreen({
         groups,
         recipe: ownCopy ?? r,
         own: ownCopy !== null,
-        toMine: () => Promise.resolve(data.recipes.save(copyRecipe(r, { id: newId(), boxId: MY_BOX, favorite: own.favorite, rating: myVote, easeRating: own.easeRating, notes: own.notes, createdAt: 0, updatedAt: 0 }))),
+        // Todd (2026-12-02): "pull flags and everything as-is": the group's copy as it stands, with its Tidy up flags.
+        tidy: gr.tidy ?? null,
+        toMine: () => {
+          const saved = data.recipes.save(GroupRecipes.myCopy(gr, newId(), own, myVote));
+          data.tidyMarks.adopt(saved.id, gr.tidy ?? null, data.clock());
+          return Promise.resolve(saved);
+        },
         onOpenOwn,
       }),
   };
@@ -918,9 +924,9 @@ export function GroupRecipeScreen({
       const mineNow = data.recipes.get(recipeId);
       if (mineNow === null) return Promise.resolve('Simplified here.');
       data.recipes.setSimplified(recipeId, st);
-      return groups.shareRecipe(groupId, copyRecipe(mineNow, { simplifiedSteps: st })).then((x) => (x.kind === 'Ok' ? 'Simplified steps saved to your recipe and the group.' : (resultText(x) ?? 'Simplified here.')));
+      return groups.shareRecipe(groupId, copyRecipe(mineNow, { simplifiedSteps: st }), data.tidyMarks.get(recipeId)).then((x) => (x.kind === 'Ok' ? 'Simplified steps saved to your recipe and the group.' : (resultText(x) ?? 'Simplified here.')));
     },
-    plan: !mine && inFamily ? (recipe, day, slot) => void family.planRecipe(recipe, day, slot) : undefined,
+    plan: !mine && inFamily ? (recipe, day, slot) => void family.planRecipe(recipe, day, slot, gr.tidy ?? null) : undefined,
     edit: () => onEditOwn(recipeId),
     remove,
     menu,
