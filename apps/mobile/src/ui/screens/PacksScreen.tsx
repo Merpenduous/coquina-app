@@ -1,7 +1,7 @@
 // Advanced features: the balance and the packs (Flutter features/plus/plus_screen.dart, app 1.0.13). The app is free;
 // advanced features run on actions, sold as consumable packs through the store in services/packStore.ts. The balance is
 // the server's (getQuota); the app never writes it. "See an example" shows the made-ahead demo (DemoScreen below).
-import { ACTION_PACKS, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
+import { ACTION_PACKS, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, StarterWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../typography';
@@ -24,7 +24,7 @@ const ACTION_COSTS: readonly (readonly [string, string])[] = [
 function balanceLine(s: PacksUiState): string {
   const balance = s.quota?.balance ?? null;
   if (!s.signedIn) return 'Sign in to use advanced features';
-  if (PacksUi.family(s)) return 'Unlimited through your family';
+  if (PacksUi.family(s)) return PackWords.family;
   if (!s.quotaChecked) return 'Checking…';
   if (balance === null) return s.quota === null ? "Couldn't check just now" : 'Not on sale yet';
   return balance === 1 ? '1 action left' : `${balance} actions left`;
@@ -61,6 +61,9 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
           <Text style={{ color: on ? t.onPrimaryContainer : t.onSurface, fontSize: 26, fontWeight: '700' }} accessibilityLiveRegion="polite">
             {balanceLine(s)}
           </Text>
+          {/* 2026-12-02: the one-time starter, said plainly: how many are free and what they cover (never "unlimited"). */}
+          {!s.signedIn && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{StarterWords.offer}</Text>}
+          {s.signedIn && StarterWords.line(s.quota) !== null && <Text style={{ color: t.onSurface, fontSize: 13 }}>{StarterWords.line(s.quota)}</Text>}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Actions never expire and follow your account to every phone.</Text>
         </View>
         <Text style={{ color: t.onSurface }}>{PackWords.why}</Text>

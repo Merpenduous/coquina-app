@@ -191,8 +191,15 @@ export interface AiQuota {
   /** getQuota's soft daily cap (UTC day). Null when the server didn't say. */
   readonly usedToday: number | null;
   readonly dailyLimit: number | null;
-  /** 1.0.13: advanced feature actions left (bought packs; the server's ledger). Null = a server from before the ledger. */
+  /** 1.0.13: advanced feature actions left (bought packs; the server's ledger). Null = a server from before the ledger.
+   * Since 2026-12-02 it is every action the person can spend: pack actions plus one-time starter actions. */
   readonly balance: number | null;
+  /** 2026-12-02: one-time free starter actions left (getQuota starterBalance), part of balance. Null = the server didn't say. */
+  readonly starterBalance: number | null;
+  /** 2026-12-02: the server kinds the starter covers today (getQuota starterKinds, from the model each kind runs on). */
+  readonly starterKinds: readonly string[] | null;
+  /** 2026-12-02: this month's starter pool is used up; starter actions rest until this ISO date (getQuota). */
+  readonly starterPausedUntil: string | null;
 }
 
 export const aiQuota = (
@@ -200,7 +207,15 @@ export const aiQuota = (
   limit: number,
   resetsOn: LocalDate | null,
   plus: boolean,
-  f: { plusSource?: EntitlementSource | null; usedToday?: number | null; dailyLimit?: number | null; balance?: number | null } = {},
+  f: {
+    plusSource?: EntitlementSource | null;
+    usedToday?: number | null;
+    dailyLimit?: number | null;
+    balance?: number | null;
+    starterBalance?: number | null;
+    starterKinds?: readonly string[] | null;
+    starterPausedUntil?: string | null;
+  } = {},
 ): AiQuota => ({
   used,
   limit,
@@ -210,6 +225,9 @@ export const aiQuota = (
   usedToday: f.usedToday ?? null,
   dailyLimit: f.dailyLimit ?? null,
   balance: f.balance ?? null,
+  starterBalance: f.starterBalance ?? null,
+  starterKinds: f.starterKinds ?? null,
+  starterPausedUntil: f.starterPausedUntil ?? null,
 });
 
 const ktN = (v: unknown): string => (v === null || v === undefined ? 'null' : String(v));
@@ -217,10 +235,18 @@ const ktN = (v: unknown): string => (v === null || v === undefined ? 'null' : St
 export const AiQuotas = {
   /** The server keeps an action ledger (getQuota sent `balance`). */
   ledger: (q: AiQuota): boolean => q.balance !== null,
-  /** On the family allowlist (unlimited; never spends actions). */
+  /** On the family allowlist (never spends actions). */
   family: (q: AiQuota): boolean => q.plus && q.plusSource === 'FAMILY',
   /** `(limit - used).coerceAtLeast(0)` in 32-bit Int arithmetic, as Kotlin does it. */
   remaining: (q: AiQuota): number => Math.max((q.limit - q.used) | 0, 0),
+  /** 2026-12-02: actions a request of server kind [serverKind] can spend: pack actions, plus the starter's when it covers
+   * that kind. When the server didn't list what the starter covers, all of balance (the server decides either way). */
+  spendableFor: (q: AiQuota, serverKind: string): number => {
+    const all = Math.max(q.balance ?? 0, 0);
+    const starter = Math.max(q.starterBalance ?? 0, 0);
+    if (q.starterKinds === null || starter === 0) return all;
+    return q.starterKinds.includes(serverKind) ? all : Math.max(all - starter, 0);
+  },
   /** Helps left today, or null when the daily numbers are unknown. */
   remainingToday: (q: AiQuota): number | null =>
     q.usedToday !== null && q.dailyLimit !== null ? Math.max((q.dailyLimit - q.usedToday) | 0, 0) : null,
@@ -235,7 +261,10 @@ export const AiQuotas = {
       a.plusSource === b.plusSource &&
       a.usedToday === b.usedToday &&
       a.dailyLimit === b.dailyLimit &&
-      a.balance === b.balance),
+      a.balance === b.balance &&
+      a.starterBalance === b.starterBalance &&
+      (a.starterKinds ?? []).join() === (b.starterKinds ?? []).join() &&
+      a.starterPausedUntil === b.starterPausedUntil),
   toString: (q: AiQuota): string =>
     `AiQuota(used=${q.used}, limit=${q.limit}, resetsOn=${ktN(q.resetsOn)}, plus=${q.plus}, plusSource=${ktN(q.plusSource)}, ` +
     `usedToday=${ktN(q.usedToday)}, dailyLimit=${ktN(q.dailyLimit)}${q.balance === null ? '' : `, balance=${q.balance}`})`,
