@@ -3,6 +3,8 @@
 // The order on the screen: Tidy everything, Organize recipes, Clean up recipes, Tidy pantry (directly below Clean up
 // recipes: Todd, "give tidy pantry on the same screen below cleanup recipes"), then Find duplicates.
 
+import { ActionCosts, AiQuotas, type AiQuota } from '../cloud/cloudContracts';
+
 export interface TidyUpOption {
   readonly title: string;
   readonly body: string;
@@ -11,26 +13,47 @@ export interface TidyUpOption {
 
 const FREE = 'Free, works offline';
 
-export const TidyUpWords = {
-  free: FREE,
+/** Todd 2026-12-02: prices in actions, the server's (getQuota `costs`: "Organize recipes: 3 actions per 20 recipes").
+ *  A family account never spends actions; its own uses are counted instead (Organize 1 per 20 recipes). */
+const amount = (n: number, family: boolean): string =>
+  family ? (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`) : n === 1 ? '1 action' : `${n} actions`;
+
+/** Tidy up's priced entries for the account in [q] (null = not read yet: the server's usual prices). */
+function priced(q: AiQuota | null) {
+  const family = q !== null && AiQuotas.family(q);
+  return {
+    everything: (withPantry: boolean): TidyUpOption => ({
+      title: 'Tidy everything',
+      body: withPantry
+        ? 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. Then it straightens your pantry: brands out of names, sizes in their own field, items on the right shelf, duplicates combined. You see every change before it is made.'
+        : 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. You see every change before it is made.',
+      cost: `${family ? 'Shows the uses before it starts' : 'Shows the actions before it starts'}${withPantry ? '. The pantry part is free.' : ''}`,
+    }),
+    organize: {
+      title: 'Organize recipes',
+      body: 'Fills in courses, tags and cuisine, so you can find and filter recipes by them.',
+      cost: `${amount(ActionCosts.perGroup(q, 'organize'), family)} per 20 recipes`,
+    } satisfies TidyUpOption,
+    cleanUp: {
+      title: 'Clean up recipes',
+      body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay as they are.',
+      cost: `${amount(1, family)} per recipe`,
+    } satisfies TidyUpOption,
+  };
+}
+
+/** Every Tidy up entry's words. */
+export interface TidyUpWordSet {
+  readonly free: string;
   /** [withPantry] false on a family or group box's Tidy up, which has no pantry. */
-  everything: (withPantry: boolean): TidyUpOption => ({
-    title: 'Tidy everything',
-    body: withPantry
-      ? 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. Then it straightens your pantry: brands out of names, sizes in their own field, items on the right shelf, duplicates combined. You see every change before it is made.'
-      : 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. You see every change before it is made.',
-    cost: withPantry ? 'Shows the uses before it starts. The pantry part is free.' : 'Shows the uses before it starts',
-  }),
-  organize: {
-    title: 'Organize recipes',
-    body: 'Fills in courses, tags and cuisine, so you can find and filter recipes by them.',
-    cost: '1 advanced feature use for every 20 recipes',
-  } satisfies TidyUpOption,
-  cleanUp: {
-    title: 'Clean up recipes',
-    body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay as they are.',
-    cost: '1 advanced feature use per recipe',
-  } satisfies TidyUpOption,
+  readonly everything: (withPantry: boolean) => TidyUpOption;
+  readonly organize: TidyUpOption;
+  readonly cleanUp: TidyUpOption;
+  readonly pantry: TidyUpOption;
+  readonly duplicates: TidyUpOption;
+}
+
+const FREE_TOOLS = {
   pantry: {
     title: 'Tidy pantry',
     body: 'Moves brands out of names, puts sizes in their own field, puts items on the right shelf, and combines anything listed twice, like Egg and Eggs.',
@@ -41,4 +64,12 @@ export const TidyUpWords = {
     body: 'Finds copies of the same recipe and merges them into one, keeping every tag, note, photo and rating.',
     cost: FREE,
   } satisfies TidyUpOption,
+};
+
+const wordsFor = (q: AiQuota | null): TidyUpWordSet => ({ free: FREE, ...priced(q), ...FREE_TOOLS });
+
+export const TidyUpWords = {
+  ...wordsFor(null),
+  /** The same words at the prices getQuota sent for this account (the app's and the website's Tidy up). */
+  forQuota: wordsFor,
 };

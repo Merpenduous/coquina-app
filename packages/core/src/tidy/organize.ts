@@ -1,5 +1,5 @@
 // Port of coquina_flutter lib/domain/tidy/organize.dart (Kotlin Organize.kt): the AiAnswer result type, the JSON
-// reading every AI answer goes through, and "Organize recipes" (the `organize` AI kind: 20 recipes per use, its
+// reading every AI answer goes through, and "Organize recipes" (the `organize` AI kind: 20 recipes per request, its
 // payload, guard and how a suggestion is applied).
 //
 // JSON, as in the Dart port: Kotlin reads an answer with `Json.parseToJsonElement(text)` inside runCatching and looks
@@ -373,7 +373,8 @@ function cleanTag(tag: string): string | null {
   return t !== '' && t.length <= TAG_MAX ? t : null;
 }
 
-/** "Organize recipes": the `organize` AI kind (20 recipes per use), its payload, guard and how a suggestion is applied. */
+/** "Organize recipes": the `organize` AI kind (20 recipes per request, 3 actions each: ActionCosts.perGroup), its payload,
+ *  guard and how a suggestion is applied. */
 export const OrganizeLogic = {
   batch: BATCH,
   /** AI_LIMITS.maxPayloadChars on the server is 20,000; stay under it. */
@@ -382,7 +383,8 @@ export const OrganizeLogic = {
   /** No course or no tags yet. */
   needsOrganizing: (r: Recipe): boolean => r.courses.length === 0 || r.tags.length === 0,
 
-  /** Kotlin Int arithmetic (wraps at 32 bits, `/` truncates). */
+  /** Requests (groups of up to 20) for [recipes] recipes; times ActionCosts.perGroup is the price. Kotlin Int
+   *  arithmetic (wraps at 32 bits, `/` truncates). */
   usesFor: (recipes: number): number => (recipes <= 0 ? 0 : Math.trunc(((recipes + BATCH - 1) | 0) / BATCH)),
 
   /** Ids on the wire are "1".."20"; parse maps them back by position. Throws unless recipes holds 1 to 20. */

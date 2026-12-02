@@ -7,6 +7,7 @@
 //
 // File these for me (advanced; kind FILE_COLLECTIONS, 3 actions per 20 recipes, like Organize): suggests a nested
 // collection for recipes that aren't in one; the person approves each before anything is filed.
+import { ACTION_COST_DEFAULTS } from '../cloud/cloudContracts';
 import type { Recipe } from '../model/models';
 import { SearchText } from '../search/dietTags';
 import { Collections } from './collections';
@@ -147,8 +148,8 @@ export const FileCollections = {
   unfiled: (recipes: readonly Recipe[]): Recipe[] =>
     recipes.filter((r) => !r.tags.some((t) => Collections.parts(t) !== null)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)),
 
-  /** Actions a run of n recipes costs (3 per started 20). */
-  cost: (n: number): number => Math.ceil(Math.min(n, FILE_RUN_MAX) / FILE_BATCH) * 3,
+  /** Actions a run of n recipes costs: [perGroup] (the server's price, getQuota `costs.filecollections`; 3) per started 20. */
+  cost: (n: number, perGroup: number = ACTION_COST_DEFAULTS.filecollections): number => Math.ceil(Math.min(n, FILE_RUN_MAX) / FILE_BATCH) * perGroup,
 
   /** One FILE_COLLECTIONS request for up to 20 recipes. */
   payload(batch: readonly Recipe[], existing: readonly string[]): string {

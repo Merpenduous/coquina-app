@@ -14,8 +14,8 @@ import { radius, space, useTheme } from '../theme';
 export const ADVANCED_TITLE = 'Advanced features';
 const SITE = 'https://recipe-14bb2.web.app';
 
-/** What one action buys (functions/config.js ACTION_COSTS). AI economics review (2026-12-02): Adapt and Snap at the
- * server's current price (getQuota `costs`: Adapt is 2 actions while it runs on Opus, 1 on Sonnet). */
+/** What one action buys (functions/config.js ACTION_COSTS). AI economics review (2026-12-02): Adapt, Snap and Organize at
+ * the server's current price (getQuota `costs`: Adapt is 2 actions while it runs on Opus, 1 on Sonnet). */
 function snapRow(quota: PacksUiState['quota']): readonly [string, string] {
   const two = ActionCosts.of(quota, 'scan');
   const three = ActionCosts.of(quota, 'scan3');
@@ -25,7 +25,8 @@ function snapRow(quota: PacksUiState['quota']): readonly [string, string] {
 
 const actionCosts = (quota: PacksUiState['quota']): readonly (readonly [string, string])[] => [
   ['1 action', 'Clean up one recipe, simplify its steps, or one small help (swaps, tags, ideas)'],
-  ['3 actions', 'Organize 20 recipes (courses, tags and cuisine)'],
+  // Todd 2026-12-02: the server's Organize price (getQuota `costs.organize`), not a fixed "3 actions".
+  [ActionCosts.words(ActionCosts.of(quota, 'organize')), 'Organize 20 recipes (courses, tags and cuisine)'],
   // "2 actions (3 for three photos)": the price in the narrow column, the three-photo price after the words.
   snapRow(quota),
   [ActionCosts.words(ActionCosts.of(quota, 'adapt')), 'Adapt a recipe to your preferences'],

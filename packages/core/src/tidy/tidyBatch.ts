@@ -22,6 +22,7 @@
 // instant run reads the cleaned-up ones; the review applies both the same way.
 import { AiCallException, type AiCallable } from '../ai/functionsAiGateway';
 import { TidyAi } from '../ai/tidyAi';
+import { ACTION_COST_DEFAULTS } from '../cloud/cloudContracts';
 import { recipe as makeRecipe, type Recipe } from '../model/models';
 import type { Step } from '../model/units';
 import type { CleanedText } from './cleanUp';
@@ -36,14 +37,14 @@ export const TIDY_BATCH_MIN_RECIPES = 50;
 export const TIDY_BATCH_RESULT_DAYS = 7;
 /** How often an open screen asks whether a waiting tidy is ready. */
 export const TIDY_BATCH_POLL_MS = 60 * 1000;
-/** Actions one Organize group of up to 20 recipes costs (functions config.js ACTION_COSTS.organizePerBatch): what a
- *  background run sets aside for it. (The instant screens count Organize in uses, one per 20.) */
-export const ORGANIZE_ACTIONS_PER_GROUP = 3;
+/** Actions one Organize group of up to 20 recipes costs when the server doesn't say (functions config.js
+ *  ACTION_COSTS.organizePerBatch; getQuota `costs.organize` is the live price, ActionCosts.perGroup). */
+export const ORGANIZE_ACTIONS_PER_GROUP = ACTION_COST_DEFAULTS.organize;
 
-/** The actions a background run sets aside up front: Clean up 1 a recipe, Organize 3 a group of 20, Simplify 1 a
- *  recipe (the server's own prices; it holds exactly what it prices, and its answer is what counts). */
-export function backgroundActions(cleanUp: number, organize: number, simplify: number): number {
-  return Math.max(0, cleanUp) + ORGANIZE_ACTIONS_PER_GROUP * OrganizeLogic.usesFor(Math.max(0, organize)) + Math.max(0, simplify);
+/** The actions a background run sets aside up front: Clean up 1 a recipe, Organize [organizePerGroup] (3) a group of
+ *  20, Simplify 1 a recipe (the server's own prices; it holds exactly what it prices, and its answer is what counts). */
+export function backgroundActions(cleanUp: number, organize: number, simplify: number, organizePerGroup: number = ORGANIZE_ACTIONS_PER_GROUP): number {
+  return Math.max(0, cleanUp) + organizePerGroup * OrganizeLogic.usesFor(Math.max(0, organize)) + Math.max(0, simplify);
 }
 
 export type TidyBatchTool = 'everything' | 'cleanup' | 'organize';

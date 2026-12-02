@@ -19,7 +19,7 @@ import { CleanUpLogic, cleanedText, type CleanedText } from './cleanUp';
 import { OrganizeLogic, organizeSuggestion, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
 import { MemoryTidyMarks, TidyRecords, tidyConfirmText, type TidyMarks, type TidyFlagTool } from './tidyMarks';
-import { AiQuotas } from '../cloud/cloudContracts';
+import { ActionCosts, AiQuotas, type AiQuota } from '../cloud/cloudContracts';
 import { BackgroundLoop, TidyBatchWords, TidyJobRequests, backgroundActions, type BackgroundView, type TidyBackground, type TidyBatchCollected, type TidyBatchTool, type TidyJobRequest, type TidyJobStatus, type TidyWay } from './tidyBatch';
 
 // ------------------------------------------------------------------------------------------------ TidyDoneStore
@@ -509,8 +509,25 @@ export abstract class AiTidyController<T> {
     return s.rows.filter((r) => r.accepted === true && this.writes(r.recipe, r.value, s.replace));
   }
 
+  /** What one request counts (Organize: the server's price for up to 20 recipes; Clean up: 1 a recipe). */
+  protected requestPrice(_quota: AiQuota | null): number {
+    return 1;
+  }
+
+  /** The quota the last check read, or null. */
+  protected get quota(): AiQuota | null {
+    const r = this.flow.value.readiness;
+    return r !== null && r.kind === 'Ready' ? r.quota : null;
+  }
+
+  /** What a run of [recipes] costs: actions, or a family account's uses (Todd 2026-12-02: Organize is 3 actions per 20
+   *  recipes, not 1 use; read from getQuota `costs`, ActionCosts.perGroup). */
+  costFor(recipes: readonly Recipe[], quota: AiQuota | null = this.quota): number {
+    return this.usesFor(recipes) * this.requestPrice(quota);
+  }
+
   needed(s: AiTidyState<T>): number {
-    return this.usesFor(s.recipes.filter((r) => s.selected.has(r.id)));
+    return this.costFor(s.recipes.filter((r) => s.selected.has(r.id)), s.readiness !== null && s.readiness.kind === 'Ready' ? s.readiness.quota : null);
   }
 
   /** Todd's change (1.0.25): how long the current run has been going, in ms (for the time-left estimate). */
@@ -678,7 +695,7 @@ export abstract class AiTidyController<T> {
   confirmText(recipes: readonly Recipe[]): string | null {
     // A background tidy always asks (it sets actions aside), and says it runs in the background.
     if (this.wayFor(recipes) === 'background') return TidyBatchWords.confirm(recipes.length, this.backgroundActions(recipes), this.family);
-    return tidyConfirmText(recipes.length, this.usesFor(recipes), this.family);
+    return tidyConfirmText(recipes.length, this.costFor(recipes), this.family);
   }
 
   /** The picked recipes, as a run would send them. */
@@ -853,13 +870,17 @@ export class OrganizeController extends AiTidyController<OrganizeSuggestion> {
     return c.organized;
   }
   backgroundActions(recipes: readonly Recipe[]): number {
-    return backgroundActions(0, recipes.length, 0);
+    return backgroundActions(0, recipes.length, 0, ActionCosts.of(this.quota, 'organize'));
   }
   startSelected(recipe: Recipe): boolean {
     return OrganizeLogic.needsOrganizing(recipe);
   }
+  /** Requests: one per 20 recipes (costFor is the price). */
   usesFor(recipes: readonly Recipe[]): number {
     return OrganizeLogic.usesFor(recipes.length);
+  }
+  protected override requestPrice(quota: AiQuota | null): number {
+    return ActionCosts.perGroup(quota, 'organize');
   }
   override get batchSize(): number {
     return OrganizeLogic.batch;
@@ -971,9 +992,38 @@ export function batchProgressLabel(done: number, batches: number, batchSize: num
   return `Recipes ${from}–${to} of ${total}`;
 }
 
-/** What a run will cover, before it starts: "940 recipes, about 47 uses". */
-export const runSizeLabel = (recipes: number, uses: number): string =>
-  `${recipes === 1 ? '1 recipe' : `${recipes} recipes`}, about ${uses === 1 ? '1 use' : `${uses} uses`}`;
+/** What a run will cover, before it starts: "940 recipes, about 141 actions" ([family]: "about 47 uses"). */
+export const runSizeLabel = (recipes: number, cost: number, family = false): string =>
+  `${recipes === 1 ? '1 recipe' : `${recipes} recipes`}, about ${family ? (cost === 1 ? '1 use' : `${cost} uses`) : cost === 1 ? '1 action' : `${cost} actions`}`;
+
+/**
+ * The price words on the Organize, Clean up and Tidy everything screens, the app's (AiTidyScreens.tsx) and the
+ * website's (views/tidy.js). Todd 2026-12-02: in actions, as the rest of the app ("Organize: 3 actions per 20
+ * recipes"), at the server's price (getQuota `costs`). A family account never spends actions: the server counts its own
+ * uses (Organize 1 per 20 recipes), so its numbers stay in advanced feature uses.
+ */
+export const TidyCostWords = {
+  amount: (n: number, family = false): string =>
+    family ? (n === 1 ? '1 advanced feature use' : `${n} advanced feature uses`) : n === 1 ? '1 action' : `${n} actions`,
+  /** Is the account in [r] a family one? (Not known yet = not.) */
+  family: (r: AiReadiness | null): boolean => r !== null && r.kind === 'Ready' && AiQuotas.family(r.quota),
+  checking: 'Checking how many actions you have…',
+  noneLeft: (family = false): string => (family ? 'You have no advanced feature uses left for now.' : 'You have no actions left for now.'),
+  /** "Uses 9 actions." (or "Uses up to 4 actions." when fewer are left). */
+  price(r: AiReadiness | null, needed: number): string {
+    const left = r !== null && r.kind === 'Ready' ? usesLeft(r.quota) : needed;
+    const family = TidyCostWords.family(r);
+    return left >= 1 && left < needed ? `Uses up to ${TidyCostWords.amount(left, family)}.` : `Uses ${TidyCostWords.amount(needed, family)}.`;
+  },
+  tooMany: (needed: number, left: number, family = false): string =>
+    `All of these would take ${TidyCostWords.amount(needed, family)}. You have ${TidyCostWords.amount(left, family)} left, so it will stop after that many.`,
+  used: (n: number, family = false): string => `Used ${TidyCostWords.amount(n, family)}.`,
+  /** Organize's pick screen. */
+  organizeIntro: (perGroup: number, family = false): string =>
+    `Suggests courses, tags and cuisine (saved as a tag). ${TidyCostWords.amount(perGroup, family)} per 20 recipes.`,
+  /** Clean up's pick screen (one per recipe, batch or not: the server's tidybatch price). */
+  cleanUpIntro: (family = false): string => `Or pick recipes to clean up. ${TidyCostWords.amount(1, family)} per recipe.`,
+};
 
 export const MANY_BATCHES_MESSAGE = 'Advanced features can take several minutes on a large number of recipes.';
 /** Seconds one use takes when none has finished yet (erring long). */

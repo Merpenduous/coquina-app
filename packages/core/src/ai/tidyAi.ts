@@ -5,7 +5,7 @@
 // As in Dart (PORTING.md "Kotlin bugs mirrored for now"): a throw while checking one answer counts that answer as
 // refused (the help was spent, the recipe skipped as not safe) and the run goes on; a throw from the gateway itself
 // stops the run with genericMessage, keeping what came so far.
-import { AiQuotas, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../cloud/cloudContracts';
+import { ActionCosts, AiQuotas, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../cloud/cloudContracts';
 import type { Recipe } from '../model/models';
 import type { Step } from '../model/units';
 import { StepLinker } from '../parse/parsing';
@@ -59,7 +59,8 @@ export class TidyAi {
   /** The app's waits when really offline: about two minutes of trying while the app is open. */
   static readonly appOfflineWaits: readonly number[] = [5000, 10000, 15000, 20000, 30000, 30000, 30000];
 
-  static readonly mayCount = 'The last one may still count as 1 advanced feature use.';
+  // Todd 2026-12-02: not "1 advanced feature use": an Organize request costs a pack buyer 3 actions.
+  static readonly mayCount = 'The last one may still count.';
   static readonly stopped = 'You stopped it here.';
   static readonly tooLong = 'too long for advanced features';
   static readonly nothingToTidy = 'no ingredients or steps';
@@ -238,9 +239,15 @@ export class TidyAi {
     return AiAnswers.ok([[recipe, StepLinker.linkWithDetail(recipe.ingredients, steps)] as const]);
   }
 
-  /** Uses one answer cost: 1, or for a batch Clean up one per recipe less what the server gave back (at least 1). */
-  private static uses(kind: AiKind, batch: readonly Recipe[], givenBack: number): number {
-    return kind === 'TIDY_BATCH' ? Math.min(Math.max(batch.length - givenBack, 1), batch.length) : 1;
+  /** What one answer cost: [price] (Organize: 3 actions, or 1 use on a family account), or for a batch Clean up one per
+   *  recipe less what the server gave back (at least 1). */
+  private static uses(kind: AiKind, batch: readonly Recipe[], givenBack: number, price: number): number {
+    return kind === 'TIDY_BATCH' ? Math.min(Math.max(batch.length - givenBack, 1), batch.length) : price;
+  }
+
+  /** What one request of [kind] counts for the account in [q] (the server's price; Organize is not 1). */
+  private static priceOf(kind: AiKind, q: AiQuota | null): number {
+    return kind === 'ORGANIZE' ? ActionCosts.perGroup(q, 'organize') : 1;
   }
 
   private async run<T>(batches: readonly (readonly Recipe[])[], kind: AiKind, payload: (b: readonly Recipe[]) => string, hooks: RunHooks<T>, check: Check<T>): Promise<AiRun<T>> {
@@ -263,7 +270,9 @@ export class TidyAi {
       let refusedInARow = 0;
       if (batches.length === 0) return stop(null);
       if (!this.signedIn()) return stop(FunctionsAiGateway.signInMessage);
-      const usedBefore = (await this.gateway.remaining())?.used ?? null;
+      const before = await this.gateway.remaining();
+      const usedBefore = before?.used ?? null;
+      const price = TidyAi.priceOf(kind, before);
       for (let i = 0; i < batches.length; i++) {
         const batch = batches[i]!;
         if (!keepGoing()) return stop(TidyAi.stopped);
@@ -315,15 +324,15 @@ export class TidyAi {
           }
           if (a.kind === 'ok') {
             // 1.0.36: an answer that changed nothing is given back by the server (counted: false).
-            if (r.counted) used += TidyAi.uses(kind, batch, r.givenBack);
+            if (r.counted) used += TidyAi.uses(kind, batch, r.givenBack, price);
             refusedInARow = 0;
             results.push(...a.value);
           } else if (a.kind === 'stub') {
             // The server counts its stand-in answer too, so the screen must not say it was free.
-            used += TidyAi.uses(kind, batch, 0);
+            used += TidyAi.uses(kind, batch, 0, price);
             return stop(FunctionsAiGateway.notOnYetMessage);
           } else {
-            used += TidyAi.uses(kind, batch, r.givenBack);
+            used += TidyAi.uses(kind, batch, r.givenBack, price);
             refusedInARow++;
             for (const it of batch) skipped.push([it.title, TidyAi.notSafe]);
             if (refusedInARow >= TidyAi.maxRefused) return stop(TidyAi.keepsFailing);

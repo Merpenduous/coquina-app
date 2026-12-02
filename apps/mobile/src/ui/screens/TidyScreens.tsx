@@ -12,6 +12,8 @@ import {
   PantryCleanUpWords,
   shownPantry,
   TidyUpWords,
+  type AiGateway,
+  type AiQuota,
   type ApplyResult,
   type BoxTidy,
   type BoxTidyState,
@@ -24,7 +26,7 @@ import {
   type UndoBatch,
   type UndoResult,
 } from '@coquina/core';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useObserved, useStateFlow } from '../hooks';
 import { Text } from '../typography';
@@ -111,7 +113,18 @@ const NO_BOX_STATE = new MutableStateFlow<BoxTidyState>({ stage: 'READY', count:
 /** [box]: Tidy up opened on the family box or a group's box (Todd, 2026-12-01). Its recipes are in [data] (the box's
  * own container); only the advanced features tools are offered there, since Find duplicates merges and deletes and the
  * pantry isn't the box's. */
-export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void; advanced: boolean; box?: BoxTidy | null }) {
+export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null, ai = null }: { data: DataContainer; onBack: () => void; onOpen: (tool: TidyTool) => void; advanced: boolean; box?: BoxTidy | null; ai?: AiGateway | null }) {
+  // Todd 2026-12-02: the prices are the server's (getQuota `costs`: Organize 3 actions per 20 recipes); until it answers,
+  // its usual prices.
+  const [quota, setQuota] = useState<AiQuota | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (advanced) ai?.remaining().then((q) => live && q !== null && setQuota(q)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ai, advanced]);
+  const words = TidyUpWords.forQuota(quota);
   const t = useTheme();
   const boxState = useStateFlow(box?.state ?? NO_BOX_STATE);
   const boxReady = box === null || (boxState.stage === 'READY' && boxState.count > 0);
@@ -199,9 +212,9 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
               Advanced features
             </Text>
-            <WordsOption words={TidyUpWords.everything(box === null)} onPress={() => onOpen('EVERYTHING')} />
-            <WordsOption words={TidyUpWords.organize} onPress={() => onOpen('ORGANIZE')} />
-            <WordsOption words={TidyUpWords.cleanUp} onPress={() => onOpen('CLEAN_UP')} />
+            <WordsOption words={words.everything(box === null)} onPress={() => onOpen('EVERYTHING')} />
+            <WordsOption words={words.organize} onPress={() => onOpen('ORGANIZE')} />
+            <WordsOption words={words.cleanUp} onPress={() => onOpen('CLEAN_UP')} />
             {/* Directly below Clean up recipes (Todd 2026-12-02), free: it needs no advanced features. */}
             {box === null && tidyPantry}
           </>

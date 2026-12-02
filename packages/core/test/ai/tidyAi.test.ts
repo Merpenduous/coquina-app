@@ -93,7 +93,19 @@ test('an answer the server gave back is not counted as used', async () => {
 test('organize stops cleanly at the limit, keeping what came', async () => {
   const g = new Script(quota, [organizeOk(20), AiResults.limitReached('No more this month.', null)]);
   const run = await new TidyAi(g, () => true).organize(box(45));
-  expect([g.asked, run.results.length, run.used, run.stopped]).toEqual([2, 20, 1, 'No more this month.']);
+  // Todd 2026-12-02: an Organize request of up to 20 recipes costs 3 actions (the server's price), not 1 use.
+  expect([g.asked, run.results.length, run.used, run.stopped]).toEqual([2, 20, 3, 'No more this month.']);
+});
+
+test('organize counts each request at the server price: getQuota costs, else 3; a family account 1 use', async () => {
+  const priced = aiQuota(0, 30, null, false, { balance: 40, costs: { organize: 4 } });
+  const g = new Script(priced, [organizeOk(20), organizeOk(5)]);
+  expect((await new TidyAi(g, () => true).organize(box(25))).used).toBe(8);
+  const family = aiQuota(0, 30, null, true, { plusSource: 'FAMILY', costs: { organize: 3 } });
+  expect((await new TidyAi(new Script(family, [organizeOk(20), organizeOk(5)]), () => true).organize(box(25))).used).toBe(2);
+  expect((await new TidyAi(new Script(quota, [organizeOk(3)]), () => true).organize(box(3))).used).toBe(3);
+  // Clean up stays 1 a recipe.
+  expect((await new TidyAi(new Script(priced, [tidyOk('R'), tidyOk('R')]), () => true).cleanUp(box(2))).used).toBe(2);
 });
 
 test('runs never ask when signed out, and tell the stand-in and an old server apart', async () => {
@@ -102,7 +114,7 @@ test('runs never ask when signed out, and tell the stand-in and an old server ap
   expect(g.asked).toBe(0);
   expect(await new TidyAi(g, () => false).readiness()).toEqual({ kind: 'SignedOut' });
   const stub = await new TidyAi(new Script(quota, [AiResults.ok('{"stub":true,"recipes":[]}', 5)]), () => true).organize(box(1));
-  expect([stub.results.length, stub.stopped, stub.used]).toEqual([0, FunctionsAiGateway.notOnYetMessage, 1]);
+  expect([stub.results.length, stub.stopped, stub.used]).toEqual([0, FunctionsAiGateway.notOnYetMessage, 3]);
   const old = new FunctionsAiGateway(async (name) => {
     if (name === FunctionsAiGateway.getQuota) return { used: 0, limit: 30 };
     throw new AiCallException('INVALID_ARGUMENT');
