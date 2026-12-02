@@ -48,6 +48,16 @@ export class RecipeTidyMarks implements TidyMarks {
     });
   }
 
+  /** A copied recipe's flags as they came with it (Todd, 2026-12-02: "pulls into or from your own box should pull flags
+   * and everything as-is"): merged into any it has (a tool done in either stays done, the later time kept) and synced
+   * like a mark. Unknown tools are dropped. */
+  adopt(id: string, r: TidyRecord | null | undefined, at: number): void {
+    const was = this.get(id);
+    const next = TidyRecords.merge(was, TidyRecords.clean(r ?? null));
+    if (next === null || TidyRecords.equals(was, next)) return;
+    this.write(id, next, at);
+  }
+
   /** Sets one recipe's flags as given (a shared box loading what it has). Not synced. */
   put(id: string, r: TidyRecord | null, at: number): void {
     const now = r === null ? null : JSON.stringify(TidyRecords.toJson(r));

@@ -4,6 +4,9 @@
 // Todd (2026-12-01): "drop swipes, and go thumbs up, thumbs down only... don't put a hard limit of 15... just something
 // around there." So a round is about 15 (FoodCourtRound below), with "Rate a few more" after it; no daily limit here
 // (the server rule keeps only a generous anti-abuse ceiling).
+// Todd (2026-12-02): "intermittently throws in recipes that don't have photos, but rarely". A round is dealt from the
+// deck by FoodCourtRound.deal: the recipes with photos in the tab's order, now and then (FOOD_COURT_NO_PHOTO_RATE, at
+// most one a round) one without, and the photo-less ones fill the round only once the photos run out.
 //
 // What a vote records:
 // - Every vote: users/{uid}/foodCourt/{yyyy-mm-dd}.votes.{cardKey} = 'up' | 'down' (the person's own folder, which
@@ -29,6 +32,12 @@ export const FOOD_COURT_ROUND_SIZE = 15;
 export const FOOD_COURT_ROUND_TAIL = 3;
 /** How far back a verdict keeps a card out of the deck (a recipe judged longer ago than this gets another look). */
 export const FOOD_COURT_MEMORY_DAYS = 90;
+/** Todd (2026-12-02): "intermittently throws in recipes that don't have photos, but rarely". The chance that a card in
+ * a round is one without a photo (about 1 in 15, so about one a round at most), while recipes with photos are left to
+ * fill it. See FoodCourtRound.deal. */
+export const FOOD_COURT_NO_PHOTO_RATE = 1 / 15;
+/** The most recipes without a photo a round takes, unless there aren't enough with photos to fill it. */
+export const FOOD_COURT_NO_PHOTO_MAX = 1;
 
 export type Verdict = 'up' | 'down';
 
@@ -131,10 +140,48 @@ export const FoodCourtCards = {
   },
 };
 
+/** Whether a recipe has a photo to show (its own, or a stored one: a family box photo or a backed-up cloud photo). */
+export const hasCourtPhoto = (r: Pick<Recipe, 'photo' | 'photoRef'>): boolean => (r.photo ?? '').trim() !== '' || (r.photoRef ?? '').trim() !== '';
+
 /** Todd (2026-12-01): about 15 a round, not a hard 15. */
 export const FoodCourtRound = {
   /** Whether this round is over: `done` rated so far, `remaining` still in the deck. 15 done ends it, unless only a few (3) are left, which it finishes. */
   over: (done: number, remaining: number): boolean => remaining <= 0 || (done >= FOOD_COURT_ROUND_SIZE && remaining > FOOD_COURT_ROUND_TAIL),
+
+  /** How many cards a round deals from a deck this big: 15, or all of them when only up to 3 more would be left. */
+  size: (deck: number): number => (deck <= FOOD_COURT_ROUND_SIZE + FOOD_COURT_ROUND_TAIL ? Math.max(0, deck) : FOOD_COURT_ROUND_SIZE),
+
+  /**
+   * One round's cards, dealt once when the round starts (the screen keeps them, so a vote doesn't reshuffle).
+   * Todd (2026-12-02): "intermittently throws in recipes that don't have photos, but rarely". The recipes with photos
+   * come in the deck's order; each slot has a FOOD_COURT_NO_PHOTO_RATE chance of being a recipe without one instead
+   * (picked at random from those), and a round takes at most FOOD_COURT_NO_PHOTO_MAX of them. Only when the recipes
+   * with photos run out do the rest fill the round (in the deck's order), so a box of mostly photo-less recipes still
+   * gets full rounds and every recipe can be reached. `random` is in [0, 1) (Math.random, or a seeded one in tests).
+   */
+  deal(deck: readonly CourtCard[], random: () => number = Math.random): CourtCard[] {
+    const size = FoodCourtRound.size(deck.length);
+    const photos = deck.filter((c) => hasCourtPhoto(c.recipe));
+    const plain = deck.filter((c) => !hasCourtPhoto(c.recipe));
+    const out: CourtCard[] = [];
+    let next = 0;
+    let thrownIn = 0;
+    while (out.length < size) {
+      if (next >= photos.length) {
+        // No photos left: the rest fill the round.
+        const c = plain.shift();
+        if (c === undefined) break;
+        out.push(c);
+      } else if (plain.length > 0 && thrownIn < FOOD_COURT_NO_PHOTO_MAX && random() < FOOD_COURT_NO_PHOTO_RATE) {
+        const i = Math.min(plain.length - 1, Math.floor(random() * plain.length));
+        out.push(plain.splice(i, 1)[0]!);
+        thrownIn++;
+      } else {
+        out.push(photos[next++]!);
+      }
+    }
+    return out;
+  },
 };
 
 export const CourtDays = {

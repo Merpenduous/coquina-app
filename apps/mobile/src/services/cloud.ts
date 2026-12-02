@@ -275,6 +275,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const family = new FamilyService(firestoreFamilyRemote(), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
     // A family that syncs opens sync for a member without a pack of their own (only the family's plan and list).
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
+    // The plan's recipe snapshots carry the whole recipe and its Tidy up flags, so Save a copy keeps them (2026-12-02).
+    tidy: { get: (id) => data.tidyMarks.get(id), adopt: (id, t) => data.tidyMarks.adopt(id, t, data.clock()) },
   });
   family.start();
   // Family pantry (Todd 2026-12-01: "family should share a pantry"): there while the current family syncs, as the
@@ -300,6 +302,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       encodePhoto: (photo) => familyPhotoEncoder(photo),
       savePhoto: saveRecipePhotoBytes,
       tidyOf: (id) => data.tidyMarks.get(id),
+      // A copy into My box keeps the flags it had (Todd, 2026-12-02: "pull flags and everything as-is").
+      adoptTidy: (id, t) => data.tidyMarks.adopt(id, t, data.clock()),
     });
   const familyBox = boxOver(family.family);
   familyBox.start();

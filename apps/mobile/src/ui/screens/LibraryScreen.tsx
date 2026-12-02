@@ -17,6 +17,8 @@ import {
   type CourtCard,
   FoodCourtCards,
   type PendingFamilyRecipe,
+  PendingTiles,
+  type PendingTile,
   GroupsRepository,
   HaveEverything,
   HaveEverythingRunner,
@@ -59,6 +61,7 @@ import { friendBoxId, useGroupRecipes } from './GroupsScreens';
 import { showingBox, type FriendGroup, type FriendGroupsService } from '../../services/friendGroups';
 import { boxRefOf, showBox } from '../boxChoice';
 import { useHidden } from './ExperienceScreen';
+import { PendingRecipeSheet } from './PendingRecipeScreen';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
 const narrowScreen = Dimensions.get('window').width < 360;
@@ -241,6 +244,16 @@ export function LibraryScreen({
     () => sortRecipes(haveEverything ? (ready === null ? [] : HaveEverything.only(result.visible, ready)) : result.visible, sort),
     [result.visible, sort, haveEverything, ready],
   );
+  // Todd (2026-12-02): what waits for the owner's approval comes first in the family box (top left), as faded tiles
+  // that open with Accept / Reject; a member sees their own. On top whatever the sort and filters; typed search text
+  // narrows them by title (core family/pendingTiles.ts). The banner line and the + menu's list stay as they were.
+  const waitingList = useStateFlow(activeBox?.pending ?? NO_PENDING);
+  const waitingOwner = useStateFlow(activeBox?.isOwner ?? NOT_ACTIVE);
+  const waitingTiles = useMemo(() => (activeBox === null ? [] : PendingTiles.tiles(waitingList, familyItems, waitingOwner)), [activeBox, waitingList, familyItems, waitingOwner]);
+  const waitingByKey = useMemo(() => new Map(waitingTiles.map((x) => [x.key, x])), [waitingTiles]);
+  const grid = useMemo(() => PendingTiles.arrange(waitingTiles, shown, query.text), [waitingTiles, shown, query.text]);
+  const [openWaiting, setOpenWaiting] = useState<PendingTile | null>(null);
+  const openWaitingTile = useCallback((key: string) => setOpenWaiting(waitingByKey.get(key) ?? null), [waitingByKey]);
 
   const [width, setWidth] = useState(0);
   const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
@@ -313,16 +326,20 @@ export function LibraryScreen({
     );
   };
   const renderItem = useCallback(
-    ({ item }: { item: Recipe }) => (
-      <RecipeCard
-        recipe={item}
-        width={cardWidth}
-        onOpen={selecting ? toggle : open}
-        byline={isFamily ? familyByKey.get(item.id)?.addedByName : undefined}
-        selected={selecting ? picked.has(item.id) : undefined}
-      />
-    ),
-    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle],
+    ({ item }: { item: Recipe }) => {
+      const w = waitingByKey.get(item.id);
+      if (w !== undefined) return <RecipeCard recipe={item} width={cardWidth} onOpen={openWaitingTile} byline={w.byline} waiting={w.badge} />;
+      return (
+        <RecipeCard
+          recipe={item}
+          width={cardWidth}
+          onOpen={selecting ? toggle : open}
+          byline={isFamily ? familyByKey.get(item.id)?.addedByName : undefined}
+          selected={selecting ? picked.has(item.id) : undefined}
+        />
+      );
+    },
+    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle, waitingByKey, openWaitingTile],
   );
   const [sortMenu, setSortMenu] = useState(false);
   // Todd (2026-12-01): "for Rate, just put the next 15 things in that don't have a star rating": the box showing, in
@@ -451,7 +468,7 @@ export function LibraryScreen({
       </View>
       {isFamily && <FamilyBoxNote members={familyMembers} />}
       {activeBox !== null && <FamilyPendingRow familyBox={activeBox} />}
-      {recipes !== null && recipes.length === 0 ? (
+      {recipes !== null && recipes.length === 0 && grid.length === 0 ? (
         friend !== null ? (
           <Empty title={`Nothing in ${friend.family.name} yet`} body={`Open My box, tap Select, pick recipes (or Select all) and tap Add to ${friend.family.name}.`} />
         ) : isFamily ? (
@@ -463,7 +480,7 @@ export function LibraryScreen({
         )
       ) : (
         <FlatList
-          data={shown as Recipe[]}
+          data={grid}
           keyExtractor={(r) => r.id}
           numColumns={2}
           columnWrapperStyle={{ gap: GRID_GAP, paddingHorizontal: space.lg }}
@@ -505,6 +522,7 @@ export function LibraryScreen({
         </Pressable>
       )}
       {activeBox !== null && familyOwner && <FamilyPendingSheet visible={approvals} familyBox={activeBox} pending={familyPending} onClose={() => setApprovals(false)} />}
+      <PendingRecipeSheet tile={openWaiting} familyBox={activeBox} owner={waitingOwner} data={data} onClose={() => setOpenWaiting(null)} />
       <PickMenu
         visible={sendPick !== null}
         title={sendPick?.move === true ? 'Move them to' : 'Add them to'}
@@ -783,12 +801,12 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
 
 /** Flutter's library card (lib/features/library): the photo (or letter tile) square with 14 pt corners, the stars on
  * a white pill over its bottom-left corner, then the title in extra-bold and "55 min · Serves 4" under a clock. */
-/** Under the Family chip: what the family box holds and who added it. */
+/** Under the Family chip: what to do with the family box. Who added how many is on the group's page, not here (Todd,
+ * 2026-12-02: "on recipes page don't show how many recipes everyone has added, I just mean in the groups page"). */
 function FamilyBoxNote({ members }: { members: readonly FamilyBoxMember[] }) {
   const t = useTheme();
-  const added = members.filter((m) => m.count !== null);
-  const text = added.length > 0
-    ? `Added by ${added.map((m) => `${m.name} (${m.count})`).join(', ')}. Tap a recipe to look, then pull a copy into your box.`
+  const text = members.some((m) => m.count !== null)
+    ? 'Tap a recipe to look, then pull a copy into your box.'
     : 'The family\'s own recipe box. Add recipes from My box with Select.';
   return <Text style={{ color: t.onSurfaceVariant, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{text}</Text>;
 }
@@ -942,16 +960,28 @@ function SelectButton({ label, onPress, primary = false, disabled = false }: { l
   );
 }
 
-const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, selected }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined; selected?: boolean | undefined }) {
+/** [waiting]: the badge of a recipe waiting for the owner's approval (Todd, 2026-12-02: "lighter colored"); the tile is
+ * faded and the badge sits over its top-left corner. */
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, selected, waiting }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined; selected?: boolean | undefined; waiting?: string | undefined }) {
   const onPress = (): void => onOpen(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
   const meta = [time, recipe.servings !== null && recipe.servings > 0 ? `Serves ${recipe.servings}` : null].filter((x) => x !== null).join(' · ');
   if (width <= 0) return <View style={{ flex: 1 }} />;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={waiting !== undefined ? `${recipe.title}, ${waiting}` : recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
       <View>
-        <RecipeTile recipe={recipe} size={width} />
+        <View style={waiting !== undefined ? styles.faded : undefined}>
+          <RecipeTile recipe={recipe} size={width} />
+        </View>
+        {waiting !== undefined && (
+          <View style={[styles.waiting, { backgroundColor: t.surface, borderColor: t.primary }]}>
+            <Icon name="schedule_rounded" size={15} color={t.primary} />
+            <Text style={{ color: t.primary, fontSize: 13, fontWeight: '800' }} numberOfLines={1}>
+              {waiting}
+            </Text>
+          </View>
+        )}
         {selected !== undefined && (
           <View style={[styles.pick, { backgroundColor: selected ? t.primary : 'rgba(255,255,255,0.92)', borderColor: t.primary }]} accessibilityLabel={selected ? 'Picked' : 'Not picked'}>
             {selected && <Icon name="check_rounded" size={22} color={t.onPrimary} />}
@@ -970,7 +1000,7 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, sel
           </View>
         )}
       </View>
-      <Text style={[styles.title, { color: t.onSurface }]} numberOfLines={2}>
+      <Text style={[styles.title, { color: waiting !== undefined ? t.onSurfaceVariant : t.onSurface }]} numberOfLines={2}>
         {recipe.title}
       </Text>
       {byline !== undefined && (
@@ -1000,6 +1030,8 @@ const styles = StyleSheet.create({
   selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
   selectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   selectButton: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  faded: { opacity: 0.45 },
+  waiting: { position: 'absolute', top: 8, left: 8, maxWidth: '88%', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   pick: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   // 56 on a short phone (theme shortScreen), 64 everywhere else.
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: shortScreen ? 56 : 64, height: shortScreen ? 56 : 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 4 },

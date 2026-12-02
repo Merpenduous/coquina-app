@@ -69,7 +69,7 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
       const pending: PendingFamilyRecipe[] = (Array.isArray(d['pending']) ? (d['pending'] as unknown[]) : []).flatMap((x) => {
         const o = (x ?? {}) as Record<string, unknown>;
         return typeof o['id'] === 'string' && typeof o['title'] === 'string'
-          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true, edit: o['edit'] === true }]
+          ? [{ id: o['id'], title: o['title'], submittedBy: String(o['submittedBy'] ?? ''), submittedByName: String(o['submittedByName'] ?? 'Member'), move: o['move'] === true, ph: o['ph'] === true, edit: o['edit'] === true, m: typeof o['m'] === 'number' ? o['m'] : null, s: typeof o['s'] === 'number' ? o['s'] : null }]
           : [];
       });
       return { owner: d['owner'] === true, pending };
@@ -102,7 +102,24 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
           jpeg = null;
         }
       }
-      return { fields: r as Record<string, unknown>, photoJpeg: jpeg, addedBy: typeof d['addedBy'] === 'string' ? d['addedBy'] : null };
+      // Its Tidy up flags (2026-12-02), so a copy carries them; an older server sends none.
+      return { fields: r as Record<string, unknown>, photoJpeg: jpeg, addedBy: typeof d['addedBy'] === 'string' ? d['addedBy'] : null, tidy: TidyRecords.parse(d['tidy']) };
+    },
+
+    // Todd (2026-12-02): a waiting recipe opens whole from its tile. A server from before then answers without
+    // `pending` (the box copy) or not found: null, and the page offers Accept / Reject on the title alone.
+    async fetchPending(familyId, id, photo) {
+      let d: Record<string, unknown>;
+      try {
+        const got = (await httpsCallable(getFunctions(getApp(), FUNCTIONS_REGION), 'familyBoxRecipe', { timeout: CALL_TIMEOUT_MS })({ familyId, id, photo, pending: true })).data;
+        d = got !== null && typeof got === 'object' ? (got as Record<string, unknown>) : {};
+      } catch (e) {
+        if (String((e as { code?: unknown })?.code ?? '').replace(/^functions\//, '') === 'not-found') return null;
+        throw new Error(messageOf(e));
+      }
+      const r = d['recipe'];
+      if (d['pending'] !== true || r === null || typeof r !== 'object') return null;
+      return { fields: r as Record<string, unknown>, edit: d['edit'] === true, submittedByName: typeof d['submittedByName'] === 'string' ? d['submittedByName'] : 'Member', photoBase64: typeof d['photo'] === 'string' ? d['photo'] : null };
     },
 
     async exportPage(familyId, after) {
