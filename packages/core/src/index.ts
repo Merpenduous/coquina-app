@@ -85,6 +85,7 @@ export * from './family/familyDelta';
 export * from './family/sharedMarks';
 export * from './foodcourt/foodCourt';
 export * from './family/familyPhotos';
+export * from './family/familyRecipeCache';
 export * from './family/fakeFamilyRemote';
 export * from './cloud/cloudContracts';
 export * from './feedback/feedback';

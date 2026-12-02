@@ -17,6 +17,7 @@ import {
   type Family,
   type StateFlow,
   FamilyPhotos,
+  FamilyRecipeCache,
   PendingMoves,
   MutableStateFlow,
   Places,
@@ -334,6 +335,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     recipes: data.recipes,
     shareSnapshot: (fid, r, id) => void family.shareSnapshotAs(fid, r, id),
   });
+  // Faster family recipe pages (Todd, 2026-12-02: "it's taking a long time to load stuff"): each family or group box
+  // recipe this phone opened is kept in the cache folder and shows at once next time, while the one call each open
+  // makes (familyBoxRecipe) brings it up to date. A change of account empties it (below, with the photos).
+  const familyRecipes = new FamilyRecipeCache(expoFiles, `${paths.cacheDir}/${FamilyRecipeCache.dirName}`);
   const boxOver = (over: StateFlow<Family | null>): FamilyBox =>
     new FamilyBox({
       remote: familyBoxRemote,
@@ -351,6 +356,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       // Moving into the box (Todd, 2026-12-02: "move everything"): this phone's cooks of the recipe follow it.
       moveCooks: (from, to) => data.recipes.moveAllCooks(from, to),
       plan: planFollow,
+      recipeCache: familyRecipes,
     });
   const familyBox = boxOver(family.family);
   familyBox.start();
@@ -366,7 +372,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   setFamilyPhotos(familyPhotos);
   let photosUid: string | null | undefined;
   signedInUid.subscribe((u) => {
-    if (photosUid !== undefined && photosUid !== u) familyPhotos.clear();
+    if (photosUid !== undefined && photosUid !== u) {
+      familyPhotos.clear();
+      familyRecipes.clear();
+    }
     photosUid = u;
   });
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.

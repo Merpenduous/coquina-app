@@ -18,6 +18,7 @@ import type { Family } from './family';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SharedMarkKeys, type PersonalMarks } from './sharedMarks';
 import type { ThumbSize } from '../photo/photoSizes';
+import type { FamilyRecipeCache } from './familyRecipeCache';
 
 /** One family recipe in the titles list. */
 export interface BoxEntry {
@@ -382,6 +383,17 @@ export interface FamilyBoxDeps {
   };
   /** A photo that is only on this phone, as a JPEG small enough to send (null when it can't be read). */
   readonly encodePhoto?: (photo: string) => Promise<Uint8Array | null>;
+  /** The family recipes this phone opened before (2026-12-02, faster recipe pages): shown at once on the next open
+   * while the server's copy is fetched again. Absent: every open waits for the server, as before. */
+  readonly recipeCache?: FamilyRecipeCache;
+}
+
+/** A family box call refused because the recipe (or the box) is gone for this person, not because the server could not
+ * be reached: the remote's error carries the server's code (familyBoxRemote.ts). A copy kept on the phone is then
+ * dropped; offline, it is still shown. */
+export function familyRecipeGone(e: unknown): boolean {
+  const code = String((e as { code?: unknown } | null)?.code ?? '').replace(/^functions\//, '');
+  return code === 'not-found' || code === 'permission-denied';
 }
 
 export class FamilyBox {
@@ -695,7 +707,9 @@ export class FamilyBox {
   }
 
   async remove(item: FamilyBoxItem): Promise<void> {
-    await this.d.remote.remove(this.fid(), [item.entry.i]);
+    const fid = this.fid();
+    await this.d.remote.remove(fid, [item.entry.i]);
+    this.d.recipeCache?.drop(fid, item.entry.i);
   }
 
   /** Todd (2026-12-01: "the family recipe box should function just like the personal one"): the person who added it,
@@ -703,8 +717,11 @@ export class FamilyBox {
    * for the owner's approval, like an add. Photos aren't changed here. */
   async update(item: FamilyBoxItem, edited: Recipe): Promise<'updated' | 'pending'> {
     const fields = FamilyBoxLists.fieldsOf(copyRecipe(edited, { photoRef: null }));
-    const out = await this.d.remote.update(this.fid(), item.entry.i, fields);
+    const fid = this.fid();
+    const out = await this.d.remote.update(fid, item.entry.i, fields);
     if (out === 'pending') void this.refreshPending();
+    // Changed in the box: the next open shows the server's copy, not the one kept from before the edit.
+    else this.d.recipeCache?.drop(fid, item.entry.i);
     return out;
   }
 
@@ -780,12 +797,31 @@ export class FamilyBox {
     return (await this.openWithTidy(item)).recipe;
   }
 
-  /** One family recipe with its Tidy up flags (so Copy to can carry them to another box). */
+  /** One family recipe with its Tidy up flags (so Copy to can carry them to another box), from the server (one call,
+   * familyBoxRecipe). The copy is kept on this phone for the next open (cachedRecipe). */
   async openWithTidy(item: FamilyBoxItem): Promise<{ recipe: Recipe; tidy: TidyRecord | null }> {
-    const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, false);
+    const fid = this.fid();
+    const got = await this.d.remote.fetchRecipe(fid, item.entry.i, false);
     const r = FamilyBoxLists.decode(item.entry.i, got.fields);
     if (r === null) throw new Error("That recipe couldn't be read.");
-    return { recipe: r, tidy: TidyRecords.clean(got.tidy ?? null) };
+    const tidy = TidyRecords.clean(got.tidy ?? null);
+    this.d.recipeCache?.put(fid, item.entry.i, { fields: got.fields, tidy });
+    return { recipe: r, tidy };
+  }
+
+  /** Faster recipe pages (Todd, 2026-12-02: "it's taking a long time to load stuff"): the copy of this family recipe
+   * kept from the last time this phone opened it, to show at once while openWithTidy fetches it again; null when this
+   * phone has none (or it doesn't decode). Never calls the server. */
+  cachedRecipe(item: FamilyBoxItem): { recipe: Recipe; tidy: TidyRecord | null } | null {
+    if (this.listening === null || this.d.recipeCache === undefined) return null;
+    const got = this.d.recipeCache.get(this.listening, item.entry.i);
+    const r = got === null ? null : FamilyBoxLists.decode(item.entry.i, got.fields);
+    return r === null ? null : { recipe: r, tidy: got!.tidy };
+  }
+
+  /** The kept copy is no good (the recipe left the box): the next open waits for the server. */
+  forget(item: FamilyBoxItem): void {
+    if (this.listening !== null) this.d.recipeCache?.drop(this.listening, item.entry.i);
   }
 
   /** Pull: a copy of a family recipe (and its photo) as a new recipe of the person's own, exactly as it stands (Todd,
