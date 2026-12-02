@@ -274,8 +274,7 @@ function pantryAdd(data: DataContainer, product: BarcodeProduct | null, code: st
   // An item already there under a number name (an earlier "Item 0123...") still asks for a name; naming it renames
   // that item (scan.id is its id).
   const known = product !== null && (same === null || isUsableProductName(same.name, code));
-  // The brand goes in its own field (2026-12-01); the note keeps the package size only. A scan with no brand keeps the
-  // item's own.
+  // The brand goes in its own field (2026-12-01), never the note. A scan with no brand keeps the item's own.
   const brandField = brand.trim() === '' ? null : brand.trim();
   // The package size goes in `quantity` (Todd 2026-12-01, "have a field for quantity"); the note is the person's own.
   const quantity = pack?.quantity ?? null;
