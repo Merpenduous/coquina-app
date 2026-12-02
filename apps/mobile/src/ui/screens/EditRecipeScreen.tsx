@@ -30,6 +30,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
+import { useLeaveGuard } from '../shellBar';
 import { AboveNavBar, BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
@@ -332,13 +333,17 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   const [courses, setCourses] = useState<Course[]>([]);
   const dirty = paste.trim() !== '' || title.trim() !== '' || ingredients.trim() !== '' || steps.trim() !== '';
 
-  const close = (): void => {
-    if (!dirty) return onClose();
+  const confirmDiscard = (then: () => void): void =>
     Alert.alert('Discard this recipe?', 'What you wrote is not saved.', [
       { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onClose },
+      { text: 'Discard', style: 'destructive', onPress: then },
     ]);
+  const close = (): void => {
+    if (!dirty) return onClose();
+    confirmDiscard(onClose);
   };
+  // A tab pressed asks the same as Back.
+  useLeaveGuard(dirty ? confirmDiscard : null);
 
   const next = (): void => {
     if (mode === 'paste') {

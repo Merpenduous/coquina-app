@@ -16,6 +16,7 @@ import { phonePaths } from '../../data/phonePaths';
 import { BackBar, Button } from '../components';
 import { GetActionsButton } from '../getActions';
 import { useStateFlow } from '../hooks';
+import { useImmersive } from '../shellBar';
 import { radius, space, useTheme } from '../theme';
 
 const MAX_PHOTOS = 3;
@@ -39,6 +40,8 @@ export const SnapWords = {
 
 export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: DataContainer; ai: AiGate | null; mode: SnapMode; onBack: () => void; onDraft: (recipe: Recipe) => void }) {
   const t = useTheme();
+  // Taking and cropping the photos: the shell's tab bar steps aside, so a tap can't lose them.
+  useImmersive('snap');
   const [quota, setQuota] = useState<AiQuota | null>(() => {
     const me = data.auth.signedInUser.value?.uid ?? null;
     return me === null || ai === null ? null : ai.knownQuota(me);
