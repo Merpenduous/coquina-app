@@ -13,6 +13,7 @@ import { naturalVoiceNow } from '../../services/cloud';
 import { BackBar, Button } from '../components';
 import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
+import { useImmersive } from '../shellBar';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { EaseRow, easeWord } from '../faces';
@@ -35,6 +36,8 @@ export interface CookTogetherHooks {
 
 export function CookScreen({ data, recipe, factor, onDone, together, original = false }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean }) {
   const t = useTheme();
+  // Full screen: the shell's tab bar steps aside (Cook together's cooking along is this screen too).
+  useImmersive(together !== undefined ? 'cookTogether' : 'cook');
   const units = useStateFlow(data.settings.unitSystem);
   const textPercent = useStateFlow(data.settings.readingTextPercent);
   const steps = original ? recipe.steps : recipe.simplifiedSteps ?? recipe.steps;
