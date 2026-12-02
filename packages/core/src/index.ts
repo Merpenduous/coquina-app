@@ -88,6 +88,7 @@ export * from './grocery/krogerMatch';
 export * from './grocery/meijerSearch';
 export * from './grocery/aislePath';
 export * from './grocery/storeBook';
+export * from './grocery/storeSync';
 export * from './grocery/stepShop';
 export * from './suggest/suggestions';
 export * from './photo/photoBackup';

@@ -23,6 +23,7 @@ import { PantryTidy } from '../tidy/pantryTidy';
 import { AisleCategorizer, GroceryLists, GroceryMerger, newId } from './merger';
 import { MeijerSearch } from './meijerSearch';
 import { StoreBook, type StoreSort } from './storeBook';
+import { StoreSync, type StoreEntries } from './storeSync';
 
 /** A plain "Search at Kroger" link per item: the same cleaned phrase Meijer gets, %20 for spaces. */
 export const KrogerSearch = {
@@ -58,6 +59,11 @@ export class StoreBookFile {
    * `scanBeepCustom`). Beep on scan still turns any sound off.
    */
   readonly scanBeepCustom = new MutableStateFlow<boolean>(false);
+  /** Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): the account's stores as last merged on
+   * this phone, and whose account (kept as `cloud`; storeSync.ts). Saved with the book, so the two always agree. */
+  private cloud: { readonly uid: string; readonly stores: Record<string, unknown> } | null = null;
+  /** Keys of stores that joined only because an item on the list names them, not yet synced. */
+  private inferred = new Set<string>();
   private read = false;
 
   constructor(
@@ -85,6 +91,8 @@ export class StoreBookFile {
         this.continuousScan.value = j['continuousScan'] === true;
         this.scanBeep.value = j['scanBeepOff'] !== true;
         this.scanBeepCustom.value = j['scanBeepCustom'] === true;
+        const c = j['cloud'];
+        if (isMap(c) && typeof c['uid'] === 'string' && isMap(c['stores'])) this.cloud = { uid: c['uid'], stores: c['stores'] };
       }
     } catch {
       // a broken file starts fresh
@@ -99,6 +107,7 @@ export class StoreBookFile {
       if (this.continuousScan.value) out['continuousScan'] = true;
       if (!this.scanBeep.value) out['scanBeepOff'] = true;
       if (this.scanBeepCustom.value) out['scanBeepCustom'] = true;
+      if (this.cloud !== null) out['cloud'] = this.cloud;
       FileText.writeAtomic(this.files, this.path, JSON.stringify(out));
     } catch {
       // kept for this run
@@ -110,6 +119,36 @@ export class StoreBookFile {
     const next = change(this.book.value);
     if (next === this.book.value) return;
     this.book.value = next;
+    this.save();
+  }
+
+  /** Adds the stores items on the list name that the book doesn't know (another device pushed to them). */
+  addFromList(names: readonly (string | null | undefined)[]): void {
+    this.load();
+    const before = this.book.value;
+    this.update((b) => b.withNames(names));
+    for (const s of this.book.value.stores) if (before.find(s) === null) this.inferred.add(StoreBook.norm(s));
+  }
+
+  /** The stores added from the list since the last sync (and forgets them). */
+  takeInferred(): ReadonlySet<string> {
+    const out = this.inferred;
+    this.inferred = new Set();
+    return out;
+  }
+
+  /** The account's stores as last merged on this phone for uid; null before this account's first sync here. */
+  syncBase(uid: string): StoreEntries | null {
+    this.load();
+    return this.cloud !== null && this.cloud.uid === uid ? StoreSync.fromDoc({ stores: this.cloud.stores }) : null;
+  }
+
+  /** Takes the merged account stores: the book follows them, and they are remembered as the base for next time. */
+  applySynced(uid: string, merged: StoreEntries): void {
+    this.load();
+    const next = StoreSync.toBook(merged, this.book.value);
+    this.cloud = { uid, stores: Object.fromEntries([...merged].map(([k, e]) => [k, StoreSync.entryDoc(e)])) };
+    if (!StoreSync.sameStores(next, this.book.value)) this.book.value = next;
     this.save();
   }
 
@@ -346,7 +385,7 @@ export class GroceryController {
         this.items = v;
         // A store named on a synced item joins this phone's stores.
         const names = v.map((it) => it.store);
-        if (names.some((n) => n !== null && this.book.find(n) === null)) this.stores.update((b) => b.withNames(names));
+        if (names.some((n) => n !== null && this.book.find(n) === null)) this.stores.addFromList(names);
         this.emit();
       }),
     );
