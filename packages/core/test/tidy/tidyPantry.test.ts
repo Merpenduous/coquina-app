@@ -135,7 +135,7 @@ function state(o: Partial<EverythingState>): EverythingState {
   return {
     stage: 'PICK', loaded: true, level: 'simplify', plan: EverythingPlans.empty(), readiness: null, phase: 'cleanUp', progress: [0, 0],
     stopping: false, cleanRows: [], organizeRows: [], simplifyRows: [], skipped: [], stopped: null, used: 0, busy: false,
-    applied: null, undone: null, error: null, redo: false, redoExtra: 0, ...o,
+    applied: null, undone: null, error: null, redo: false, redoExtra: 0, background: null, ready: null, otherTool: null, notice: null, ...o,
   };
 }
 

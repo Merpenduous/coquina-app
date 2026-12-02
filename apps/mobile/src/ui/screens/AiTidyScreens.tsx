@@ -40,6 +40,11 @@ import {
   type EverythingPhase,
   type EvRow,
   type TidyEverythingController,
+  TidyBatchWords,
+  type BackgroundView,
+  type BackgroundReady,
+  type TidyBatchTool,
+  type TidyWay,
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
@@ -68,7 +73,7 @@ function priceOf(r: AiReadiness | null, needed: number): string {
   return left >= 1 && left < needed ? `Uses up to ${uses(left)}.` : `Uses ${uses(needed)}.`;
 }
 
-function Note({ bold, text, warn }: { bold?: string; text: string; warn?: boolean }) {
+function Note({ bold, text, warn }: { bold?: string | undefined; text: string; warn?: boolean }) {
   const t = useTheme();
   return (
     <View style={[styles.note, { backgroundColor: warn ? t.tertiaryContainer : t.surfaceContainerHigh }]}>
@@ -141,12 +146,112 @@ function Problem({ text, button, onPress }: { text: string; button: string; onPr
  * than 50 recipes asks first, with the count and the actions it uses (the count only on a family account); Cancel is
  * the default answer. The controllers refuse such a run without this yes.
  */
-function confirmThen(text: string | null, go: () => void): void {
+function confirmThen(text: string | null, go: () => void, yes = 'Tidy them'): void {
   if (text === null) {
     go();
     return;
   }
-  Alert.alert(text, undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Tidy them', onPress: go }], { cancelable: true });
+  Alert.alert(text, undefined, [{ text: 'Cancel', style: 'cancel' }, { text: yes, onPress: go }], { cancelable: true });
+}
+
+// ------------------------------------------------------------------------------------------------ Tidy in the background
+// Todd (2026-12-02): 50 or more recipes run in the background (core tidy/tidyBatch.ts). The words are the core's
+// TidyBatchWords, the same on the website.
+
+/** The confirm's yes for a run going [way]. */
+const yesFor = (way: TidyWay): string => (way === 'background' ? TidyBatchWords.confirmButton : 'Tidy them');
+
+/** Before starting: which way this run will go. */
+function WayNote({ way, recipes }: { way: TidyWay; recipes: number }) {
+  if (recipes <= 0) return null;
+  return way === 'background'
+    ? <Note bold={`${TidyBatchWords.wayBackgroundTitle}.`} text={TidyBatchWords.wayBackground(recipes)} />
+    : <Note bold={`${TidyBatchWords.wayInstantTitle}.`} text={TidyBatchWords.wayInstant} />;
+}
+
+/** The top of the pick screen: a background tidy that couldn't start or was cleared, another tool's job in this box. */
+function BackgroundNotes({ notice, otherTool, onDismiss }: {
+  notice: { readonly title: string | null; readonly text: string } | null; otherTool: TidyBatchTool | null; onDismiss: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <>
+      {notice !== null && (
+        <View style={{ gap: space.xs }}>
+          <Note bold={notice.title === null ? undefined : `${notice.title}.`} text={notice.text} warn={notice.title === null} />
+          <Pressable onPress={onDismiss} accessibilityRole="button" hitSlop={8}>
+            <Text style={{ color: t.primary }}>{TidyBatchWords.ok}</Text>
+          </Pressable>
+        </View>
+      )}
+      {otherTool !== null && <Note text={TidyBatchWords.otherTool(otherTool)} />}
+    </>
+  );
+}
+
+/** Under the price: a background run needs more actions than the person has (it sets them all aside). */
+function ShortNote({ short }: { short: { needed: number; left: number } | null }) {
+  return short === null ? null : <Note text={TidyBatchWords.needsAllUpFront(short.needed, short.left)} warn />;
+}
+
+/** The waiting screen: warm, plain, and what happens next. */
+function Waiting({ view, onCheck, onCancel }: { view: BackgroundView; onCheck: () => void; onCancel: () => void }) {
+  const t = useTheme();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+  if (view.phase === 'sending' || view.phase === 'collecting') {
+    return (
+      <View style={{ gap: space.md }} accessibilityLiveRegion="polite">
+        <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 20 }}>
+          {view.phase === 'sending' ? TidyBatchWords.headline : TidyBatchWords.readyTitle}
+        </Text>
+        <ActivityIndicator color={t.primary} />
+        {view.phase === 'sending' && <Muted>{TidyBatchWords.sending}</Muted>}
+      </View>
+    );
+  }
+  const ask = (): void =>
+    Alert.alert(TidyBatchWords.cancelQuestion, TidyBatchWords.cancelBody, [
+      { text: TidyBatchWords.cancelKeep, style: 'cancel' },
+      { text: TidyBatchWords.cancelYes, style: 'destructive', onPress: onCancel },
+    ], { cancelable: true });
+  return (
+    <View style={{ gap: space.md }} accessibilityLiveRegion="polite">
+      <View style={[styles.row, { gap: space.sm }]}>
+        <Icon name="schedule_rounded" size={28} color={t.primary} />
+        <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 20, flex: 1 }}>{TidyBatchWords.headline}</Text>
+      </View>
+      <Text style={{ color: t.onSurface, fontSize: 16 }}>{TidyBatchWords.body}</Text>
+      <View style={[styles.card, { borderColor: t.outlineVariant, backgroundColor: t.surfaceContainerLow }]}>
+        {TidyBatchWords.reassurance.map((line) => (
+          <View key={line} style={[styles.row, { alignItems: 'flex-start', flexWrap: 'nowrap' }]}>
+            <Icon name="check_circle_rounded" size={20} color={t.primary} />
+            <Text style={{ color: t.onSurface, flex: 1 }}>{line}</Text>
+          </View>
+        ))}
+      </View>
+      <Muted>{TidyBatchWords.started(view.recipes, view.startedAt, now)}</Muted>
+      {view.phase === 'canceling' && <Note text={TidyBatchWords.canceling} />}
+      {view.offline && <Note text={TidyBatchWords.offline} warn />}
+      {view.notYet && !view.offline && !view.checking && view.phase === 'waiting' && <Muted>{TidyBatchWords.stillGoing}</Muted>}
+      <Button label={view.checking ? TidyBatchWords.checking : TidyBatchWords.checkNow} kind="outlined" onPress={() => !view.checking && onCheck()} />
+      {view.phase === 'waiting' && (
+        <Pressable onPress={ask} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: t.primary }}>{TidyBatchWords.cancel}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** On top of a review that came from a background tidy. */
+function ReadyNote({ ready }: { ready: BackgroundReady | null }) {
+  if (ready === null) return null;
+  const back = TidyBatchWords.givenBack(ready.givenBack, ready.unit);
+  return <Note bold={`${TidyBatchWords.readyTitle}.`} text={[ready.canceled ? TidyBatchWords.readyCanceled : TidyBatchWords.ready, back].filter((x) => x !== '').join(' ')} />;
 }
 
 /** "Redo recipes already tidied": off every time the screen opens (never remembered), with how many it would add. */
@@ -175,7 +280,7 @@ function OneTapRun<T>({ vm, s, verb }: { vm: AiTidyController<T>; s: AiTidyState
         label={n === 0 ? 'All recipes done' : `${verb} all ${s.redo ? '' : 'new '}(${n})`}
         onPress={() => {
           if (n === 0) return;
-          confirmThen(vm.confirmText(vm.allNew()), () => vm.runAllNew(true));
+          confirmThen(vm.confirmText(vm.allNew()), () => vm.runAllNew(true), yesFor(vm.wayFor(vm.allNew())));
         }}
         kind={n === 0 ? 'outlined' : 'filled'}
       />
@@ -206,9 +311,12 @@ function Pick<T>({ vm, s, header, onSignIn }: { vm: AiTidyController<T>; s: AiTi
   const needed = vm.needed(s);
   return (
     <>
+      <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
       {header}
       {s.selected.size > 0 && <Text>{runSizeLabel(s.selected.size, needed)}</Text>}
       <AiCost vm={vm} s={s} needed={needed} onSignIn={onSignIn} />
+      <WayNote way={vm.wayFor(vm.picked(s))} recipes={s.selected.size} />
+      <ShortNote short={vm.backgroundShort(s)} />
       {s.loaded && s.recipes.length === 0 && <Muted>Your box is empty.</Muted>}
       {s.recipes.map((r) => (
         <Tick key={r.id} on={s.selected.has(r.id)} label={s.doneIds.has(r.id) ? `${r.title} · already tidied` : r.title} onPress={() => vm.toggle(r.id)} />
@@ -224,7 +332,7 @@ function PickFooter<T>({ vm, s, button }: { vm: AiTidyController<T>; s: AiTidySt
   return (
     <View style={{ gap: space.xs }}>
       {needed > 0 && <Text style={{ fontWeight: '600' }}>{priceOf(s.readiness, needed)}</Text>}
-      <Button label={button} onPress={() => can && confirmThen(vm.confirmText(vm.picked(s)), () => void vm.run(true))} kind={can ? 'filled' : 'outlined'} />
+      <Button label={button} onPress={() => can && confirmThen(vm.confirmText(vm.picked(s)), () => void vm.run(true), yesFor(vm.wayFor(vm.picked(s))))} kind={can ? 'filled' : 'outlined'} />
     </View>
   );
 }
@@ -255,6 +363,7 @@ function Review<T>({ vm, s, header, button, row, onDone, report }: {
   const stoppedText = s.stopped === null ? null : s.stopped === FunctionsAiGateway.notOnYetMessage && s.used > 0 ? TIDY_NOT_ON : s.stopped;
   return (
     <>
+      <ReadyNote ready={s.ready} />
       {stoppedText !== null && <Note bold="Stopped early." text={s.rows.length > 0 ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
       <Muted>Used {uses(s.used)}. Nothing has been changed yet.</Muted>
       {s.rows.length === 0 && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
@@ -354,6 +463,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
         />
       )}
       {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
+      {s.stage === 'WAITING' && s.background !== null && <Waiting view={s.background} onCheck={() => void vm.checkBackground()} onCancel={() => void vm.cancelBackground()} />}
       {s.stage === 'REVIEW' && (
         <Review<OrganizeSuggestion>
           report={safety === null ? null : { safety, kind: 'organize' }}
@@ -410,6 +520,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
         />
       )}
       {s.stage === 'RUNNING' && <Running vm={vm} s={s} />}
+      {s.stage === 'WAITING' && s.background !== null && <Waiting view={s.background} onCheck={() => void vm.checkBackground()} onCancel={() => void vm.cancelBackground()} />}
       {s.stage === 'REVIEW' && (
         <Review<CleanedText>
           report={safety === null ? null : { safety, kind: 'tidy' }}
@@ -460,9 +571,9 @@ function EverythingPantryStep({ data, s }: { data: DataContainer; s: EverythingS
   // The preview opens by itself once per run, when the recipe steps are over (not on the first screen).
   const offered = useRef(false);
   useEffect(() => {
-    if (s.stage === 'PICK' || s.stage === 'RUNNING') {
+    if (s.stage === 'PICK' || s.stage === 'RUNNING' || s.stage === 'WAITING') {
       offered.current = false;
-      if (s.stage === 'RUNNING') setDone(null);
+      if (s.stage === 'RUNNING' || s.stage === 'WAITING') setDone(null);
       return;
     }
     if (!due || plan === null || offered.current) return;
@@ -590,6 +701,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
   if (s.stage === 'PICK') {
     children = (
       <>
+        <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
         <Text style={{ color: t.onSurface }}>
           <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
           {pantryData !== null ? ' Last, it offers the same clean-up for your pantry, free.' : ''}
@@ -621,11 +733,15 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
           </>
         )}
         {cost}
+        <WayNote way={vm.wayFor()} recipes={EverythingPlans.recipes(p)} />
+        <ShortNote short={vm.backgroundShort()} />
         <RedoSwitch on={s.redo} count={s.redoExtra} onChange={(on) => vm.setRedo(on)} />
       </>
     );
     const n = EverythingPlans.recipes(p);
-    footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && confirmThen(vm.confirmText(), () => void vm.run(true))} kind={vm.canStart ? 'filled' : 'outlined'} />;
+    footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && confirmThen(vm.confirmText(), () => void vm.run(true), yesFor(vm.wayFor()))} kind={vm.canStart ? 'filled' : 'outlined'} />;
+  } else if (s.stage === 'WAITING') {
+    children = s.background === null ? <ActivityIndicator color={t.primary} /> : <Waiting view={s.background} onCheck={() => void vm.checkBackground()} onCancel={() => void vm.cancelBackground()} />;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
     const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
@@ -648,6 +764,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
     const accepted = EverythingStates.accepted(s);
     children = (
       <>
+        <ReadyNote ready={s.ready} />
         {stoppedText !== null && <Note bold="Stopped early." text={EverythingStates.hasRows(s) ? `${stoppedText} What came back so far is below.` : stoppedText} warn />}
         <Muted>{`Used ${uses(s.used)}. Nothing has been changed yet. Everything is ticked: untick what you don't want, then apply.`}</Muted>
         {!EverythingStates.hasRows(s) && s.stopped === null && <Text style={{ color: t.onSurface }}>Nothing to change.</Text>}
