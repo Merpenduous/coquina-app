@@ -671,7 +671,7 @@ function shareTextOf(r: Recipe): string {
 
 function logCook(data: DataContainer, r: Recipe): string {
   data.recipes.logCook({ id: '', recipeId: r.id, cookedAt: data.clock(), rating: null, note: null, photo: null });
-  const uses = data.pantry.drawDown(r);
+  const uses = data.pantryPlaces.current().drawDown(r); // the pantry the Pantry tab shows (family pantry, 2026-12-01)
   return uses.length === 0 ? 'Logged. Enjoy!' : `Logged, and ${uses.length} pantry ${uses.length === 1 ? 'item was' : 'items were'} drawn down.`;
 }
 

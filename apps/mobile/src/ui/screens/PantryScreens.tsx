@@ -7,7 +7,10 @@
 // Deviations: the category in the dialog is a row of chips instead of a drop-down menu (a menu inside a Modal is
 // awkward on React Native); the hold menu is a bottom sheet (as on the List tab).
 import {
+  addPantryItemsToList,
   amountsOf,
+  FamilyPantryWords,
+  PantryMoves,
   containerBars,
   ContainerWords,
   editedPantryItem,
@@ -35,7 +38,7 @@ import {
   type PantryItem,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { Button, Chip, TabBar } from '../components';
 import { Icon } from '../icons';
@@ -44,6 +47,7 @@ import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 import { FixCategoriesSheet } from '../FixCategoriesSheet';
 import { RowList } from '../rowList';
+import { PantrySideToggle } from './FamilyParts';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
 
@@ -196,7 +200,14 @@ function NoteCard({ bold, text, action, onAction, warn = false }: { bold: string
 
 export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContainer; onOpenStarter: () => void; onScan?: () => void }) {
   const t = useTheme();
-  const items = useObserved<PantryItem[] | null>((cb) => data.pantry.observe(cb), null, [data]);
+  // Todd (2026-12-01): "family should share a pantry (you should switch between 'Me' and 'Family' in pantry)". Everything
+  // here works on the pantry the switch shows (the family's only while the current family syncs); kept per phone.
+  const place = useStateFlow(data.pantryPlaces.place);
+  const pantry = data.pantryPlaces.pantryFor(place.side);
+  const onFamily = place.side === 'family';
+  const other = place.familyId === null ? null : data.pantryPlaces.pantryFor(onFamily ? 'me' : 'family');
+  const items = useObserved<PantryItem[] | null>((cb) => pantry.observe(cb), null, [pantry]);
+  const mineCount = useObserved<number>((cb) => data.pantry.observe((l) => cb(l.length)), 0, [data]);
   const starterDone = useStateFlow(data.settings.starterDone);
   const sort = useStateFlow(data.settings.pantrySort);
   const [searching, setSearching] = useState(false);
@@ -236,32 +247,47 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
     seenIn.current = now;
   }, [view, items, searchingNow]);
 
+  // Family pantry items go on the family list, your own on your own list (pantry/familyPantry.ts addPantryItemsToList).
   const addToList = (item: PantryItem): void =>
+    act(() => say(FamilyPantryWords.addedTo(item.name, addPantryItemsToList(data, place.side, [pantryGroceryItem(item)]))));
+  const move = (item: PantryItem): void =>
     act(() => {
-      data.grocery.addItems([pantryGroceryItem(item)]);
-      say(`Added ${item.name} to your list.`);
+      if (other === null) return;
+      const to = onFamily ? 'me' : 'family';
+      const m = PantryMoves.move(pantry, other, item);
+      say(m.placed === null ? FamilyPantryWords.alreadyThere(item.name, to) : FamilyPantryWords.moved(item.name, to), {
+        label: 'Undo',
+        run: () => act(() => PantryMoves.undo(pantry, other, m)),
+      });
     });
+  const copyMine = (): void => {
+    const n = PantryMoves.toCopy(data.pantry.all(), data.familyPantry.all()).length;
+    Alert.alert(FamilyPantryWords.copyMine, FamilyPantryWords.copyConfirm(n), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Copy', onPress: () => act(() => say(FamilyPantryWords.copied(PantryMoves.copyAll(data.pantry, data.familyPantry)))) },
+    ]);
+  };
   const cycle = (item: PantryItem): void =>
     act(() => {
-      if (data.pantry.tap(item) === 'OUT') outSay(item);
+      if (pantry.tap(item) === 'OUT') outSay(item);
     });
   const remove = (item: PantryItem): void =>
     act(() => {
-      data.pantry.delete(item.id);
-      say(`Removed ${item.name}.`, { label: 'Undo', run: () => act(() => data.pantry.upsert([item])) });
+      pantry.delete(item.id);
+      say(`Removed ${item.name}.`, { label: 'Undo', run: () => act(() => pantry.upsert([item])) });
     });
   const outSay = (item: PantryItem): void => say(`${item.name} is out.`, { label: 'Add to grocery list', run: () => addToList(item) });
   const setContainer = (item: PantryItem, i: number, bars: number): void =>
     act(() => {
-      if (data.pantry.setContainerBars(item, i, bars) === 'OUT') outSay(item);
+      if (pantry.setContainerBars(item, i, bars) === 'OUT') outSay(item);
     });
   const usedUp = (item: PantryItem, i: number): void =>
     act(() => {
-      if (data.pantry.usedUpContainer(item, i) === 'OUT') outSay(item);
+      if (pantry.usedUpContainer(item, i) === 'OUT') outSay(item);
     });
   const setCount = (item: PantryItem, count: number): void =>
     act(() => {
-      data.pantry.setCount(item, count);
+      pantry.setCount(item, count);
       if (count <= 0 && (item.count ?? 0) > 0) say(`${item.name} is out.`, { label: 'Add to grocery list', run: () => addToList(item) });
     });
   const holdMenu = (item: PantryItem): void =>
@@ -271,20 +297,21 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
       subtitle: [pantryDetailLine(item), item.note ?? ''].filter((s) => s.trim() !== '').join('\n'),
       options: [
         ...(item.count !== null
-          ? [{ label: 'Use bars instead of a count', onPick: () => act(() => data.pantry.setCounted(item, false)) }]
+          ? [{ label: 'Use bars instead of a count', onPick: () => act(() => pantry.setCounted(item, false)) }]
           : [
               // One container: the whole item's amount, as before. Several: each one's "Used up" (bars set on the row).
               ...(item.containers === null
                 ? PANTRY_AMOUNTS.map(([bars, label]) => ({
                     label: `${pantryBarsGlyphs(bars)}  ${label}`,
-                    onPick: () => act(() => data.pantry.setBars(item, bars)),
+                    onPick: () => act(() => pantry.setBars(item, bars)),
                   }))
                 : amountsOf(item).map((a, i) => ({ label: ContainerWords.usedUp(i, containerBars(a)), onPick: () => usedUp(item, i) }))),
-              { label: ContainerWords.addAnother, onPick: () => act(() => data.pantry.addContainer(item)) },
-              { label: 'Count it (cans, boxes)', onPick: () => act(() => data.pantry.setCounted(item, true)) },
+              { label: ContainerWords.addAnother, onPick: () => act(() => pantry.addContainer(item)) },
+              { label: 'Count it (cans, boxes)', onPick: () => act(() => pantry.setCounted(item, true)) },
             ]),
         { label: 'Edit (name, brand, size, note)', onPick: () => setDialog({ editing: item }) },
         { label: 'Change category', onPick: () => setDialog({ editing: item }) },
+        ...(other !== null ? [{ label: onFamily ? FamilyPantryWords.moveToMine : FamilyPantryWords.moveToFamily, onPick: () => move(item) }] : []),
         { label: 'Remove', onPick: () => remove(item) },
       ],
     });
@@ -315,7 +342,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
         <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
         {/* Todd (2026-12-01): the brand (and size) small under the name, from their own fields; the note is in the hold menu. */}
         {pantryDetailLine(item) !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{pantryDetailLine(item)}</Text>}
-        <BarsCansSwitch item={item} onPick={(cans) => act(() => data.pantry.setCounted(item, cans))} />
+        <BarsCansSwitch item={item} onPick={(cans) => act(() => pantry.setCounted(item, cans))} />
       </View>
       {item.count !== null ? (
         <CountControl item={item} onChange={(n) => setCount(item, n)} />
@@ -329,6 +356,21 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
 
   const body = (): React.ReactNode => {
     if (items === null) return null;
+    // An empty family pantry: start from yours (a copy, with a confirm), or add things with +.
+    if (items.length === 0 && onFamily) {
+      return (
+        <View style={[styles.starterCard, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
+          <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', textAlign: 'center' }} accessibilityRole="header">
+            {FamilyPantryWords.emptyTitle}
+          </Text>
+          <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>{FamilyPantryWords.emptyText}</Text>
+          {mineCount > 0 && <Button label={FamilyPantryWords.copyMine} onPress={copyMine} />}
+          <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }}>
+            <Text style={{ color: t.primary }}>Add things myself</Text>
+          </Pressable>
+        </View>
+      );
+    }
     if (items.length === 0 && !starterDone) {
       return (
         <View style={[styles.starterCard, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
@@ -366,12 +408,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             bold="Probably low:"
             text={`${low.map((it) => it.name.toLowerCase()).join(', ')}. Add to list?`}
             action="Add"
-            onAction={() =>
-              act(() => {
-                data.grocery.addItems(low.map(pantryGroceryItem));
-                say(`Added ${low.length} to your list.`);
-              })
-            }
+            onAction={() => act(() => say(FamilyPantryWords.addedTo(String(low.length), addPantryItemsToList(data, place.side, low.map(pantryGroceryItem)))))}
           />,
         );
       }
@@ -465,6 +502,19 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
           </View>
         }
       />
+      {place.familyId !== null && (
+        <PantrySideToggle
+          side={place.side}
+          familyName={place.familyName ?? FamilyPantryWords.family}
+          onPick={(side) => {
+            if (side === place.side) return;
+            setQuery('');
+            setOpen(new Set());
+            seenIn.current = null;
+            data.pantryPlaces.show(side);
+          }}
+        />
+      )}
       {searching && (
         <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
           <TextInput
@@ -494,7 +544,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             setFixing(null);
             // The normal pantry upsert, so it syncs as any edit does.
             act(() => {
-              data.pantry.upsert(picked.map((m) => ({ ...m.item, category: m.to })));
+              pantry.upsert(picked.map((m) => ({ ...m.item, category: m.to })));
               say(FixCategoriesWords.done(picked.length));
             });
           }}
@@ -511,11 +561,11 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
               if (editing === null) {
                 const fresh = newPantryItem(name, c, bars, pack);
                 const it = fresh === null ? null : editedPantryItem(fresh, fresh.name, c, pack, brand, note) ?? fresh;
-                if (it !== null) data.pantry.upsert([it]);
+                if (it !== null) pantry.upsert([it]);
               } else {
-                const current = data.pantry.all().find((p) => p.id === editing.id) ?? editing;
+                const current = pantry.all().find((p) => p.id === editing.id) ?? editing;
                 const it = editedPantryItem(current, name, c, pack, brand, note);
-                if (it !== null) data.pantry.upsert([it]);
+                if (it !== null) pantry.upsert([it]);
               }
             })
           }

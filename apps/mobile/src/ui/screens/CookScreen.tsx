@@ -148,10 +148,12 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     rateLater.ask(recipe); // the stars are asked for half an hour on, once it has been eaten
     // The cook is logged; a pantry hiccup must not make the cook log it twice.
     try {
-      const uses = data.pantry.drawDown(recipe, factor);
+      // Family pantry (Todd 2026-12-01): drawn from the pantry the Pantry tab shows (Me or Family).
+      const pantry = data.pantryPlaces.current();
+      const uses = pantry.drawDown(recipe, factor);
       if (uses.length > 0) {
-        Alert.alert('Pantry', `Used from your pantry: ${uses.map((u) => u.after.name).join(', ')}`, [
-          { text: 'Undo', onPress: () => data.pantry.undoDraw(uses) },
+        Alert.alert('Pantry', `Used from ${pantry === data.familyPantry ? 'the family pantry' : 'your pantry'}: ${uses.map((u) => u.after.name).join(', ')}`, [
+          { text: 'Undo', onPress: () => pantry.undoDraw(uses) },
           { text: 'Done', style: 'cancel' },
         ]);
       }
