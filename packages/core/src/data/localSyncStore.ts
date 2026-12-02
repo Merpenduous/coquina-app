@@ -75,6 +75,7 @@ export class LocalSyncStore {
           },
         ]);
         this.db.pantry.setCounts([[p.id, p.count]]);
+        this.db.pantry.setContainers([[p.id, p.containers]]);
         return true;
       }
       case 'PLAN': {
@@ -150,6 +151,7 @@ export class LocalSyncStore {
               updatedAt: long('updatedAt'),
               fraction: Number(d['fraction']),
               count: this.db.pantry.countOf(id),
+              containers: this.db.pantry.containersOf(id),
             }),
           ),
         );

@@ -9,6 +9,7 @@ import { DataContainer } from '../../src/data/dataContainer';
 import { withLevel } from '../../src/data/repositories';
 import {
   addScanned,
+  chooseScanContainer,
   addScannedToPantry,
   isProductBarcode,
   OpenFoodFactsLookup,
@@ -396,18 +397,43 @@ describe('barcode scan', () => {
     expect(items.every((i) => i.manual)).toBe(true);
   });
 
-  test('a scan from the Pantry adds a spice full; the same thing again is marked full, not added twice', async () => {
+  test('a scan from the Pantry adds a spice full; the same thing again is another container (or full again), not a second row', async () => {
     const data = DataContainer.inMemory(nodeSql(), nodeSql());
     const lookup = new Lookup({ '0052100004648': 'Ground cumin' });
     expect(await addScannedToPantry(data, lookup, '0052100004648')).toBe('Ground cumin');
     const first = data.pantry.all()[0]!;
     expect(first).toMatchObject({ level: 'FULL', count: null }); // a spice keeps the five bars
     data.pantry.upsert([{ ...first, level: 'LOW' }]);
-    expect(await addScannedToPantry(data, lookup, '0052100004648')).toBe('Ground cumin (full again)');
-    const after = data.pantry.all();
+    // Todd (2026-12-01), "two containers of pepper": another one by default.
+    const again = await scanIntoPantry(data, lookup, '0052100004648');
+    expect(again).toMatchObject({ line: 'Ground cumin (now ×2)', container: 'another', slot: 1 });
+    let after = data.pantry.all();
     expect(after.length).toBe(1);
-    expect(after[0]!.level).toBe('FULL');
+    expect(after[0]).toMatchObject({ level: 'FULL', containers: [0.33, 1] });
+    // The amount step sets only the new container.
+    setScannedAmount(data, again.id, 3, again.slot ?? null);
+    expect(data.pantry.all()[0]).toMatchObject({ containers: [0.33, 0.6] });
+    // "Same one, full again": redone from before, one container, full.
+    const same = chooseScanContainer(data, again, 'same')!;
+    expect(same).toMatchObject({ line: 'Ground cumin (full again)', container: 'same', slot: 0 });
+    after = data.pantry.all();
+    expect(after[0]).toMatchObject({ level: 'FULL', fraction: 1, containers: null });
+    expect(chooseScanContainer(data, same, 'another')).toMatchObject({ line: 'Ground cumin (now ×2)' });
+    expect(data.pantry.all()[0]).toMatchObject({ containers: [0.33, 1] });
+    undoPantryScan(data, same);
+    expect(data.pantry.all()[0]).toMatchObject({ level: 'LOW', containers: null });
     expect(data.grocery.all()).toEqual([]);
+  });
+
+  test('a scan of something out is simply full again (nothing to choose); a counted one is +1', async () => {
+    const data = DataContainer.inMemory(nodeSql(), nodeSql());
+    const lookup = new Lookup({ '0052100004648': 'Ground cumin' });
+    await scanIntoPantry(data, lookup, '0052100004648');
+    data.pantry.setLevel(data.pantry.all()[0]!, 'OUT');
+    const again = await scanIntoPantry(data, lookup, '0052100004648');
+    expect(again.line).toBe('Ground cumin (full again)');
+    expect(again.container).toBeUndefined();
+    expect(data.pantry.all()[0]).toMatchObject({ level: 'FULL', containers: null });
   });
 
   test('every scan starts on bars; switched to cans, each scan of it is one more and it stays cans', async () => {

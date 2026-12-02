@@ -6,6 +6,7 @@ import {
   duplicateGroupKey,
   pantryMergeKey,
   PantryTidy,
+  pantryMergeSummary,
   MutableStateFlow,
   type ApplyResult,
   type BoxTidy,
@@ -24,7 +25,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'reac
 import { useStateFlow } from '../hooks';
 import { Text } from '../typography';
 import { BackBar, Button, RecipeTile } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 
@@ -373,6 +375,7 @@ export function PantryTidyScreen({ data, onBack }: { data: DataContainer; onBack
             >
               <Checkbox checked={on} />
               <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: t.onSurface, fontWeight: '700' }}>{pantryMergeSummary(m)}</Text>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Now</Text>
                 <Text style={{ color: t.onSurfaceVariant }}>{m.items.map(line).join(' + ')}</Text>
                 <Text style={{ color: t.primary, fontSize: 12 }}>After</Text>

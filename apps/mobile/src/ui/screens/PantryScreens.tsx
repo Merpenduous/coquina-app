@@ -1,16 +1,16 @@
-// The Pantry tab (Flutter features/pantry/pantry_screen.dart + can_make_screen.dart; Kotlin ui/pantry/PantryScreen.kt):
-// the pantry by category with level gauges (tap = one bar used, hold = more options), search, "You can make" and its
-// list, "Probably low", the starter card, Undo on remove, the add / edit dialog with the duplicate warning and the
-// package size, and the barcode scanner button. The logic is the core's pantry/pantryScreen.ts.
+// The Pantry tab (Flutter features/pantry/pantry_screen.dart; Kotlin ui/pantry/PantryScreen.kt): the pantry by
+// category with level gauges (tap = one bar used, hold = more options), several containers of one thing with a gauge
+// each (pantry/containers.ts), search, "Probably low", the starter card, Undo on remove, the add / edit dialog with the
+// duplicate warning and the package size, and the barcode scanner button. The logic is the core's
+// pantry/pantryScreen.ts. "You can make" and its list were removed (Todd 2026-12-01: "make 'You can make' go away").
 //
 // Deviations: the category in the dialog is a row of chips instead of a drop-down menu (a menu inside a Modal is
-// awkward on React Native); the hold menu is a bottom sheet (as on the List tab); "You can make" opens over the tab
-// with a back bar instead of as a route.
+// awkward on React Native); the hold menu is a bottom sheet (as on the List tab).
 import {
-  CanMakeRunner,
+  amountsOf,
+  containerBars,
+  ContainerWords,
   editedPantryItem,
-  missingGroceryItems,
-  missingLine,
   newPantryItem,
   PANTRY_CATEGORY_LABELS,
   PANTRY_AMOUNTS,
@@ -22,23 +22,22 @@ import {
   pantryCategoryLabel,
   pantryDuplicateOf,
   pantryGroceryItem,
+  pantryAZ,
+  PantrySortWords,
   pantryView,
   proposedCategoryMoves,
   FixCategoriesWords,
-  WhatCanIMakeRunner,
   type CategoryMove,
   type DataContainer,
   type PantryCategory,
   type PantryItem,
-  type PantryMatch,
-  type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
-import { BackBar, Button, Chip, RecipeTile, TabBar } from '../components';
+import { Button, Chip, TabBar } from '../components';
 import { Icon } from '../icons';
-import { useObserved, useScreenVisible, useStateFlow } from '../hooks';
+import { useObserved, useStateFlow } from '../hooks';
 import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 import { FixCategoriesSheet } from '../FixCategoriesSheet';
@@ -94,7 +93,44 @@ export function LevelGauge({ item }: { item: Pick<PantryItem, 'level' | 'fractio
   );
 }
 
-/** A counted item (cans, boxes, bottles): "×3" with - and +. Nested presses stop the row's own tap. */
+/**
+ * Several containers of one thing (Todd 2026-12-01: "add something that allows for multiple copies of something, with
+ * bars for each item. (say I have two containers of pepper, etc)"): "×2" and one small gauge per container, stacked.
+ * A bar sets that container to that many; the row's own tap still uses a bar of the one in use.
+ */
+export function ContainerGauges({ item, onSet }: { item: PantryItem; onSet: (i: number, bars: number) => void }) {
+  const t = useTheme();
+  const amounts = amountsOf(item);
+  return (
+    <View style={styles.containers}>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '700' }}>{ContainerWords.times(amounts.length)}</Text>
+      <View>
+        {amounts.map((a, i) => {
+          const bars = containerBars(a);
+          return (
+            // Each bar is a press target the height of its gauge row (bar plus padding), so stacked rows don't overlap.
+            <View key={i} style={{ flexDirection: 'row' }} accessibilityLabel={`${ContainerWords.container(i)}: ${pantryAmountLabel(bars)}`}>
+              {Array.from({ length: PANTRY_BARS }, (_, b) => b).map((b) => (
+                <Pressable
+                  key={b}
+                  onPress={() => onSet(i, b + 1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={ContainerWords.setBars(i, b + 1)}
+                  style={styles.containerBarHit}
+                >
+                  <View style={[styles.containerBar, { backgroundColor: b < bars ? t.primary : t.outlineVariant }]} />
+                </Pressable>
+              ))}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** A counted item (cans, boxes, bottles): "×3" with big - and + (Todd 2026-12-01: "give plus and minus buttons to easily
+ * add another of something"). Nested presses stop the row's own tap. Never below none. */
 export function CountControl({ item, onChange }: { item: PantryItem; onChange: (count: number) => void }) {
   const t = useTheme();
   const n = item.count ?? 0;
@@ -104,15 +140,15 @@ export function CountControl({ item, onChange }: { item: PantryItem; onChange: (
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      hitSlop={6}
+      hitSlop={4}
       style={[styles.countButton, { borderColor: t.outlineVariant, opacity: disabled ? 0.4 : 1 }]}
     >
-      <Text style={{ color: t.primary, fontSize: 18, fontWeight: '700', lineHeight: 20 }}>{label}</Text>
+      <Text style={{ color: t.primary, fontSize: 22, fontWeight: '700', lineHeight: 24 }}>{label}</Text>
     </Pressable>
   );
   return (
     <View style={styles.count}>
-      {button('−', `One less ${item.name}`, n - 1, n <= 0)}
+      {button('−', `One less ${item.name}`, Math.max(0, n - 1), n <= 0)}
       <Text style={{ color: n === 0 ? t.error : t.onSurface, fontSize: 16, fontWeight: '700', minWidth: 34, textAlign: 'center' }}>{`×${n}`}</Text>
       {button('+', `One more ${item.name}`, n + 1, false)}
     </View>
@@ -156,17 +192,15 @@ function NoteCard({ bold, text, action, onAction, warn = false }: { bold: string
   );
 }
 
-export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { data: DataContainer; onOpenStarter: () => void; onScan?: () => void; onOpenRecipe?: (id: string) => void }) {
+export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContainer; onOpenStarter: () => void; onScan?: () => void }) {
   const t = useTheme();
   const items = useObserved<PantryItem[] | null>((cb) => data.pantry.observe(cb), null, [data]);
-  const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observeAll(cb), null, [data]);
   const starterDone = useStateFlow(data.settings.starterDone);
+  const sort = useStateFlow(data.settings.pantrySort);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<ReadonlySet<PantryCategory>>(new Set());
   const seenIn = useRef<Map<string, PantryCategory> | null>(null);
-  const [canMake, setCanMake] = useState<Recipe[]>([]);
-  const [showCanMake, setShowCanMake] = useState(false);
   const [snack, setSnack] = useState<Snack | null>(null);
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
   const [dialog, setDialog] = useState<{ editing: PantryItem | null } | null>(null);
@@ -180,12 +214,6 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
       say(CANT_SAVE);
     }
   };
-
-  const runner = useMemo(() => new CanMakeRunner(setCanMake), []);
-  useEffect(() => () => runner.stop(), [runner]);
-  useEffect(() => {
-    if (items !== null && recipes !== null) runner.update(recipes, items);
-  }, [items, recipes, runner]);
 
   const view = useMemo(() => pantryView(items ?? [], query), [items, query]);
   const searchingNow = query.trim() !== '';
@@ -206,8 +234,6 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
     seenIn.current = now;
   }, [view, items, searchingNow]);
 
-  if (showCanMake) return <CanMakeScreen data={data} onBack={() => setShowCanMake(false)} onOpenRecipe={onOpenRecipe} />;
-
   const addToList = (item: PantryItem): void =>
     act(() => {
       data.grocery.addItems([pantryGroceryItem(item)]);
@@ -215,12 +241,21 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
     });
   const cycle = (item: PantryItem): void =>
     act(() => {
-      if (data.pantry.tap(item) === 'OUT') say(`${item.name} is out.`, { label: 'Add to grocery list', run: () => addToList(item) });
+      if (data.pantry.tap(item) === 'OUT') outSay(item);
     });
   const remove = (item: PantryItem): void =>
     act(() => {
       data.pantry.delete(item.id);
       say(`Removed ${item.name}.`, { label: 'Undo', run: () => act(() => data.pantry.upsert([item])) });
+    });
+  const outSay = (item: PantryItem): void => say(`${item.name} is out.`, { label: 'Add to grocery list', run: () => addToList(item) });
+  const setContainer = (item: PantryItem, i: number, bars: number): void =>
+    act(() => {
+      if (data.pantry.setContainerBars(item, i, bars) === 'OUT') outSay(item);
+    });
+  const usedUp = (item: PantryItem, i: number): void =>
+    act(() => {
+      if (data.pantry.usedUpContainer(item, i) === 'OUT') outSay(item);
     });
   const setCount = (item: PantryItem, count: number): void =>
     act(() => {
@@ -234,10 +269,14 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         ...(item.count !== null
           ? [{ label: 'Use bars instead of a count', onPick: () => act(() => data.pantry.setCounted(item, false)) }]
           : [
-              ...PANTRY_AMOUNTS.map(([bars, label]) => ({
-                label: `${pantryBarsGlyphs(bars)}  ${label}`,
-                onPick: () => act(() => data.pantry.setBars(item, bars)),
-              })),
+              // One container: the whole item's amount, as before. Several: each one's "Used up" (bars set on the row).
+              ...(item.containers === null
+                ? PANTRY_AMOUNTS.map(([bars, label]) => ({
+                    label: `${pantryBarsGlyphs(bars)}  ${label}`,
+                    onPick: () => act(() => data.pantry.setBars(item, bars)),
+                  }))
+                : amountsOf(item).map((a, i) => ({ label: ContainerWords.usedUp(i, containerBars(a)), onPick: () => usedUp(item, i) }))),
+              { label: ContainerWords.addAnother, onPick: () => act(() => data.pantry.addContainer(item)) },
               { label: 'Count it (cans, boxes)', onPick: () => act(() => data.pantry.setCounted(item, true)) },
             ]),
         { label: 'Rename', onPick: () => setDialog({ editing: item }) },
@@ -249,6 +288,39 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
     if (searching) setQuery('');
     setSearching(!searching);
   };
+
+  const itemRow = (item: PantryItem): React.ReactNode => (
+    <Pressable
+      key={item.id}
+      onPress={() => cycle(item)}
+      onLongPress={() => holdMenu(item)}
+      accessibilityRole="button"
+      accessibilityLabel={
+        item.count !== null
+          ? `${item.name}, ${item.count} left`
+          : item.containers !== null
+            ? ContainerWords.rowLabel(item.name, amountsOf(item).map(containerBars))
+            : `${item.name}, ${pantryAmountLabel(pantryBars(item))}, ${pantryBars(item)} of ${PANTRY_BARS} bars`
+      }
+      accessibilityHint={
+        item.count !== null ? 'Tap to use one. Hold for more options.' : item.containers !== null ? ContainerWords.rowHint : 'Tap to use a bar. Hold for more options.'
+      }
+      style={[styles.pantryRow, { borderBottomColor: t.outlineVariant }]}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
+        {item.note !== null && item.note.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.note}</Text>}
+        <BarsCansSwitch item={item} onPick={(cans) => act(() => data.pantry.setCounted(item, cans))} />
+      </View>
+      {item.count !== null ? (
+        <CountControl item={item} onChange={(n) => setCount(item, n)} />
+      ) : item.containers !== null ? (
+        <ContainerGauges item={item} onSet={(i, bars) => setContainer(item, i, bars)} />
+      ) : (
+        <LevelGauge item={item} />
+      )}
+    </Pressable>
+  );
 
   const body = (): React.ReactNode => {
     if (items === null) return null;
@@ -280,14 +352,6 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
     }
     const rows: React.ReactNode[] = [];
     if (!searchingNow) {
-      if (canMake.length > 0) {
-        const n = canMake.length;
-        rows.push(
-          <NoteCard key="can" bold={`You can make ${n} recipe${n === 1 ? '' : 's'}`} text={`with what's home, like ${canMake[0]!.title}.`} action="See them" onAction={() => setShowCanMake(true)} />,
-        );
-      } else {
-        rows.push(<NoteCard key="can" bold="What can I make?" text="See the recipes your pantry almost covers." action="See" onAction={() => setShowCanMake(true)} />);
-      }
       if (view.probablyLow.length > 0) {
         const low = view.probablyLow;
         rows.push(
@@ -312,6 +376,19 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         Each time you make a meal, the pantry empties a bit of what it used. Tap an item as you use it up: each tap empties a bar. Hold it for more options.
       </Text>,
     );
+    // Todd (2026-12-01): "sort alphabetically ... (for help putting everything away)": one A-Z list, no headings.
+    rows.push(
+      <View key="sort" style={{ flexDirection: 'row', gap: space.xs, marginBottom: space.sm }} accessibilityRole="radiogroup" accessibilityLabel={PantrySortWords.label}>
+        <Chip label={PantrySortWords.category} selected={sort === 'category'} onPress={() => act(() => data.settings.setPantrySort('category'))} />
+        <Chip label={PantrySortWords.az} selected={sort === 'az'} onPress={() => act(() => data.settings.setPantrySort('az'))} />
+      </View>,
+    );
+    if (sort === 'az') {
+      const az = pantryAZ(items, query);
+      if (az.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
+      for (const item of az) rows.push(itemRow(item));
+      return rows;
+    }
     if (view.groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
     for (const [category, list] of view.groups) {
       const isOpen = searchingNow || open.has(category);
@@ -337,30 +414,7 @@ export function PantryScreen({ data, onOpenStarter, onScan, onOpenRecipe }: { da
         </Pressable>,
       );
       if (!isOpen) continue;
-      for (const item of list) {
-        rows.push(
-          <Pressable
-            key={item.id}
-            onPress={() => cycle(item)}
-            onLongPress={() => holdMenu(item)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              item.count !== null
-                ? `${item.name}, ${item.count} left`
-                : `${item.name}, ${pantryAmountLabel(pantryBars(item))}, ${pantryBars(item)} of ${PANTRY_BARS} bars`
-            }
-            accessibilityHint={item.count !== null ? 'Tap to use one. Hold for more options.' : 'Tap to use a bar. Hold for more options.'}
-            style={[styles.pantryRow, { borderBottomColor: t.outlineVariant }]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
-              {item.note !== null && item.note.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.note}</Text>}
-              <BarsCansSwitch item={item} onPick={(cans) => act(() => data.pantry.setCounted(item, cans))} />
-            </View>
-            {item.count !== null ? <CountControl item={item} onChange={(n) => setCount(item, n)} /> : <LevelGauge item={item} />}
-          </Pressable>,
-        );
-      }
+      for (const item of list) rows.push(itemRow(item));
     }
     return rows;
   };
@@ -537,89 +591,6 @@ function PantryItemDialog({
   );
 }
 
-/** "You can make": ready to cook first, then recipes one or two things short, saying what, with Add to list. */
-export function CanMakeScreen({ data, onBack, onOpenRecipe }: { data: DataContainer; onBack: () => void; onOpenRecipe?: (id: string) => void }) {
-  const t = useTheme();
-  const pantry = useObserved<PantryItem[] | null>((cb) => data.pantry.observe(cb), null, [data]);
-  const recipes = useObserved<Recipe[] | null>((cb) => data.recipes.observeAll(cb), null, [data]);
-  const [state, setState] = useState<{ matches: PantryMatch[]; pantryEmpty: boolean } | null>(null);
-  const [said, setSaid] = useState<Snack | null>(null);
-  const runner = useMemo(() => new WhatCanIMakeRunner((matches, pantryEmpty) => setState({ matches, pantryEmpty })), []);
-  useEffect(() => () => runner.stop(), [runner]);
-  useEffect(() => {
-    if (pantry !== null && recipes !== null) runner.update(recipes, pantry);
-  }, [pantry, recipes, runner]);
-  // Only while on show: under a recipe opened from here, back closes the recipe first.
-  const visible = useScreenVisible();
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onBack, visible]);
-
-  const addMissing = (m: PantryMatch): void => {
-    let text: string;
-    try {
-      const items = missingGroceryItems(m);
-      data.grocery.addItems(items);
-      text = items.length === 1 ? `Added ${m.missing[0]!.toLowerCase()} to your list` : `Added ${items.length} to your list`;
-    } catch {
-      text = "Couldn't add that. Please try again.";
-    }
-    setSaid({ text, action: null, n: Date.now() });
-  };
-
-  const row = (m: PantryMatch, almost: boolean): React.ReactNode => {
-    const r = m.recipe;
-    const sub = !almost ? (m.low.length === 0 ? null : `Running low on ${m.low.map((s) => s.toLowerCase()).join(', ')}`) : missingLine(m.missing);
-    return (
-      <View key={`${almost ? 'a' : 'r'}-${r.id}`} style={[styles.matchRow, { borderBottomColor: t.outlineVariant }]}>
-        <Pressable onPress={() => onOpenRecipe?.(r.id)} accessibilityRole="button" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <RecipeTile recipe={r} size={52} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: t.onSurface, fontSize: 16 }} numberOfLines={2}>
-              {r.title}
-            </Text>
-            {sub !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{sub}</Text>}
-          </View>
-        </Pressable>
-        {almost && (
-          <Pressable onPress={() => addMissing(m)} accessibilityRole="button" accessibilityLabel={`Add what ${r.title} needs to the list`} style={{ padding: space.sm }}>
-            <Icon name="add_shopping_cart_rounded" size={24} color={t.primary} />
-          </Pressable>
-        )}
-      </View>
-    );
-  };
-
-  let content: React.ReactNode;
-  if (state === null) content = <Text style={[styles.muted, { color: t.onSurfaceVariant }]}>Looking through your recipes…</Text>;
-  else if (state.pantryEmpty) content = <Text style={[styles.muted, { color: t.onSurfaceVariant }]}>Add what's in your kitchen to the pantry, and the recipes you can make show here.</Text>;
-  else if (state.matches.length === 0) content = <Text style={[styles.muted, { color: t.onSurfaceVariant }]}>Nothing yet: every recipe needs more than two things the pantry is missing.</Text>;
-  else {
-    const ready = state.matches.filter((m) => m.missing.length === 0);
-    const almost = state.matches.filter((m) => m.missing.length > 0);
-    content = (
-      <>
-        {ready.length > 0 && <Text style={[styles.header, { color: t.onSurfaceVariant }]}>{`READY TO COOK · ${ready.length}`}</Text>}
-        {ready.map((m) => row(m, false))}
-        {almost.length > 0 && <Text style={[styles.header, { color: t.onSurfaceVariant, marginTop: ready.length > 0 ? space.lg : 0 }]}>{`ONE OR TWO THINGS SHORT · ${almost.length}`}</Text>}
-        {almost.map((m) => row(m, true))}
-      </>
-    );
-  }
-  return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="You can make" onBack={onBack} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xl }}>{content}</ScrollView>
-      <SnackLine snack={said} onClose={() => setSaid(null)} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   starterCard: { borderWidth: 1, borderRadius: 16, padding: 24, gap: 12 },
@@ -633,11 +604,13 @@ const styles = StyleSheet.create({
   count: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   typeSwitch: { flexDirection: 'row', gap: 6, marginTop: 4 },
   typePill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
-  countButton: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  // 44 dp plus a 4 dp hitSlop each side: a 52 dp target.
+  countButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  containers: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  containerBarHit: { paddingVertical: 6, paddingHorizontal: 3 },
+  containerBar: { width: 13, height: 14, borderRadius: 2 },
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
   snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
-  header: { fontSize: 13, fontWeight: '700', paddingVertical: space.sm },
-  matchRow: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
 });

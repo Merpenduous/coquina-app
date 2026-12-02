@@ -15,6 +15,7 @@ import type { MealSlot } from '../model/models';
 import type { UnitSystem } from '../model/units';
 import { MEAL_SLOTS } from '../model/plan';
 import { LibrarySorts, type LibrarySort } from '../search/libraryFilters';
+import type { PantrySort } from '../pantry/pantryScreen';
 import { RecipeFilters, type RecipeFilter } from '../search/recipeSearch';
 import { decodePreferences, encodePreferences, pref, PreferencesCorruptionError, type PreferenceValue } from './preferencesProto';
 
@@ -101,6 +102,7 @@ export const SettingsKeys = {
   photoBackupAnyNetwork: 'photo_backup_any_network',
   photoBackupTold: 'photo_backup_told',
   librarySort: 'library_sort',
+  pantrySort: 'pantry_sort',
   fillFavoritePercent: 'fill_favorite_percent',
   fillSlots: 'fill_slots',
   fillMixed: 'fill_mixed',
@@ -276,6 +278,11 @@ export class SettingsStore {
   /** Todd's change (1.0.2): how the recipe box is sorted. Default recent. */
   readonly librarySort = this.view<LibrarySort>((p) => LibrarySorts.fromWire(PrefRead.string(p, SettingsKeys.librarySort)));
   setLibrarySort = (sort: LibrarySort): void => this.put(SettingsKeys.librarySort, pref.string(LibrarySorts.wire(sort)));
+
+  /** Todd (2026-12-01): "add a 'sort alphabetically' ... (for help putting everything away)". The Pantry tab's order on
+   * this phone: by category (the default) or A-Z. */
+  readonly pantrySort = this.view<PantrySort>((p) => (PrefRead.string(p, SettingsKeys.pantrySort) === 'az' ? 'az' : 'category'));
+  setPantrySort = (sort: PantrySort): void => this.put(SettingsKeys.pantrySort, pref.string(sort));
 
   /** Todd's change (1.0.7): the Fill my week slider, 0 (all new) .. 100 (all favorites). Default 50. */
   readonly fillFavoritePercent = this.view((p) => clamp(PrefRead.integer(p, SettingsKeys.fillFavoritePercent) ?? 50, 0, 100));

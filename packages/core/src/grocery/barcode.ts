@@ -7,9 +7,17 @@
 // app User-Agent. Not found or offline: the item goes on as "Item <code>" for the person to rename.
 import type { DataContainer } from '../data/dataContainer';
 import { FileText, type FilePort } from '../data/filePort';
-import { withLevel } from '../data/repositories';
 import { pantryItem, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { withFraction } from '../pantry/draw';
+import {
+  amountsOf,
+  asksContainerChoice,
+  defaultScanChoice,
+  scanAgain,
+  scannedSlot,
+  setContainerBars,
+  type ScanContainerChoice,
+} from '../pantry/containers';
 import { SpiceStarter } from '../pantry/logic';
 import { PANTRY_CATEGORY_LABELS } from '../pantry/pantryScreen';
 import { PantryPackage } from '../pantry/package';
@@ -207,6 +215,29 @@ export interface PantryScan {
   readonly before: PantryItem | null;
   /** Counted (a can, a box): the scan added one, and there is no "how much" to ask. */
   readonly counted: boolean;
+  /**
+   * Something already on bars, scanned again (Todd 2026-12-01, "two containers of pepper"): what the scan did, which the
+   * scanner lets the person switch (chooseScanContainer). Absent when there is nothing to choose.
+   */
+  readonly container?: ScanContainerChoice;
+  /** The container the amount bars set (setScannedAmount); absent = the whole item. */
+  readonly slot?: number;
+}
+
+/** "Pepper (now ×2)" / "Pepper (full again)". */
+function scanAgainLine(name: string, before: PantryItem, choice: ScanContainerChoice): string {
+  return choice === 'another' && asksContainerChoice(before) ? `${name} (now ×${amountsOf(before).length + 1})` : `${name} (full again)`;
+}
+
+/** The scanner's "Another one" / "Same one, full again" for the last scan; the item is redone from how it was before. */
+export function chooseScanContainer(data: DataContainer, scan: PantryScan, choice: ScanContainerChoice): PantryScan | null {
+  const before = scan.before;
+  if (before === null || scan.container === undefined || !asksContainerChoice(before)) return null;
+  const current = data.pantry.all().find((p) => p.id === scan.id);
+  if (current === undefined) return null;
+  const again = scanAgain(before, choice);
+  data.pantry.upsert([{ ...again, name: current.name, category: current.category, note: current.note }]);
+  return { ...scan, container: choice, slot: scannedSlot(before, choice), line: scanAgainLine(scan.name, before, choice) };
 }
 
 /**
@@ -241,8 +272,12 @@ function pantryAdd(data: DataContainer, product: BarcodeProduct | null, code: st
       data.pantry.upsert([{ ...more, usesSinceRestock: 0, note }]);
       return { line: `${same.name} (${more.count})`, id: same.id, name: same.name, brand, known, before: same, counted: true };
     }
-    data.pantry.upsert([{ ...withLevel(same, 'FULL'), usesSinceRestock: 0, note }]);
-    return { line: `${same.name} (full again)`, id: same.id, name: same.name, brand, known, before: same, counted: false };
+    // Todd (2026-12-01): "two containers of pepper". On bars, another container by default (the safer one: nothing is
+    // lost); the scanner offers "Same one, full again". One that is out is simply full again.
+    const choice = defaultScanChoice(same);
+    data.pantry.upsert([{ ...scanAgain(same, choice), note }]);
+    const asks = asksContainerChoice(same) ? { container: choice, slot: scannedSlot(same, choice) } : {};
+    return { line: scanAgainLine(same.name, same, choice), id: same.id, name: same.name, brand, known, before: same, counted: false, ...asks };
   }
   const id = newId();
   const counted = scansCounted(category);
@@ -439,10 +474,13 @@ export const addScannedToPantry = async (data: DataContainer, lookup: BarcodeLoo
   (await scanIntoPantry(data, lookup, code)).line;
 
 /** Todd's change (1.0.44): bars 1..5 = a fifth of the package each (5 = full). */
-export function setScannedAmount(data: DataContainer, id: string, bars: number): void {
+export function setScannedAmount(data: DataContainer, id: string, bars: number, slot: number | null = null): void {
   const item: PantryItem | undefined = data.pantry.all().find((p) => p.id === id);
   if (item === undefined) return;
-  data.pantry.upsert([withFraction(item, Math.min(Math.max(bars, 1), 5) / 5)]);
+  const b = Math.min(Math.max(bars, 1), 5);
+  // Several containers (2026-12-01): only the container just scanned.
+  if (slot !== null && item.containers !== null) data.pantry.upsert([setContainerBars(item, slot, b)]);
+  else data.pantry.upsert([withFraction(item, b / 5)]);
 }
 
 export const ScanWords = {
@@ -461,6 +499,15 @@ export const ScanWords = {
   markThenDone: 'Tap how much is left (it starts full), then Done.',
   countedDone: 'Counted. Tap Done for the next item.',
   countInstead: (n: number): string => `Count as cans / boxes instead (×${n})`,
+  // Todd (2026-12-01): "two containers of pepper": scanning something already on bars.
+  anotherOne: (n: number): string => `Another one (now ×${n})`,
+  sameOne: 'Same one, full again',
+  // Todd (2026-12-01): "when doing cans/boxes - give plus and minus buttons to easily add another of something".
+  howMany: (name: string): string => `How many ${name}?`,
+  oneLess: (name: string): string => `One less ${name}`,
+  oneMore: (name: string): string => `One more ${name}`,
+  outAddToList: 'Out. Add to grocery list',
+  addedToList: (name: string): string => `Added ${name} to your list.`,
   ready: 'Ready: point at a barcode',
   readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',

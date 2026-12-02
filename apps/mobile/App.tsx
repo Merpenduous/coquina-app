@@ -629,7 +629,7 @@ export default function App() {
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} />;
       case 'Pantry':
-        return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} onOpenRecipe={setRecipeId} />;
+        return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} />;
       case 'List':
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':

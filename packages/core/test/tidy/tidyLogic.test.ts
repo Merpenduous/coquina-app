@@ -260,7 +260,8 @@ test('pantry_mergesPluralsCaseAndOrderKeepingTheFuller', () => {
   ]);
   expect(m).toHaveLength(2);
   const egg = m.find((it) => pantryMergeKey(it) === 'x|y')!.merged;
-  expect(egg.fraction).toBeCloseTo(0.9, 9);
+  // Todd (2026-12-01): duplicates become containers, each keeping its own amount (no longer only the fuller one).
+  expect(egg.containers).toEqual([0.2, 0.9]);
   expect(egg.level).toBe('FULL');
   expect(egg.note).toBe('Use by Thu');
   const paprika = m.find((it) => pantryMergeKey(it) !== 'x|y')!;

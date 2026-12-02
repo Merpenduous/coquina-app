@@ -256,6 +256,16 @@ export class SyncOutboxWriter {
     if (u === null) return;
     let changed = FieldMerge.diff(before, after);
     if (before === null) changed = without(changed, SyncMappers.PHOTO_REF);
+    // Several containers (2026-12-01): `containers` always goes with the level and fraction it was written with, so
+    // the three carry one stamp and a later level from an older phone is told apart (pantry/containers.ts).
+    if (c === 'PANTRY' && changed.has('containers')) {
+      const m = new Map(changed);
+      for (const k of ['level', 'fraction']) {
+        const v = after.get(k);
+        if (v !== undefined) m.set(k, v);
+      }
+      changed = m;
+    }
     if (changed.size === 0) return;
     const to = this.neverSentOwner(c, docId, u) ?? u;
     this.enqueue(SyncCollections.pathFor(c, to, this.familyId?.() ?? null), docId, changed, at, to);

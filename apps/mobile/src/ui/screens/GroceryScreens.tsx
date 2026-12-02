@@ -25,6 +25,9 @@ import {
   isStepShopChain,
   isProductBarcode,
   LabelRead,
+  amountsOf,
+  chooseScanContainer,
+  pantryGroceryItem,
   spokenNameSuggestions,
   VoicePack,
   nameFromLabel,
@@ -47,6 +50,7 @@ import {
   type GroceryUiState,
   type SayTrouble,
   type ScanResult,
+  type ScanContainerChoice,
   type ScanTarget,
   type StepShopChain,
   type StoreBookFile,
@@ -1074,7 +1078,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const markAmount = (n: number): void => {
     if (last === null || !('pantry' in last)) return;
     setBars(n);
-    setScannedAmount(data, last.pantry.id, n);
+    setScannedAmount(data, last.pantry.id, n, last.pantry.slot ?? null);
     setNeedsAmount(false);
   };
 
@@ -1220,6 +1224,41 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
 
   const lastPantry = last !== null && 'pantry' in last ? last.pantry : null;
   const reading = naming?.phase === 'reading';
+
+  /** Todd (2026-12-01, "two containers of pepper"): the last scan was another container or the same one full again. */
+  const chooseContainer = (choice: ScanContainerChoice): void => {
+    if (lastPantry === null || lastPantry.container === choice) return;
+    const now = chooseScanContainer(data, lastPantry, choice);
+    if (now === null) return;
+    setAdded((a) => a.map((l) => (l === lastPantry.line ? now.line : l)));
+    setLast({ pantry: now });
+    setBars(5);
+    setNeedsAmount(true);
+    showFlash(now.line);
+  };
+  // Todd (2026-12-01): "when doing cans/boxes - give plus and minus buttons to easily add another of something".
+  const scannedCount = useMemo(
+    () => (lastPantry !== null && lastPantry.counted ? (data.pantry.all().find((p) => p.id === lastPantry.id)?.count ?? null) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [last, data],
+  );
+  const setScannedCount = (n: number): void => {
+    if (lastPantry === null) return;
+    const item = data.pantry.all().find((p) => p.id === lastPantry.id);
+    if (item === undefined) return;
+    const count = Math.max(0, n);
+    data.pantry.setCount(item, count);
+    const line = `${lastPantry.name} (${count})`;
+    setAdded((a) => a.map((l) => (l === lastPantry.line ? line : l)));
+    setLast({ pantry: { ...lastPantry, line } });
+  };
+  const scannedToList = (): void => {
+    if (lastPantry === null) return;
+    const item = data.pantry.all().find((p) => p.id === lastPantry.id);
+    if (item === undefined) return;
+    data.grocery.addItems([pantryGroceryItem(item)]);
+    showFlash(ScanWords.addedToList(item.name));
+  };
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -1382,6 +1421,30 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         )}
         {lastPantry !== null && pending && !lastPantry.counted && (
           <>
+            {lastPantry.container !== undefined && lastPantry.before !== null && (
+              // Todd (2026-12-01): "two containers of pepper". One tap; "Another one" is already done (nothing is lost).
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                {(
+                  [
+                    ['another', ScanWords.anotherOne(amountsOf(lastPantry.before).length + 1)],
+                    ['same', ScanWords.sameOne],
+                  ] as const
+                ).map(([choice, label]) => {
+                  const on = lastPantry.container === choice;
+                  return (
+                    <Pressable
+                      key={choice}
+                      onPress={() => chooseContainer(choice)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      style={{ borderWidth: 1, borderColor: on ? t.primary : t.outlineVariant, backgroundColor: on ? t.primaryContainer : 'transparent', borderRadius: 999, paddingHorizontal: space.md, minHeight: 40, justifyContent: 'center' }}
+                    >
+                      <Text style={{ color: on ? t.onPrimaryContainer : t.onSurface, fontWeight: on ? '700' : '500' }}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
             {/* Everything starts on bars; the same thing scanned again is when a count makes sense. */}
             <Pressable
               onPress={() => {
@@ -1419,7 +1482,41 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
             {needsAmount && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.markThenDone}</Text>}
           </>
         )}
-        {lastPantry !== null && pending && lastPantry.counted && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.countedDone}</Text>}
+        {lastPantry !== null && pending && lastPantry.counted && (
+          <>
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>{ScanWords.howMany(lastPantry.name)}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              {(
+                [
+                  ['−', ScanWords.oneLess(lastPantry.name), (scannedCount ?? 0) - 1, (scannedCount ?? 0) <= 0],
+                  ['+', ScanWords.oneMore(lastPantry.name), (scannedCount ?? 0) + 1, false],
+                ] as const
+              ).map(([sign, a11y, next, off], k) => (
+                <Fragment key={sign}>
+                  {k === 1 && (
+                    <Text style={{ color: scannedCount === 0 ? t.error : t.onSurface, fontSize: 22, fontWeight: '800', minWidth: 48, textAlign: 'center' }}>{`×${scannedCount ?? 0}`}</Text>
+                  )}
+                  <Pressable
+                    onPress={() => setScannedCount(next)}
+                    disabled={off}
+                    accessibilityRole="button"
+                    accessibilityLabel={a11y}
+                    style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: t.outlineVariant, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.4 : 1 }}
+                  >
+                    <Text style={{ color: t.primary, fontSize: 24, fontWeight: '700', lineHeight: 26 }}>{sign}</Text>
+                  </Pressable>
+                </Fragment>
+              ))}
+            </View>
+            {scannedCount === 0 ? (
+              <Pressable onPress={scannedToList} accessibilityRole="button" style={{ alignSelf: 'flex-start', paddingVertical: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.outAddToList}</Text>
+              </Pressable>
+            ) : (
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{ScanWords.countedDone}</Text>
+            )}
+          </>
+        )}
         {pending && <Button label={ScanWords.done} onPress={finishPantryItem} />}
         {!continuous && held && !nameWaiting && !pending && <Button label={ScanWords.scanAnother} onPress={() => setHeld(false)} />}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>

@@ -109,7 +109,7 @@ describe('scanner flow', () => {
     const names = new BarcodeNames();
     await scanItem(data, new Named('Bush Beans Baked'), names, 'pantry', CODE);
     const again = await scanItem(data, new Named('Bush Beans Baked'), names, 'pantry', CODE);
-    expect(again).toMatchObject({ pantry: { line: 'Bush Beans Baked (full again)' } });
-    expect(nameScan(data, names, CODE, again, 'Bush Beans Baked', 'Baked beans')).toMatchObject({ pantry: { line: 'Baked beans (full again)' } });
+    expect(again).toMatchObject({ pantry: { line: 'Bush Beans Baked (now ×2)' } });
+    expect(nameScan(data, names, CODE, again, 'Bush Beans Baked', 'Baked beans')).toMatchObject({ pantry: { line: 'Baked beans (now ×2)' } });
   });
 });

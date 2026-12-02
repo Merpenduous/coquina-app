@@ -137,6 +137,15 @@ export interface PantryItem {
    * ignore; level and fraction follow it (see withCount), and `level` wins when the two disagree.
    */
   readonly count: number | null;
+  /**
+   * Todd (2026-12-01): "add something that allows for multiple copies of something, with bars for each item. (say I
+   * have two containers of pepper, etc)". The amount left in each container, 0.0..1.0 (fifths when set by bars), for a
+   * bars item with two or more; null = one container, which is everything before 2026-12-01. level and fraction then
+   * hold the overall amount (pantry/containers.ts), so older phones, the website and every "do I have it" check read
+   * it right. Synced as an optional `containers` field that older phones ignore; on the phone it lives in its own
+   * table, pantry_containers. Never set by hand: see withContainers.
+   */
+  readonly containers: readonly number[] | null;
 }
 
 export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem, 'id' | 'name'>> = {}): PantryItem {
@@ -150,6 +159,7 @@ export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem,
     updatedAt: f.updatedAt ?? 0,
     fraction: f.fraction ?? topFraction(level),
     count: f.count ?? null,
+    containers: f.containers ?? null,
   };
 }
 
@@ -166,17 +176,20 @@ export const clampCount = (n: number): number => (Number.isFinite(n) ? Math.min(
 export function withCount(p: PantryItem, n: number): PantryItem {
   const count = clampCount(n);
   const level = levelOfCount(count);
-  return { ...p, count, level, fraction: topFraction(level) };
+  return { ...p, count, level, fraction: topFraction(level), containers: null };
 }
 
-/** "Count it": one if there is any, none if it is out. */
-export const toCounted = (p: PantryItem): PantryItem => (p.count !== null ? p : withCount(p, p.level === 'OUT' ? 0 : 1));
+/** "Count it": one if there is any, none if it is out; several containers (2026-12-01) count one each. */
+export const toCounted = (p: PantryItem): PantryItem =>
+  p.count !== null ? p : withCount(p, p.level === 'OUT' ? 0 : p.containers !== null && p.containers.length > 1 ? p.containers.length : 1);
 
-/** "Use bars": back to the five bars, a full container if there were any. */
+/** "Use bars": back to the five bars, a full container if there were any; two or more cans become that many full
+ * containers (Todd 2026-12-01, "two containers of pepper"), at most 20 (MAX_CONTAINERS in pantry/containers.ts). */
 export function toBars(p: PantryItem): PantryItem {
   if (p.count === null) return p;
+  if (p.count >= 2) return { ...p, count: null, level: 'FULL', fraction: 1.0, containers: Array.from({ length: Math.min(p.count, 20) }, () => 1.0) };
   const level: PantryLevel = p.count > 0 ? 'FULL' : 'OUT';
-  return { ...p, count: null, level, fraction: topFraction(level) };
+  return { ...p, count: null, level, fraction: topFraction(level), containers: null };
 }
 
 export const pantryItemToString = (p: PantryItem): string =>
@@ -420,7 +433,21 @@ export function pantryItemFromJson(v: unknown): PantryItem {
     updatedAt: opt(j, 'updatedAt', int, () => 0),
     fraction: opt(j, 'fraction', dbl, () => topFraction(level)),
     count: nul(j, 'count', int),
+    containers: containersOf(j['containers']),
   });
+}
+
+/** The synced `containers` (2026-12-01), read leniently: anything but a list of numbers is one container (null), so a
+ * bad value never makes the whole item unreadable. */
+function containersOf(v: unknown): number[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: number[] = [];
+  for (const x of v) {
+    const n = x instanceof KDouble ? x.value : x;
+    if (typeof n !== 'number' || !Number.isFinite(n)) return null;
+    out.push(n);
+  }
+  return out;
 }
 
 export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
@@ -435,6 +462,8 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   if (d || !kotlinDoubleEquals(p.fraction, topFraction(p.level))) out['fraction'] = new KDouble(p.fraction);
   // Only when counted, even with defaults: a bars item's document (and the Kotlin-exact JSON) stays as it was.
   if (p.count !== null) out['count'] = p.count;
+  // Only with two or more containers (2026-12-01), as count: a one-container item's document stays as it was.
+  if (p.containers !== null) out['containers'] = p.containers.map((f) => new KDouble(f));
   return out;
 }
 

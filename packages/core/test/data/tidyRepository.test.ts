@@ -143,7 +143,8 @@ test('pantry: merge, undo and stale', () => {
   const review = PantryTidy.merges(c.pantry.all());
   const r = c.tidy.mergePantry(review);
   expect(r.changed).toBe(1);
-  expect(c.pantry.all().map((it) => it.fraction)).toEqual([0.9]);
+  // Todd (2026-12-01): one item with a container per row.
+  expect(c.pantry.all().map((it) => [...(it.containers ?? [])].sort())).toEqual([[0.2, 0.9]]);
   expect(c.tidy.undo(r.batchId!).leftAlone).toBe(0);
   expect(Object.fromEntries(c.pantry.all().map((it) => [it.id, it.fraction]))).toEqual({ a: 0.2, b: 0.9 });
   // Someone used an egg since the review: nothing is merged.

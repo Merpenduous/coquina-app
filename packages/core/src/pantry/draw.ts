@@ -16,6 +16,7 @@ import {
 } from '../model/models';
 import { MEASURE_UNITS, type Ingredient } from '../model/units';
 import { UnitConverter } from '../units/units';
+import { drainContainers, reconcileContainers } from './containers';
 import { SpiceStarter } from './logic';
 import { dropChilePepper, PantryNames } from './names';
 import { PantryPackage } from './package';
@@ -78,18 +79,21 @@ export function reconciled(p: PantryItem): PantryItem {
     if (levelOfCount(count) !== p.level) count = p.level === 'OUT' ? 0 : p.level === 'FULL' ? Math.max(2, count) : 1;
     const level = levelOfCount(count);
     const fraction = topFraction(level);
-    return count === p.count && level === p.level && fraction === p.fraction ? p : { ...p, count, level, fraction };
+    return count === p.count && level === p.level && fraction === p.fraction && p.containers === null ? p : { ...p, count, level, fraction, containers: null };
   }
   const f = clampFraction(p.fraction);
-  if (levelOfFraction(f) !== p.level) return { ...p, fraction: topFraction(p.level) };
-  if (f !== p.fraction) return { ...p, fraction: f };
-  return p;
+  let q = p;
+  if (levelOfFraction(f) !== p.level) q = { ...p, fraction: topFraction(p.level) };
+  else if (f !== p.fraction) q = { ...p, fraction: f };
+  // Several containers (2026-12-01): level and fraction are the overall amount; an older phone's change goes into them.
+  return q.containers === null ? q : reconcileContainers(q);
 }
 
-/** Sets the amount left; level follows. A counted item goes back to the bars (the amount is of one container). */
+/** Sets the amount left; level follows. A counted item goes back to the bars (the amount is of one container), and so
+ * does an item with several containers (one container at that amount; setContainerBars sets one of several). */
 export function withFraction(p: PantryItem, value: number): PantryItem {
   const f = clampFraction(value);
-  return { ...p, fraction: f, level: levelOfFraction(f), count: null };
+  return { ...p, fraction: f, level: levelOfFraction(f), count: null, containers: null };
 }
 
 // ------------------------------------------------------------------------------------------------ PantryMatcher
@@ -306,7 +310,13 @@ export const PantryDraw = {
       const current = reconciled(before);
       const take = Math.min(amount, rates.capPerMake) + (exact.get(id) ?? 0.0);
       // A counted item (a can, a box) is not drained by the teaspoon; only its use count moves.
-      const after = take > 0 && current.fraction > 0 && current.count === null ? withFraction(current, current.fraction - take) : current;
+      // Several containers (2026-12-01): the one in use is drained first, then the next.
+      const after =
+        take > 0 && current.fraction > 0 && current.count === null
+          ? current.containers !== null
+            ? drainContainers(current, take)
+            : withFraction(current, current.fraction - take)
+          : current;
       out.push({ before, after: { ...after, usesSinceRestock: (before.usesSinceRestock + 1) | 0, updatedAt: now } });
     }
     return out;

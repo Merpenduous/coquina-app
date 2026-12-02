@@ -1,12 +1,10 @@
-// Twins of coquina_flutter test/features/pantry/can_make_test.dart (missingLine, the ready / almost split),
-// test/features/library/fable_pass_test.dart (pantryDuplicateOf) and the PantryController behaviour its screen tests
-// lean on: grouping, search, probably low, edit with the package size, the latest-wins "You can make".
+// Twins of coquina_flutter test/features/library/fable_pass_test.dart (pantryDuplicateOf) and the PantryController
+// behaviour its screen tests lean on: grouping, search, probably low, edit with the package size, the missing line.
+// The pantry's latest-wins "You can make" runners went with the card (Todd 2026-12-01: "make 'You can make' go away").
 import { describe, expect, test } from 'vitest';
-import { ingredient } from '../../src/model/units';
 import { barsFraction, levelOfFraction, pantryBars, pantryItem, recipe, type PantryLevel } from '../../src/model/models';
 import { PantryPackage } from '../../src/pantry/package';
 import {
-  CanMakeRunner,
   editedPantryItem,
   missingGroceryItems,
   missingLine,
@@ -15,10 +13,11 @@ import {
   pantryAmountLabel,
   pantryBarsGlyphs,
   pantryGroceryItem,
+  pantryAZ,
+  pantrySortKey,
   pantryView,
   proposedCategoryMoves,
   FixCategoriesWords,
-  WhatCanIMakeRunner,
 } from '../../src/pantry/pantryScreen';
 import { SpiceStarter } from '../../src/pantry/logic';
 import { pantryDuplicateOf } from '../../src/grocery/groceryList';
@@ -101,39 +100,6 @@ describe('add and edit', () => {
   });
 });
 
-describe('the latest-wins runners', () => {
-  const pancakes = recipe('p', 'Pancakes', { ingredients: [ingredient('Flour'), ingredient('Eggs'), ingredient('Milk')] });
-  const crepes = recipe('c', 'Crepes', { ingredients: [ingredient('Flour'), ingredient('Eggs'), ingredient('Butter')] });
-  const pantry = [pantryItem('1', 'Flour'), pantryItem('2', 'Eggs'), pantryItem('3', 'Milk', { level: 'LOW' })];
-
-  test('canMake: a newer pantry drops the older answer; the same names and levels start nothing', () => {
-    const queued: (() => void)[] = [];
-    const seen: string[][] = [];
-    const r = new CanMakeRunner((m) => seen.push(m.map((x) => x.title)), (f) => queued.push(f));
-    const box = [pancakes, crepes];
-    r.update(box, pantry);
-    r.update(box, [...pantry, pantryItem('4', 'Butter')]);
-    expect(queued).toHaveLength(2);
-    queued.forEach((f) => f());
-    expect(seen).toEqual([['Pancakes', 'Crepes']]);
-    r.update(box, [...pantry, { ...pantryItem('4', 'Butter'), note: 'a note changes nothing' }]);
-    expect(queued).toHaveLength(2);
-    r.update(box, []);
-    expect(seen.at(-1)).toEqual([]);
-  });
-
-  test('what can I make: ready first, then one or two short', () => {
-    const queued: (() => void)[] = [];
-    let got: { ready: string[]; almost: string[] } | null = null;
-    const r = new WhatCanIMakeRunner((m) => {
-      got = { ready: m.filter((x) => x.missing.length === 0).map((x) => x.recipe.title), almost: m.filter((x) => x.missing.length > 0).map((x) => x.recipe.title) };
-    }, (f) => queued.push(f));
-    r.update([crepes, pancakes], pantry);
-    queued.forEach((f) => f());
-    expect(got).toEqual({ ready: ['Pancakes'], almost: ['Crepes'] });
-  });
-});
-
 describe('five-bar gauge', () => {
   test('old 3-step values read proportionally; a draw shows as bars; out is 0 and nothing else is', () => {
     expect(['FULL', 'HALF', 'LOW', 'OUT'].map((level) => pantryBars(pantryItem('x', 'x', { level: level as PantryLevel })))).toEqual([5, 3, 2, 0]);
@@ -151,6 +117,25 @@ describe('five-bar gauge', () => {
     expect([5, 4, 3, 2, 1, 0].map((b) => levelOfFraction(barsFraction(b)))).toEqual(['FULL', 'FULL', 'HALF', 'HALF', 'LOW', 'OUT']);
     expect(pantryBarsGlyphs(3)).toBe('▮▮▮▯▯');
     expect(pantryAmountLabel(0)).toBe('Out');
+  });
+});
+
+describe('A-Z (Todd 2026-12-01: "sort alphabetically ... for help putting everything away")', () => {
+  test('one list by product name: case, accents and a leading "the" ignored; the search still filters', () => {
+    const items = ['the Spice Hunter Sage', 'cumin', 'Éclair filling', 'Basil', 'apple cider vinegar', 'Thyme', 'theobroma cocoa'].map((n, i) =>
+      pantryItem(String(i), n, { category: i % 2 === 0 ? 'SPICES' : 'BAKING' }),
+    );
+    expect(pantryAZ(items, '').map((p) => p.name)).toEqual([
+      'apple cider vinegar',
+      'Basil',
+      'cumin',
+      'Éclair filling',
+      'the Spice Hunter Sage',
+      'theobroma cocoa',
+      'Thyme',
+    ]);
+    expect(pantryAZ(items, 'th').map((p) => p.name)).toEqual(['the Spice Hunter Sage', 'theobroma cocoa', 'Thyme']);
+    expect(pantrySortKey('  The   Éclair ')).toBe('eclair');
   });
 });
 
