@@ -38,8 +38,7 @@ import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { undoText } from './TidyScreens';
-
+import { undoText } from './TidyScreens';
 import { Checkbox } from '../faces';
 import { Icon } from '../icons';
 
