@@ -8,15 +8,16 @@
 //
 // Runner: background jobs are not part of this app yet, so a pass runs while the app is in the front (on Wi-Fi unless
 // "use mobile data" is on), retrying with backoff, in stretches of 25 s, and again when the app comes back.
-import { PhotoUpload, type FilePort, type PhotoBackupScheduler, type PhotoEncoder } from '@coquina/core';
+import { PHOTO_UPLOAD, PhotoUpload, type FilePort, type PhotoBackupScheduler, type PhotoEncoder } from '@coquina/core';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { getNetworkStateAsync, NetworkStateType } from 'expo-network';
 import { AppState } from 'react-native';
 
-const SIDES = [1600, 1280, 1024, 800];
-const QUALITIES = [0.82, 0.74, 0.66, 0.58];
-const TARGET_BYTES = 150 * 1024;
-const MAX_BYTES = 400 * 1024;
+// The same limits as the website's upload (core photoSizes.ts PHOTO_UPLOAD; unchanged numbers).
+const SIDES = PHOTO_UPLOAD.sides;
+const QUALITIES = PHOTO_UPLOAD.qualities;
+const TARGET_BYTES = PHOTO_UPLOAD.targetBytes;
+const MAX_BYTES = PHOTO_UPLOAD.maxBytes;
 
 export function jpegPhotoEncoder(files: FilePort): PhotoEncoder {
   return async (path) => {

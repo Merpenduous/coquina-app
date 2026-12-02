@@ -30,6 +30,7 @@ import {
   type FamilyService,
   type FoodCourt,
   MutableStateFlow,
+  photoSizeForUse,
   type Recipe,
   type Verdict,
 } from '@coquina/core';
@@ -261,7 +262,8 @@ function RateCard({ card, onOpen, large }: { card: CourtCard; onOpen: () => void
 /** The recipe's photo, filling its panel (cropped to it), or a tinted panel of the same size when it has none. */
 function CardPhoto({ recipe }: { recipe: Recipe }) {
   const t = useTheme();
-  const src = useRecipePhoto(recipe);
+  // Rate's card fills most of the screen: the medium thumbnail (768 px), not the small one, which would look blurry.
+  const src = useRecipePhoto(recipe, photoSizeForUse('rate'));
   if (src !== null) return <Image source={src} resizeMode="cover" resizeMethod="resize" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />;
   return (
     <View style={[StyleSheet.absoluteFill, styles.placeholder, { backgroundColor: t.primaryContainer }]}>
