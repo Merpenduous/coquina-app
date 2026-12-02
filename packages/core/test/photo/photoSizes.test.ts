@@ -3,7 +3,7 @@
 import { expect, test } from 'vitest';
 import {
   isPhotoImage, isThumbPath, PHOTO_SIZE_FOR_USE, PHOTO_THUMB_PX, PHOTO_UPLOAD, photoPathFor, photoRefFor, photoSizeForPixels,
-  photoSizeForUse, photoSizesFrom, photoSrcset,
+  photoSizeForUse, photoSizesBelow, photoSizesFrom, photoSrcset,
 } from '../../src/photo/photoSizes';
 
 const H = '0123456789abcdef0123456789abcdef';
@@ -39,6 +39,12 @@ test('what will do for a size: it, then the larger ones', () => {
   expect(photoSizesFrom('small')).toEqual(['small', 'medium', 'original']);
   expect(photoSizesFrom('medium')).toEqual(['medium', 'original']);
   expect(photoSizesFrom('original')).toEqual(['original']);
+});
+
+test('what may stand in while a size loads: the smaller ones, largest first', () => {
+  expect(photoSizesBelow('small')).toEqual([]);
+  expect(photoSizesBelow('medium')).toEqual(['small']);
+  expect(photoSizesBelow('original')).toEqual(['medium', 'small']);
 });
 
 test('thumbnail paths sit beside the original, for recipe, cook and family box photos only', () => {

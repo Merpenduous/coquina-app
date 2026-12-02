@@ -3,6 +3,7 @@
 // (aiRequest / getQuota behind the consent gate). Started once the data is open; sync follows the app to the front
 // and back (start / stop).
 import { reportCallFailure, startCrashReports } from './crashReports';
+import { startAppCheck } from './appCheck';
 import { diagnosticVersion } from './runningVersion';
 import {
   PlanFollow,
@@ -190,6 +191,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   } catch {
     return null; // no Firebase in this build: everything stays on the phone
   }
+  startAppCheck(); // before the first Firestore / Functions call; a no-op without the native module (until the next store build)
   startCrashReports(diagnosticVersion()); // audit item 12: release builds only, a no-op without the native module
   const gate = new CloudSyncGate(auth, data.settings, (uid) =>
     CloudSyncGate.ask({

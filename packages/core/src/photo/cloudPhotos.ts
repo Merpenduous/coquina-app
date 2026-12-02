@@ -18,7 +18,7 @@ import type { FilePort } from '../data/filePort';
 import { newId } from '../grocery/merger';
 import { javaStringHash } from '../kotlin/strings';
 import { PhotoRefs, type PhotoStore } from './photoBackup';
-import { isPhotoImage, photoRefFor, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from './photoSizes';
+import { isPhotoImage, photoRefFor, photoSizesBelow, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from './photoSizes';
 
 /** A tile's interest in a photo; cancel when it goes away. */
 export class FetchTicket {
@@ -120,6 +120,18 @@ export class CloudPhotos {
     const parsed = PhotoRefs.parse(ref);
     if (parsed === null) return null;
     for (const s of photoSizesFrom(size)) {
+      const f = this.fileOf(parsed.hash, ref, s);
+      if (f !== null && this.here(f)) return f;
+    }
+    return null;
+  }
+
+  /** A smaller copy than [size] already here (the largest one), to show while [size] loads; null when there is none.
+   * Never downloads: the recipe page uses it for the small thumbnail a list already fetched. */
+  cachedSmaller(ref: string, size: PhotoSize): string | null {
+    const parsed = PhotoRefs.parse(ref);
+    if (parsed === null) return null;
+    for (const s of photoSizesBelow(size)) {
       const f = this.fileOf(parsed.hash, ref, s);
       if (f !== null && this.here(f)) return f;
     }
