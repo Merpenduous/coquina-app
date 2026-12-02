@@ -35,8 +35,9 @@ import {
   type Verdict,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Dimensions, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Dimensions, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { BackBar, Empty, useRecipePhoto } from '../components';
+import { PhotoImage } from '../photoImage';
 import { useStateFlow } from '../hooks';
 import { Icon, type IconName } from '../icons';
 import { radius, shortScreen, space, useTheme } from '../theme';
@@ -264,7 +265,20 @@ function CardPhoto({ recipe }: { recipe: Recipe }) {
   const t = useTheme();
   // Rate's card fills most of the screen: the medium thumbnail (768 px), not the small one, which would look blurry.
   const src = useRecipePhoto(recipe, photoSizeForUse('rate'));
-  if (src !== null) return <Image source={src} resizeMode="cover" resizeMethod="resize" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />;
+  // expo-image (photoImage.tsx): the card on screen loads first, and a card seen before comes back from memory.
+  if (src !== null)
+    return (
+      <PhotoImage
+        source={src}
+        fit="cover"
+        resizeMethod="resize"
+        style={StyleSheet.absoluteFill}
+        recyclingKey={recipe.id}
+        priority="high"
+        placeholderColor={t.primaryContainer}
+        accessibilityIgnoresInvertColors
+      />
+    );
   return (
     <View style={[StyleSheet.absoluteFill, styles.placeholder, { backgroundColor: t.primaryContainer }]}>
       <Icon name="soup_kitchen_rounded" size={56} color={t.onPrimaryContainer} />

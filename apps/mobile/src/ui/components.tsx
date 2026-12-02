@@ -1,8 +1,9 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dimensions, Image, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Dimensions, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
+import { PhotoImage } from './photoImage';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
 import { BRAND, navBarInset, ON_BRAND, radius, space, useTheme } from './theme';
@@ -140,8 +141,21 @@ export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
   // The smallest thumbnail that fills the tile on this screen: small for rows and the grid, medium for a big one.
   const src = useRecipePhoto(recipe, photoSizeForPixels(size * PixelRatio.get()));
-  // resize: Android decodes the photo at the tile's size, not the full photo for every card in the grid.
-  if (src !== null) return <Image source={src} resizeMethod="resize" style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
+  // Drawn by expo-image (store build 1013; photoImage.tsx): decoded at the tile's size, kept in memory for scrolling
+  // back, and keyed by the recipe so a reused list cell never shows the previous recipe's photo. The tint while it
+  // loads is the letter tile's. resize: React Native's Image (a build without expo-image) decodes at the tile's size on
+  // Android, as before.
+  if (src !== null)
+    return (
+      <PhotoImage
+        source={src}
+        resizeMethod="resize"
+        style={{ width: size, height: size, borderRadius: 14 }}
+        recyclingKey={recipe.id}
+        placeholderColor={t.primaryContainer}
+        accessibilityIgnoresInvertColors
+      />
+    );
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
   return (
     <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>

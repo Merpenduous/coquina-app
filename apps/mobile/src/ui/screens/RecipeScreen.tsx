@@ -5,10 +5,11 @@ import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { display, Text, TextInput } from '../typography';
 import { BackBar, Button, useRecipePhoto } from '../components';
+import { PhotoImage } from '../photoImage';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
@@ -331,7 +332,7 @@ export function RecipeScreen({
         {src !== null && (
           // Flutter's _Hero: the photo edge to edge under the status bar, with white round buttons along its foot.
           <View>
-            <Image source={src} style={styles.hero} accessibilityIgnoresInvertColors />
+            <PhotoImage source={src} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
