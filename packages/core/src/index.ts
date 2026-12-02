@@ -123,6 +123,7 @@ export * from './data/recipeTidyMarks';
 export * from './sync/syncSupport';
 export * from './sync/firestoreSyncService';
 export * from './sync/firestoreValues';
+export * from './sync/tombstones';
 export * from './sync/cloudSyncGate';
 export * from './add/recipeEditor';
 export * from './add/browserLogic';

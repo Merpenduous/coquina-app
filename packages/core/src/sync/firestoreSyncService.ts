@@ -12,7 +12,10 @@
 //   who each synced row belongs to; a different account signing in clears the previous account's synced rows. Another
 //   account's queued `users/{A}/...` writes are parked, never deleted, and pushed when A signs in again.
 // - Delta sync (1.0.36): pushes stamp `_m` and each listener reads only documents with `_m` past that collection's
-//   cursor, with a full read when there is no cursor, once a day, and on Sync now.
+//   cursor, with a full read when there is no cursor, every 30 days (SyncCursors.FULL_EVERY), and on Sync now.
+// - Deletes keep no content (2026-12-02): a push that leaves a document deleted clears it (sync/tombstones.ts); a push
+//   that revives one sends this phone's whole row back; a collection unread for 90 days is re-read whole, dropping
+//   what the server purged, before anything is pushed to it (reconcile).
 //
 // Differences from Dart: the database is synchronous here, so applying a remote document is one synchronous
 // transaction (Dart's apply lock is the JavaScript event loop); pushes and reads are the only awaits.
@@ -396,6 +399,10 @@ export class FirestoreSyncService implements SyncService {
         this.clearProblem('push');
         return true;
       }
+      // A collection not read whole for a long time may hold documents the server has purged since (deleted long
+      // ago): read it whole first, or a queued write could bring one back (privacy, 2026-12-02). Offline or refused:
+      // the writes wait.
+      for (const [, path] of this.routes(u)) if (!(await this.ensureFresh(path, u))) return false;
       this.syncing = true;
       this.publish();
       let parkedAny = false;
@@ -437,9 +444,15 @@ export class FirestoreSyncService implements SyncService {
               this.db.syncOutbox.delete(ids);
               continue;
             }
+            const table = SyncCollections.fromPath(collection);
+            const rowBefore = table === null ? null : this.store.row(table, docId);
             let merged: StampedDoc;
             try {
               merged = await r.push(collection, docId, local);
+              // The push revived a document someone deleted (an edit newer than the delete). The delete cleared its
+              // content on the server, so the rest of it comes from this phone's row (privacy, 2026-12-02).
+              const at = rowBefore !== null && !rowBefore.deleted ? FirestoreSyncService.revivedAt(local, merged) : null;
+              if (at !== null) merged = await r.push(collection, docId, StampedDocs.stamped(SyncMappers.withoutLocalPhoto(collection, fieldsWithout(rowBefore!.fields, SyncMappers.PHOTO_REF)), at));
             } catch (e) {
               this.problem = this.problemFor(r, e, 'push');
               if (!r.isNonTransient(e)) return false; // will retry
@@ -595,8 +608,17 @@ export class FirestoreSyncService implements SyncService {
     if (change < (this.newest.get(key) ?? 0)) return;
     this.newest.set(key, change);
     const pending = this.store.outboxFor(collectionPath, docId);
-    const merged = FieldMerge.merge(remoteDoc, FieldMerge.coalesce(pending));
+    let merged = FieldMerge.merge(remoteDoc, FieldMerge.coalesce(pending));
     const local = this.store.row(c, docId);
+    // This phone's queued edit is newer than someone's delete, so the document lives on; the delete cleared its content
+    // on the server, so this phone's row is the content: it stays here and is queued to go back up (privacy, 2026-12-02).
+    if (local !== null && !local.deleted && pending.length > 0 && StampedDocs.isDeleted(remoteDoc) && !StampedDocs.isDeleted(merged)) {
+      const at = StampedDocs.tsOf(merged, FieldMerge.deleted);
+      const whole = SyncMappers.withoutLocalPhoto(collectionPath, fieldsWithout(local.fields, SyncMappers.PHOTO_REF));
+      this.outbox.enqueue(collectionPath, docId, whole, at);
+      merged = FieldMerge.merge(merged, StampedDocs.stamped(whole, at));
+      pending.push([whole, at]);
+    }
     const plain = fieldsWithout(FieldMerge.applyTo(local?.fields ?? new Map(), merged).content, FieldMerge.deleted);
     let overlaid: ReadonlyMap<string, JsonElement> = plain;
     if (c === 'RECIPES') {
@@ -624,6 +646,66 @@ export class FirestoreSyncService implements SyncService {
     if (this.store.write(c, docId, normalized, { deleted, updatedAt, pendingSync: pending.length > 0 })) this.markOwned(c, docId, owner);
   }
 
+  /** When pushing local revived a deleted document, the stamp it was revived at (FieldMerge's revive stamps isDeleted
+   * false with the newest edit, which is local's newest), else null. local never carries isDeleted itself here. */
+  static revivedAt(local: StampedDoc, merged: StampedDoc): number | null {
+    if (local.fields.has(FieldMerge.deleted) || StampedDocs.isDeleted(merged) || !merged.fields.has(FieldMerge.deleted)) return null;
+    const at = StampedDocs.tsOf(merged, FieldMerge.deleted);
+    return at === StampedDocs.lastChange(local) ? at : null;
+  }
+
+  /** Is path's table due a re-read before anything is pushed? Only when its last whole read is known and older than
+   * SyncCursors.RECONCILE_AFTER: the server hard-deletes tombstones PURGE_AFTER_DAYS (180) after the delete, so a phone
+   * that read the collection whole within 90 days has seen every tombstone the server could have purged since. */
+  isStale(path: string): boolean {
+    if (SyncCollections.fromPath(path) === null) return false;
+    const full = this.cursors.of(path)?.full ?? null;
+    return full !== null && this.clock() - full >= SyncCursors.RECONCILE_AFTER;
+  }
+
+  private readonly reconciling = new Map<string, Promise<boolean>>();
+
+  /** True when path is fresh enough to push to (see isStale), re-reading it whole first when it is not. */
+  ensureFresh(path: string, u: string): Promise<boolean> {
+    if (!this.isStale(path)) return Promise.resolve(true);
+    const running = this.reconciling.get(path);
+    if (running !== undefined) return running;
+    const p = this.reconcile(path, u).finally(() => this.reconciling.delete(path));
+    this.reconciling.set(path, p);
+    return p;
+  }
+
+  /** Reads path whole from the server and applies it. A row this phone had synced (sync_owned) that the server no
+   * longer has was deleted long ago and purged: it is marked deleted here, and anything queued for it is dropped, so it
+   * can't come back. Rows never sent (not owned) are new and stay. False = couldn't read now. */
+  private async reconcile(path: string, u: string): Promise<boolean> {
+    const c = SyncCollections.fromPath(path);
+    const r = this.remote;
+    if (c === null || r === null) return false;
+    const startedAt = this.clock();
+    let docs: RemoteDoc[];
+    try {
+      docs = await r.fetchFromServer(path);
+    } catch (e) {
+      this.problem = this.problemFor(r, e, 'pull');
+      return false;
+    }
+    if (this.uid.value !== u || this.tablePaths.get(c) !== undefined && this.tablePaths.get(c) !== path) return false;
+    if (this.applyAll(path, docs) !== null) return false;
+    const there = new Set(docs.map((d) => d.id));
+    this.db.transaction(() => {
+      for (const [id, row] of this.store.allRows(c)) {
+        if (there.has(id) || row.deleted || this.db.syncOutbox.isOwned(SyncCollections.table(c), id) === 0) continue;
+        this.outbox.dropQueued(path, id);
+        this.store.write(c, id, row.fields, { deleted: true, updatedAt: row.updatedAt, pendingSync: false });
+      }
+    });
+    let max: number | null = null;
+    for (const d of docs) if (d.modifiedMicros !== null && (max === null || d.modifiedMicros > max)) max = d.modifiedMicros;
+    this.cursors.advance(path, max, startedAt);
+    return true;
+  }
+
   private markOwned(c: SyncCollection, docId: string, owner: string): void {
     this.db.syncOutbox.markOwned([{ tableName: SyncCollections.table(c), docId, uid: owner }]);
   }
@@ -640,6 +722,8 @@ export class FirestoreSyncService implements SyncService {
     this.noteRoutes(u);
     const gen = this.listenGen;
     for (const [, path] of this.routes(u)) {
+      // Long unread (see isStale): also read it whole once to drop what the server has purged meanwhile.
+      if (this.isStale(path)) void this.ensureFresh(path, u);
       const plan = this.cursors.plan(path, this.clock());
       const startedAt = this.clock();
       let failedSinceLastServer = false;

@@ -281,7 +281,10 @@ export function firestoreFamilyRemote(now: () => number = () => Date.now()): Fam
 
     putWish(familyId, w, deleted = false) {
       const at = now();
-      const fields: Record<string, unknown> = deleted ? { isDeleted: true } : { ...MealWishes.fields(w), isDeleted: false };
+      // A removal keeps no content (privacy, 2026-12-02): every field but the id is cleared with the same stamp.
+      const fields: Record<string, unknown> = deleted
+        ? { ...Object.fromEntries(Object.keys(MealWishes.fields(w)).filter((k) => k !== 'id').map((k) => [k, null])), isDeleted: true }
+        : { ...MealWishes.fields(w), isDeleted: false };
       // Per-field last write wins, like personal sync: each field carries its own stamp in _ts.
       const data = { ...fields, _ts: Object.fromEntries(Object.keys(fields).map((k) => [k, at])) };
       return settle(setDoc(doc(db, `families/${familyId}/mealWishes`, w.id), data, { merge: true }));
