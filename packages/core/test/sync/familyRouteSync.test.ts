@@ -132,3 +132,43 @@ test('family tables move the plan and list aside and back without queueing anyth
   expect(c.plan.range(0, 100).map((e) => e.title)).toEqual(['Mine']);
   expect(c.db.syncOutbox.count()).toBe(0);
 });
+
+test("her own plan showing while she stays in the family (2026-12-02): a write queued for the family waits for its plan, then goes", async () => {
+  const auth = new FakeAuthService();
+  auth.setUser(authUser('ann', null, 'Ann', null));
+  const c = DataContainer.inMemory(nodeSql(), nodeSql(), { clock: () => 6000, auth });
+  const remote = new FakeSyncRemote();
+  const member = new MutableStateFlow<string | null>('f1');
+  const sync = new FirestoreSyncService(c.db, c.settings, auth, {
+    clock: () => 6000,
+    remote: () => remote,
+    scheduler: { schedule: () => {}, cancel: () => {} },
+    syncUser: new MutableStateFlow<string | null>('ann'),
+    family: c.familyRoute.active,
+    memberFamily: member,
+    personal: new MutableStateFlow(false),
+  });
+  c.familyRoute.route('ann', 'f1');
+  await settle();
+  // Offline edit of the family plan, then the place switcher shows her own plan before it was sent.
+  c.plan.upsert(planEntry('p3', 13, 'NOTE', 'Pizza'));
+  c.familyRoute.route('ann', null);
+  await settle();
+  await sync.drainOnce();
+  expect(remote.doc('families/f1/plan', 'p3')).toBeNull();
+  expect(c.db.syncOutbox.countForDoc('families/f1/plan', 'p3')).toBe(1);
+  // Family again: it goes.
+  c.familyRoute.route('ann', 'f1');
+  await settle();
+  await sync.drainOnce();
+  expect(remote.doc('families/f1/plan', 'p3')).not.toBeNull();
+  expect(c.db.syncOutbox.countForDoc('families/f1/plan', 'p3')).toBe(0);
+  // Out of the family for real: a queued write is dropped as before.
+  c.plan.upsert(planEntry('p4', 14, 'NOTE', 'Late'));
+  member.value = null;
+  c.familyRoute.route('ann', null);
+  await settle();
+  await sync.drainOnce();
+  expect(c.db.syncOutbox.countForDoc('families/f1/plan', 'p4')).toBe(0);
+  sync.dispose();
+});

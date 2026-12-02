@@ -389,7 +389,12 @@ export class SettingsStore {
   /** Todd (2026-12-01): the recipe box the Recipes tab opens on: '' = My box, 'family' = the family box, else a
    * group id. Per phone; a family or group the person has left reads as My box. */
   readonly defaultBox = this.view((p) => PrefRead.string(p, SettingsKeys.defaultBox) ?? '');
-  setDefaultBox = (box: string): void => this.put(SettingsKeys.defaultBox, box === '' ? null : pref.string(box));
+  /** The same, or null when none was chosen (Todd 2026-12-02: Recipes, Plan and Pantry then open where the person left
+   * off, Settings last_box; library/places.ts StartPlaces). My box chosen is kept as '' (older builds read '' and an
+   * absent value alike, as My box). */
+  readonly defaultBoxChosen = this.view((p) => PrefRead.string(p, SettingsKeys.defaultBox));
+  /** [box] null = "Last used" (nothing chosen); '' = My box. */
+  setDefaultBox = (box: string | null): void => this.put(SettingsKeys.defaultBox, box === null ? null : pref.string(box));
 
   /** Todd (2026-12-02): the box the Recipes tab showed last ('' = My box, 'family', 'friends:<fid>' or a group id),
    * so a recipe shared into the app while it was closed goes where the person last was. Per phone. */

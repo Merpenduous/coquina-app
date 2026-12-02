@@ -239,6 +239,58 @@ test('inviting from the family: by person, and by email without saying whether t
   expect(EmailInviteText.sent('dan@example.com')).toContain("If dan@example.com uses Coquina, they'll see your invite in the app.");
 });
 
+test("plan side (one place switcher, 2026-12-02): Me shows her own plan while she stays in the family; Family brings the family's back", async () => {
+  const soup = data.recipes.save(recipe('', 'Soup'));
+  data.plan.upsert(planEntry('mine', 100, 'RECIPE', 'Soup', { recipeId: soup.id }));
+  remote.seed('f1', 'Clarks', { ann: 'Ann', bob: 'Bob' }, true);
+  remote.entitled = true;
+  await until(() => family.routed.value === 'f1', 'routed');
+  data.plan.upsert(planEntry('fam', 101, 'NOTE', 'Pizza night'));
+  family.setPlanSide('me');
+  expect(family.planSide.value).toBe('me');
+  expect(family.routed.value).toBeNull();
+  // Still in the family: nothing went to the server, the family is current, its wishes still work.
+  expect(family.family.value?.id).toBe('f1');
+  expect(data.plan.range(0, 1000).map((e) => e.id)).toEqual(['mine']);
+  // A wish can't land on her own plan by mistake; a family-box recipe planned now goes onto her own plan.
+  const w = (await family.wish(soup))!;
+  expect(await family.planWish(w, 120)).toBeNull();
+  const own = (await family.planRecipe(recipe('box-1', 'Chili'), 121))!;
+  expect(own.recipeId).toBe('box-1');
+  expect(data.plan.range(0, 1000).map((e) => e.id).sort()).toEqual(['mine', own.id].sort());
+  // The family doc changing again keeps her own plan showing.
+  remote.seed('f1', 'Clarks!', { ann: 'Ann', bob: 'Bob' }, true);
+  await until(() => family.family.value?.name === 'Clarks!', 'family doc changed');
+  expect(family.routed.value).toBeNull();
+  family.setPlanSide('family');
+  expect(family.routed.value).toBe('f1');
+  // Her own plan is in the stash again, with what she added while it showed.
+  expect(data.familyRoute.stashOf('ann')!.plan.map((r) => r.id)).toEqual(expect.arrayContaining(['mine', own.id]));
+  expect(family.mergeOffer.value).toBe(false);
+});
+
+test('plan side Me before the family arrives: the tables stay her own', async () => {
+  family.setPlanSide('me');
+  data.plan.upsert(planEntry('mine', 100, 'NOTE', 'Tacos'));
+  remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);
+  remote.entitled = true;
+  await until(() => family.family.value?.id === 'f1', 'family arrived');
+  expect(family.routed.value).toBeNull();
+  expect(data.plan.range(0, 1000).map((e) => e.id)).toEqual(['mine']);
+});
+
+test('picking a family (start, join, switch) tells the place switcher; a friend group does not', async () => {
+  const chosen: (string | null)[] = [];
+  family.close();
+  family = new FamilyService(remote, auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, { onChosen: (id) => chosen.push(id) });
+  family.start();
+  remote.seed('f1', 'Clarks', { bob: 'Bob' }, true);
+  remote.invites.set('AAAA2345', 'f1');
+  await family.join('AAAA2345');
+  await family.switchTo(null);
+  expect(chosen).toEqual(['Clarks', null]);
+});
+
 // Todd (2026-12-02): "sounds good filter by people in family or group". Rate's thumbs up on a friend group's recipe.
 test('a friend group: Sounds good goes into its wishes once per person per recipe, and can be listened to', async () => {
   remote.seed('f1', 'Clarks', { ann: 'Ann' }, true);

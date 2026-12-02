@@ -6,7 +6,6 @@ import {
   displayFull,
   FamilyBoxLists,
   FamilyException,
-  FamilyPantryWords,
   FamilyRecipes,
   IngredientFormatter,
   LocalDate,
@@ -22,7 +21,6 @@ import {
   type FamilyService,
   type GroupsRepository,
   type MealWish,
-  type PantrySide,
   type PendingFamilyRecipe,
   type Recipe,
   type TidyRecord,
@@ -39,22 +37,29 @@ import { FamilyPendingSheet } from './LibraryScreen';
 import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
+import { showBox } from '../boxChoice';
 
 import { Icon } from '../icons';
 
-/** Me | family: one tap moves between your own plan and list and the family's (several families: pick which). */
-export function FamilyToggle({ family }: { family: FamilyService }) {
+/** Me | family on the List tab: one tap moves between your own list and the family's (several families: pick which).
+ * The phone holds one plan and list at a time, so this is the place switcher's choice (PlaceSwitcher.tsx, Todd
+ * 2026-12-02: Recipes, Plan and Pantry show the same place): Me shows your own plan and list while you stay in the
+ * family; picking another family makes it the account's current one (as Settings > Family does). */
+export function FamilyToggle({ family, data }: { family: FamilyService; data: DataContainer }) {
   const t = useTheme();
   const choices = useStateFlow(family.choices);
   const current = useStateFlow(family.family);
+  const routed = useStateFlow(family.routed);
   const [busy, setBusy] = useState(false);
   if (choices.length === 0) return null;
   const shown = current !== null ? (choices.find((c) => c.id === current.id) ?? { id: current.id, name: current.name }) : (choices.find((c) => c.id === family.lastFamilyId) ?? choices[0]!);
   const pick = async (id: string | null): Promise<void> => {
     if (busy) return;
+    if (id === null) return showBox('', data.settings);
     setBusy(true);
     try {
-      await family.switchTo(id);
+      if (id !== (current?.id ?? null)) await family.switchTo(id);
+      showBox('family', data.settings);
     } catch (e) {
       Alert.alert('Family', e instanceof FamilyException ? e.message : "That didn't work. Try again.");
     } finally {
@@ -74,37 +79,8 @@ export function FamilyToggle({ family }: { family: FamilyService }) {
   );
   return (
     <View style={[styles.toggle, { borderColor: t.primary }]}>
-      {segment('Me', current === null, () => void pick(null))}
-      {segment(choices.length > 1 ? `${shown.name} ▾` : shown.name, current !== null, onFamily)}
-    </View>
-  );
-}
-
-/** Me | Family on the Pantry tab (Todd 2026-12-01: "family should share a pantry (you should switch between 'Me' and
- * 'Family' in pantry)"): the same look as the Plan and List toggle, but it only changes which pantry this phone shows
- * (remembered on the phone); it never switches the account's current family. */
-export function PantrySideToggle({ side, familyName, onPick }: { side: PantrySide; familyName: string; onPick: (side: PantrySide) => void }) {
-  const t = useTheme();
-  const segment = (label: string, value: PantrySide) => {
-    const selected = side === value;
-    return (
-      <Pressable
-        onPress={() => onPick(value)}
-        accessibilityRole="button"
-        accessibilityState={{ selected }}
-        accessibilityLabel={value === 'me' ? 'My pantry' : `${familyName}'s pantry`}
-        style={[styles.segment, { backgroundColor: selected ? t.primary : 'transparent' }]}
-      >
-        <Text style={{ color: selected ? t.onPrimary : t.primary, fontWeight: '600' }} numberOfLines={1}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  };
-  return (
-    <View style={[styles.toggle, { borderColor: t.primary }]} accessibilityLabel={FamilyPantryWords.switchLabel}>
-      {segment(FamilyPantryWords.me, 'me')}
-      {segment(familyName, 'family')}
+      {segment('Me', routed === null, () => void pick(null))}
+      {segment(choices.length > 1 ? `${shown.name} ▾` : shown.name, routed !== null, onFamily)}
     </View>
   );
 }

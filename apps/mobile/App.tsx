@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Alert, AppState, BackHandler, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { barcodeNames } from './src/services/scanner';
@@ -39,7 +39,7 @@ import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/
 import { classesICanAddTo, copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
 import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
 import { showingBox } from './src/services/friendGroups';
-import { currentBox, currentBoxName } from './src/ui/boxChoice';
+import { currentBox, currentBoxName, showBox } from './src/ui/boxChoice';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -114,13 +114,30 @@ export default function App() {
   }, []);
   // The box the Recipes tab showed when Coquina was last open, read before the tab shows one this time: a recipe shared
   // in that started the app goes there (Todd 2026-12-02); one shared in while it runs goes to the box showing now.
-  const [launchBox] = useState<BoxRef>(() => {
-    const b = 'data' in opened ? opened.data.settings.lastBox.value : '';
-    currentBox.value = b;
-    currentBoxName.value = 'data' in opened ? opened.data.settings.lastBoxName.value : '';
-    return b;
+  const [launchBox] = useState<BoxRef>(() => ('data' in opened ? opened.data.settings.lastBox.value : ''));
+  const [launchBoxName] = useState<string>(() => ('data' in opened ? opened.data.settings.lastBoxName.value : ''));
+  // The place Recipes, Plan and Pantry open on (one place switcher for the three, Todd 2026-12-02): Settings > Recipe box
+  // on startup when one was chosen, else where the person left off (Settings last_box; core library/places.ts).
+  useState(() => {
+    if (!('data' in opened)) return null;
+    const settings = opened.data.settings;
+    const chosen = settings.defaultBoxChosen.value;
+    const start = StartPlaces.atStart(chosen, launchBox);
+    if (chosen !== null && chosen !== launchBox) showBox(start, settings);
+    else {
+      currentBox.value = start;
+      currentBoxName.value = launchBoxName;
+    }
+    return null;
   });
-  const [launchBoxName] = useState<string>(() => currentBoxName.value);
+  // The Pantry tab, Have everything and Cook mode use the pantry of the place picked: the family's for Family, else
+  // the person's own (pantry/familyPantry.ts PantryPlaces).
+  useEffect(() => {
+    if (!('data' in opened)) return;
+    const places = opened.data.pantryPlaces;
+    const sub = currentBox.subscribe((ref) => places.show(Places.planSide(ref)));
+    return () => sub.close();
+  }, [opened]);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
@@ -671,9 +688,9 @@ export default function App() {
       case 'Recipes':
         return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} court={cloud?.foodCourt ?? null} family={cloud?.family ?? null} blocked={cloud?.safety.blocked ?? null} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
-        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} onOpenBoxRecipe={openFamilyBoxItem} />;
+        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onOpenBoxRecipe={openFamilyBoxItem} />;
       case 'Pantry':
-        return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} />;
+        return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} familyBox={cloud?.familyBox ?? null} family={cloud?.family ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} />;
       case 'List':
         return <ListTab data={data} family={cloud?.family ?? null} onScan={scanGrocery} kroger={krogerForList} />;
       case 'Groups':

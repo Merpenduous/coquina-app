@@ -562,7 +562,7 @@ export function ListScreen({
     const skipped = state.skipped.length;
     return (
       <>
-        {family != null && <FamilyToggle family={family} />}
+        {family != null && <FamilyToggle family={family} data={data} />}
         <AddItemRow onAdd={(s) => vm.addManual(s)} suggest={(s) => stores.suggestions(s)} />
         {state.loaded && GroceryUi.isEmpty(state) && (
           <View style={{ alignItems: 'center', paddingVertical: space.xl * 2, gap: space.sm }}>
