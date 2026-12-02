@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { HandsFree, handsFreeMessage, type HandsFreeTrouble } from '../../src/cooking/handsFree';
-import { callableSpeak, isNaturalVoice, NaturalVoice, NaturalVoiceIO, recipeKeyOf, speakableText, speakPieces, type AudioOut, type SpeakResult } from '../../src/cooking/naturalVoice';
+import { callableSpeak, currentVoiceId, isNaturalVoice, LEGACY_NATURAL_VOICES, NATURAL_VOICES, NaturalVoice, NaturalVoiceIO, recipeKeyOf, speakableText, speakPieces, type AudioOut, type SpeakResult } from '../../src/cooking/naturalVoice';
 import { FakeVoiceIO, VoiceProblem } from '../../src/cooking/voice';
 import type { VoiceCommand } from '../../src/cooking/voiceCommands';
 import { VoicePack, voicePackLine, type VoicePackPort, type VoicePackState } from '../../src/cooking/voicePack';
@@ -355,7 +355,7 @@ class Out implements AudioOut {
   async stop() {}
 }
 
-const VOICE = 'en-US-Neural2-F';
+const VOICE = 'en-US-Wavenet-F';
 const enc = (s: string) => new TextEncoder().encode(s);
 const audio = (s: string): SpeakResult => ({ kind: 'Audio', bytes: enc(s), counted: false });
 
@@ -417,6 +417,19 @@ describe('natural voice', () => {
     }, new Out(), nodeFiles, tmp, tmp);
     expect(await v.speak('One.', 'en-US-Studio-O', 'k')).toBe(false);
     expect(isNaturalVoice('en-US-Studio-O')).toBe(false);
+  });
+
+  // AI economics review (Todd 2026-12-02): WaveNet voices; a Neural2 voice picked before reads as its WaveNet twin.
+  test('natural voices are WaveNet; an old Neural2 pick becomes its twin, same name', () => {
+    expect(NATURAL_VOICES.every((v) => /^en-(US|GB)-Wavenet-[A-Z]$/.test(v.id))).toBe(true);
+    for (const [old, now] of Object.entries(LEGACY_NATURAL_VOICES)) {
+      expect(isNaturalVoice(old)).toBe(false);
+      expect(currentVoiceId(old)).toBe(now);
+      expect(isNaturalVoice(now)).toBe(true);
+      expect(now).toBe(old.replace('Neural2', 'Wavenet'));
+    }
+    expect(currentVoiceId(null)).toBe(null);
+    expect(currentVoiceId('en-US-Studio-O')).toBe('en-US-Studio-O');
   });
 
   test('Cook mode: the natural voice reads when it can, the phone voice when it can not', async () => {

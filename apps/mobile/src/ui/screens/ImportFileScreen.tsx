@@ -666,7 +666,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, dest = null
             <>
               <Button label="Learn this layout" onPress={() => void learn()} />
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-                Advanced features work out how this file is laid out (1 use, once). Coquina remembers it, so files like this one are read on your phone after that, for everyone.
+                Advanced features work out how this file is laid out (free, once). Coquina remembers it, so files like this one are read on your phone after that, for everyone.
               </Text>
             </>
           )}

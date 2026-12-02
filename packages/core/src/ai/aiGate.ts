@@ -9,6 +9,7 @@
 //  1. No actions left (the server's ledger says 0, not on the family allowlist): nothing is sent; onOutOfActions.
 //     Not for `label`: the server charges it 1 action per 50 reads, so a person who paid for a block and has 0 left can
 //     still use the rest of it; the server alone refuses ('balance') when a new block would start at 0.
+//     Not for `learnformat` either (2026-12-02): it is free to anyone who has bought a pack; the server decides.
 //  2. Consent: before a person's first real use, askConsent. "Not now" = nothing is sent. Kept per account.
 //  3. Then the request goes to the server, which still decides and charges nothing for a failure.
 import { AiQuotas, AiResults, type AiGateway, type AiKind, type AiQuota, type AiResult } from '../cloud/cloudContracts';
@@ -181,7 +182,7 @@ export class AiGate implements AiServerStatus {
         q = null;
       }
     }
-    if (kind !== 'LABEL' && q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && (q.balance ?? 0) <= 0) {
+    if (kind !== 'LABEL' && kind !== 'LEARN_FORMAT' && q !== null && AiQuotas.ledger(q) && !AiQuotas.family(q) && (q.balance ?? 0) <= 0) {
       this.onOutOfActions?.();
       return AiResults.limitReached(FunctionsAiGateway.outOfActionsMessage, null, true);
     }
@@ -191,7 +192,7 @@ export class AiGate implements AiServerStatus {
     const r = await this.inner.ask(kind, payload);
     const now = this.knownQuota(uid);
     if (now !== null && AiQuotas.ledger(now) && !AiQuotas.family(now)) {
-      if (r.kind === 'LimitReached' && r.outOfActions) this.quota = { ...now, balance: 0 };
+      if (r.kind === 'LimitReached' && r.outOfActions) this.quota = { ...now, balance: r.balance ?? 0 };
       if (r.kind === 'Ok' && r.remaining !== null) this.quota = { ...now, balance: r.remaining };
     }
     return r;

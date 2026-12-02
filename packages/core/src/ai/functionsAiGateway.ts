@@ -7,7 +7,7 @@
 // (Todd 2026-12-01: was 60 s, under the server's 180 s, so slow answers were charged and lost). Every ask sends a
 // requestId, the same one on its own retries, so a server from then on never charges a repeat twice.
 import { newId } from '../grocery/merger';
-import { AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult, type EntitlementSource } from '../cloud/cloudContracts';
+import { ActionCosts, AiResults, aiQuota, type AiGateway, type AiKind, type AiQuota, type AiResult, type EntitlementSource } from '../cloud/cloudContracts';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { kotlinDoubleToInt } from '../kotlin/numbers';
 import { LocalDate } from '../kotlin/time';
@@ -288,8 +288,9 @@ export const AiResponses = {
           // The daily cap clears tomorrow; the server's resetsOn is the MONTHLY reset, so it is not passed on.
           case 'daily':
             return AiResults.limitReached(message ?? FunctionsAiGateway.limitFallbackMessage, null);
+          // 2026-12-02: with the actions the server says are left (Adapt can cost 2 with 1 left: not "none left").
           case 'balance':
-            return AiResults.limitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, true);
+            return AiResults.limitReached(message ?? FunctionsAiGateway.outOfActionsMessage, null, true, int(d['balance']));
           default: {
             const reason = d['reason'];
             const why = d['why'];
@@ -345,6 +346,8 @@ export const AiResponses = {
       dailyLimit: typeof usedToday === 'number' ? int(dailyLimit) : null,
       // 1.0.13 server (action ledger); an older server sends no balance.
       balance: d['ledger'] === true ? (int(d['balance']) ?? 0) : null,
+      // AI economics review (2026-12-02): what each feature costs now; an older server sends none.
+      costs: ActionCosts.fromWire(d['costs']),
     });
   },
 

@@ -10,6 +10,7 @@
 import type { Closeable } from '../cooktogether/cookTogether';
 import { groceryStorePreferenceFromWire, type GroceryStorePreference } from '../cloud/cloudContracts';
 import { FileText, type FilePort } from '../data/filePort';
+import { currentVoiceId } from '../cooking/naturalVoice';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { MealSlot } from '../model/models';
 import type { UnitSystem } from '../model/units';
@@ -376,7 +377,8 @@ export class SettingsStore {
   setFamilyNotifyRegistered = (key: string | null): void => this.put(SettingsKeys.familyNotifyRegistered, key === null ? null : pref.string(key));
 
   /** Todd's change (1.0.39): the Cook mode reading voice id; null = the phone's own voice. */
-  cookVoice = (): string | null => PrefRead.string(this.p, SettingsKeys.cookVoice);
+  /** 2026-12-02: a Neural2 voice picked before natural voices moved to WaveNet reads as its WaveNet twin. */
+  cookVoice = (): string | null => currentVoiceId(PrefRead.string(this.p, SettingsKeys.cookVoice));
   setCookVoice = (voice: string | null): void => this.put(SettingsKeys.cookVoice, voice === null ? null : pref.string(voice));
 
   /** Todd (2026-11-30): the Simplify strength remembered from the menu ("simplify", "aggressive" or "ruthless"); '' = ask each time. */
