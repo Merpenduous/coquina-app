@@ -16,6 +16,7 @@ import { CookScreen } from './CookScreen';
 import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
 import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
+import { AddToDay, AddToDaySheet } from './AddToDay';
 import type { CopyTo } from './CopyTo';
 import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
@@ -177,6 +178,9 @@ export function RecipeScreen({
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  // Todd (2026-12-02): "long press should pull up add to day slider". A long press on the photo or the title opens the
+  // + menu's Add to a day (not while the plan is hidden in Settings > Experience, or while the recipe still loads).
+  const [holdDay, setHoldDay] = useState(false);
   // Todd 2026-12-01 (item 8): Standardize ingredients (1 use): working, the review waiting for Save, and Undo after.
   const [standardizing, setStandardizing] = useState(false);
   const [review, setReview] = useState<{ readonly lines: readonly StandardizedLine[]; readonly changes: readonly string[] } | null>(null);
@@ -329,6 +333,15 @@ export function RecipeScreen({
     ]);
 
   const share = (): void => void Share.share({ title: recipe.title, message: shareTextOf(recipe) });
+  const canHoldDay = !loading && !hiddenFeatures.has('plan');
+  // TalkBack / VoiceOver: the same as a long press, named.
+  const holdA11y = canHoldDay
+    ? {
+        accessibilityHint: 'Long press to add it to a day',
+        accessibilityActions: [{ name: 'longpress', label: 'Add to a day' }],
+        onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => e.nativeEvent.actionName === 'longpress' && setHoldDay(true),
+      }
+    : {};
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
   const stats: Array<[string, number]> = [];
@@ -356,7 +369,9 @@ export function RecipeScreen({
         {src !== null && (
           // Flutter's _Hero: the photo edge to edge under the status bar, with white round buttons along its foot.
           <View>
-            <PhotoImage source={src} placeholder={heroSmall} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
+            <Pressable onLongPress={canHoldDay ? () => setHoldDay(true) : undefined} accessible={false}>
+              <PhotoImage source={src} placeholder={heroSmall} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
+            </Pressable>
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
@@ -373,7 +388,9 @@ export function RecipeScreen({
               </Text>
             </View>
           )}
-          <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
+          <Pressable onLongPress={canHoldDay ? () => setHoldDay(true) : undefined} {...holdA11y} accessibilityRole="header">
+            <Text style={[styles.h1, { color: t.onSurface }]}>{recipe.title}</Text>
+          </Pressable>
           {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <SourceLine name={recipe.sourceName} link={sourceLinkOf(recipe)} />}
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <About text={recipe.description} />}
@@ -614,6 +631,18 @@ export function RecipeScreen({
       )}
       {family?.overlay}
       <RecipeFlash message={flash} setMessage={setFlash} />
+      <AddToDaySheet visible={holdDay} onClose={() => setHoldDay(false)}>
+        <AddToDay
+          data={data}
+          recipe={recipe}
+          factor={factor}
+          plan={family?.plan}
+          onDone={(m) => {
+            setHoldDay(false);
+            if (m !== null) setFlash(m);
+          }}
+        />
+      </AddToDaySheet>
       <StandardizeReview lines={review?.lines ?? null} changes={review?.changes ?? []} onSave={saveStandardized} onCancel={() => setReview(null)} />
       {/* Todd (2026-11-30): bottom right, the + (Add to a day, Sounds good, favorite, Share, Adapt)
           stacked above Start cooking, which is just its ladle; both a little larger than the old 64. */}

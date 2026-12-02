@@ -11,7 +11,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, typ
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
-import { AddToDay } from './AddToDay';
+import { AddToDay, AddToDaySheet } from './AddToDay';
 import { RecipeTags } from './RecipeTags';
 import { PickMenu } from '../faces';
 import type { CopyTo } from './CopyTo';
@@ -142,23 +142,18 @@ export function RecipeActions({
         </KeyboardAvoidingView>
       </Modal>
 
-      <Modal visible={day} transparent animationType="slide" onRequestClose={() => setDay(false)}>
-        <Pressable style={styles.scrim} onPress={() => setDay(false)} accessibilityLabel="Close" />
-        <View style={[styles.sheet, { backgroundColor: t.surface }]}>
-          {day && (
-            <AddToDay
-              data={data}
-              recipe={recipe}
-              factor={factor}
-              plan={shared?.plan}
-              onDone={(m) => {
-                setDay(false);
-                if (m !== null) onMessage(m);
-              }}
-            />
-          )}
-        </View>
-      </Modal>
+      <AddToDaySheet visible={day} onClose={() => setDay(false)}>
+        <AddToDay
+          data={data}
+          recipe={recipe}
+          factor={factor}
+          plan={shared?.plan}
+          onDone={(m) => {
+            setDay(false);
+            if (m !== null) onMessage(m);
+          }}
+        />
+      </AddToDaySheet>
     </>
   );
 }
@@ -197,6 +192,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, paddingVertical: space.md },
   sheetWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'flex-end' },
   tagSheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.xl + navBarInset },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl + navBarInset },
   flash: { position: 'absolute', right: space.lg, left: space.lg, bottom: space.lg + 2 * FAB_SIZE + space.md + space.sm, alignItems: 'center', borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md, elevation: 8 },
 });
