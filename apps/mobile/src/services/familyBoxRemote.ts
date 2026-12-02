@@ -137,16 +137,19 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
     },
 
     // Family box photos to show (familyBoxPhotos, up to 12 a call): {h, b} a stored JPEG, {u} a website photo.
-    async fetchPhotos(familyId, ids) {
-      const d = await call('familyBoxPhotos', { familyId, ids: [...ids] });
+    // size (2026-12-02): a grid asks 'small', the recipe page 'medium'; a server that has that WebP thumbnail answers
+    // {h, b, z: size}, one from before (or a thumbnail not made yet) the original JPEG as always.
+    async fetchPhotos(familyId, ids, size) {
+      const d = await call('familyBoxPhotos', size === undefined ? { familyId, ids: [...ids] } : { familyId, ids: [...ids], size });
       const raw = d['photos'] !== null && typeof d['photos'] === 'object' ? (d['photos'] as Record<string, unknown>) : {};
       const out: Record<string, FamilyPhoto> = {};
       for (const id of ids) {
-        const p = raw[id] as { h?: unknown; b?: unknown; u?: unknown } | undefined;
+        const p = raw[id] as { h?: unknown; b?: unknown; u?: unknown; z?: unknown } | undefined;
         if (typeof p?.u === 'string') out[id] = { url: p.u };
         else if (typeof p?.b === 'string') {
           try {
-            out[id] = { jpeg: base64Bytes(p.b), hash: typeof p.h === 'string' ? p.h : '' };
+            const hash = typeof p.h === 'string' ? p.h : '';
+            out[id] = p.z === 'small' || p.z === 'medium' ? { jpeg: base64Bytes(p.b), hash, size: p.z } : { jpeg: base64Bytes(p.b), hash };
           } catch {
             // not a photo
           }

@@ -17,6 +17,7 @@ import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SharedMarkKeys, type PersonalMarks } from './sharedMarks';
+import type { ThumbSize } from '../photo/photoSizes';
 
 /** One family recipe in the titles list. */
 export interface BoxEntry {
@@ -153,12 +154,14 @@ export interface FamilyBoxRemote {
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
   deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
   /** Up to FAMILY_PHOTOS_BATCH family recipes' photos to show (familyBoxPhotos): a stored JPEG or a website photo.
-   * A recipe left out has no photo the server can give. */
-  fetchPhotos?(familyId: string, ids: readonly string[]): Promise<Record<string, FamilyPhoto>>;
+   * A recipe left out has no photo the server can give. size (2026-12-02): 'small' or 'medium' asks for that WebP
+   * thumbnail, which a server that has it sends instead (with size set); without it, always the original. */
+  fetchPhotos?(familyId: string, ids: readonly string[], size?: ThumbSize): Promise<Record<string, FamilyPhoto>>;
 }
 
-/** One family recipe's photo, as familyBoxPhotos hands it out. */
-export type FamilyPhoto = { readonly jpeg: Uint8Array; readonly hash: string } | { readonly url: string };
+/** One family recipe's photo, as familyBoxPhotos hands it out. jpeg = the image's bytes: the original JPEG, or, when
+ * size is set, the server's WebP thumbnail of that size. */
+export type FamilyPhoto = { readonly jpeg: Uint8Array; readonly hash: string; readonly size?: ThumbSize } | { readonly url: string };
 /** The server hands out at most this many photos a call. */
 export const FAMILY_PHOTOS_BATCH = 12;
 /** A family recipe's list tile carries this, plus its key, as photoRef: the photo comes through FamilyPhotos, never
