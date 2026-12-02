@@ -35,6 +35,8 @@ export interface BoxEntry {
   readonly c?: readonly Course[];
   /** Ease rating (1-5), for the Ease chips. Absent in an old index. */
   readonly e?: number | null;
+  /** The cook's own protein pick, for the Protein chips. */
+  readonly p?: string | null;
 }
 
 export interface FamilyBoxItem {
@@ -184,6 +186,7 @@ export const FamilyBoxLists = {
       a: n(e['a']),
       c: Array.isArray(e['c']) ? (e['c'] as unknown[]).filter((x): x is Course => typeof x === 'string' && (COURSES as readonly string[]).includes(x)) : [],
       e: n(e['e']),
+      p: typeof e['p'] === 'string' && e['p'] !== '' ? e['p'] : null,
     };
   },
 
@@ -212,6 +215,7 @@ export const FamilyBoxLists = {
       // on the family/group box: the tile used to carry no courses or ease, so those chips matched nothing.
       courses: item.entry.c ?? [],
       easeRating: item.entry.e ?? null,
+      protein: item.entry.p ?? null,
       totalMinutes: item.entry.m,
       servings: item.entry.s,
       photoRef: item.entry.ph ? FamilyBoxLists.photoRefOf(item.entry.i) : null,
