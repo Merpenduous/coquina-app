@@ -94,13 +94,16 @@ export class TidyAi {
   }
 
   organize(recipes: readonly Recipe[], hooks: RunHooks<OrganizeSuggestion> = {}): Promise<AiRun<OrganizeSuggestion>> {
-    return this.run<OrganizeSuggestion>(chunked(recipes, OrganizeLogic.batch), 'ORGANIZE', OrganizeLogic.payload, hooks, (batch, text) => {
-      const a = OrganizeLogic.parse(batch, TidyFilters.scrubOrganizeAnswer(batch, text)); // Todd's change (1.0.25)
-      if (a.kind !== 'ok') return a;
-      const out: (readonly [Recipe, OrganizeSuggestion])[] = [];
-      for (let i = 0; i < batch.length && i < a.value.length; i++) out.push([batch[i]!, a.value[i]!]);
-      return AiAnswers.ok(out);
-    });
+    return this.run<OrganizeSuggestion>(chunked(recipes, OrganizeLogic.batch), 'ORGANIZE', OrganizeLogic.payload, hooks, (batch, text) => TidyAi.checkOrganize(batch, text));
+  }
+
+  /** One Organize answer for [batch] (in the order sent), checked: also what a background tidy's answers go through. */
+  static checkOrganize(batch: readonly Recipe[], text: string): AiAnswer<(readonly [Recipe, OrganizeSuggestion])[]> {
+    const a = OrganizeLogic.parse(batch, TidyFilters.scrubOrganizeAnswer(batch, text)); // Todd's change (1.0.25)
+    if (a.kind !== 'ok') return a;
+    const out: (readonly [Recipe, OrganizeSuggestion])[] = [];
+    for (let i = 0; i < batch.length && i < a.value.length; i++) out.push([batch[i]!, a.value[i]!]);
+    return AiAnswers.ok(out);
   }
 
   /** Recipes with nothing to tidy or too long for one use are skipped before a use is spent on them. */
@@ -139,12 +142,14 @@ export class TidyAi {
       'TIDY_BATCH',
       CleanUpLogic.batchPayload,
       { ...hooks, onStep: onStep === undefined ? undefined : (soFar) => onStep({ ...soFar, skipped: [...soFar.skipped, ...inBatch] }) },
-      (batch, text) => TidyAi.checkBatch(batch, text, inBatch),
+      (batch, text) => TidyAi.checkCleanUpBatch(batch, text, inBatch),
     );
     return { ...run, skipped: [...run.skipped, ...inBatch] };
   }
 
-  private static checkBatch(batch: readonly Recipe[], text: string, skipped: (readonly [string, string])[]): AiAnswer<(readonly [Recipe, CleanedText])[]> {
+  /** Also what a background tidy's answers go through (tidyBatch.ts); there a recipe edited or deleted while it waited
+   * keeps its place in [batch] as null and is left out. */
+  static checkCleanUpBatch(batch: readonly (Recipe | null)[], text: string, skipped: (readonly [string, string])[]): AiAnswer<(readonly [Recipe, CleanedText])[]> {
     const obj = AiJson.parseObject(text);
     if (obj === null) return AiAnswers.refused('unreadable');
     if (AiJson.isStub(obj)) return AiAnswers.stub;
@@ -166,7 +171,8 @@ export class TidyAi {
     }
     const ok: (readonly [Recipe, CleanedText])[] = [];
     for (let i = 0; i < batch.length; i++) {
-      const recipe = batch[i]!;
+      const recipe = batch[i];
+      if (recipe === null || recipe === undefined) continue;
       const e = byId.get(`r${i}`);
       if (e === undefined || e['refused'] === true) {
         skipped.push([recipe.title, TidyAi.notAnswered]);

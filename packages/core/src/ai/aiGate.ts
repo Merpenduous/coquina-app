@@ -208,6 +208,14 @@ export class AiGate implements AiServerStatus {
     return r;
   }
 
+  /** Tidy in the background (2026-12-02, tidy/tidyBatch.ts): the same advanced features sheet before a job is sent
+   * (the job goes through its own callable, not ask()). False when signed out or the sheet said no. */
+  async consentGiven(): Promise<boolean> {
+    const uid = this.uid();
+    if (uid === null) return false;
+    return this.consented(uid);
+  }
+
   private async consented(uid: string): Promise<boolean> {
     if (await this.agreements.has(uid, Agreements.aiConsent)) return true;
     // One sheet at a time (a Tidy run and a tap can both be waiting on it).
