@@ -547,8 +547,11 @@ export class FamilyBox {
 
   /** Add (or, with move, move) the person's own recipes to the family box, FAMILY_ADD_BATCH at a time. A move takes a
    * recipe out of the person's box only after the server saved the family copy (added or updated); a duplicate of
-   * another member's keeps the person's own copy. */
-  async add(ids: readonly string[], o: { move?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<AddSummary> {
+   * another member's keeps the person's own copy.
+   * [imported] (with move; Todd 2026-12-02, "family selected, then browse and import recipe adds to family"): the
+   * recipes were only just made in My box on their way to this box, so a duplicate leaves My box too (the box already
+   * has that recipe; a second copy in My box would be a stray), unless its photo is only on this phone. */
+  async add(ids: readonly string[], o: { move?: boolean; imported?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<AddSummary> {
     const fid = this.fid();
     const mine = ids.map((id) => this.d.recipes.get(id)).filter((r): r is Recipe => r !== null);
     let added = 0;
@@ -607,6 +610,10 @@ export class FamilyBox {
         else failed++;
         if (o.move === true && (res === 'added' || res === 'updated')) {
           if (photoSafe) gone.push(r.id);
+          else photoKept.push(r.title);
+        } else if (o.move === true && o.imported === true && res === 'duplicate') {
+          // The box kept the other copy (and its photo), so a photo only on this phone would be lost: it stays then.
+          if (!FamilyBoxLists.photoOnlyHere(r)) gone.push(r.id);
           else photoKept.push(r.title);
         }
       });
