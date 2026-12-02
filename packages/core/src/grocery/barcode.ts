@@ -44,13 +44,10 @@ export function productLine(name: string | null, brand: string | null): string {
   return `${b} ${n}`;
 }
 
-const GENERIC_WORDS = new Set(['original', 'classic', 'regular', 'plain', 'light', 'lite', 'mild', 'hot', 'spicy', 'natural', 'unsweetened', 'sweetened', 'reduced', 'low', 'fat free', 'sugar free', 'diet', 'zero', 'organic']);
+const GENERIC_WORDS = new Set(['original', 'classic', 'regular', 'plain', 'light', 'lite', 'mild', 'medium', 'hot', 'spicy', 'natural', 'unsweetened', 'sweetened', 'reduced', 'low', 'diet', 'zero', 'organic', 'fat free', 'sugar free', 'traditional', 'signature', 'premium', 'select', 'value']);
 
-/** One short word (8 letters or fewer), or a generic one ("Classic", "Fat Free"): not a product on its own. */
-const isGenericRemainder = (name: string): boolean => {
-  const w = name.replace(/\s+/g, ' ').trim().toLowerCase();
-  return GENERIC_WORDS.has(w) || (!w.includes(' ') && (w.match(/\p{L}/gu) ?? []).length <= 8);
-};
+/** A leftover that is only a generic word ("Classic", "Fat Free"): not a product on its own. */
+const isGenericRemainder = (name: string): boolean => GENERIC_WORDS.has(name.replace(/\s+/g, ' ').trim().toLowerCase());
 
 /**
  * Todd (2026-12-01): "could the scanner figure out Lawry's as the brand, and Seasoned Salt as the thing?" The product

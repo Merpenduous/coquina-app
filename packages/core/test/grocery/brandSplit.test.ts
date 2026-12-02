@@ -24,7 +24,10 @@ describe('brand and product apart', () => {
     expect(await off({ product_name: 'Seasoned Salt', brands: "Lawry's,Unilever" }).lookup(CODE)).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
     // a name that starts with the brand loses it
     expect(await off({ product_name: "Lawry's Seasoned Salt", brands: "Lawry's" }).lookup(CODE)).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
-    // a leftover of one short or generic word keeps the whole name as the product
+    // spices keep the product as the name
+    expect(await off({ product_name: 'Morton Salt', brands: 'Morton' }).lookup(CODE)).toMatchObject({ name: 'Salt', brand: 'Morton' });
+    expect(await off({ product_name: 'McCormick Paprika', brands: 'McCormick' }).lookup(CODE)).toMatchObject({ name: 'Paprika', brand: 'McCormick' });
+    // a leftover that is only a generic word keeps the whole name as the product
     expect(await off({ product_name: 'V8 Original', brands: 'V8' }).lookup(CODE)).toMatchObject({ name: 'V8 Original', brand: 'V8' });
     expect(await off({ product_name: 'Barilla Spaghetti', brands: 'Barilla' }).lookup(CODE)).toMatchObject({ name: 'Spaghetti', brand: 'Barilla' });
     expect(await off({ product_name: 'Classic', brands: 'Heinz' }).lookup(CODE)).toMatchObject({ name: 'Heinz Classic', brand: 'Heinz' });
