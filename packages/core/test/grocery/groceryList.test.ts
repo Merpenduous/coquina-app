@@ -378,7 +378,7 @@ describe('barcode scan', () => {
       throw new Error('offline');
     });
     const pasta = await lookup.lookup('5000159484695');
-    expect(pasta!.name).toBe('Barilla Spaghetti');
+    expect(pasta).toMatchObject({ name: 'Spaghetti', brand: 'Barilla' });
     expect(pasta!.package).toEqual(new PantryPackage(500, 'G'));
     expect((await lookup.lookup('4006381333931'))!.package).toEqual(new PantryPackage(750, 'ML'));
     expect(await lookup.lookup('012345678905')).toBeNull();

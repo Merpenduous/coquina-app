@@ -34,6 +34,7 @@ import {
   nameScan,
   scanItem,
   scanName,
+  scanBrand,
   scanStep,
   setScannedAmount,
   undoGroceryScan,
@@ -56,7 +57,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { RowList } from '../rowList';
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, type TextInput as RNTextInput } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions, type TextInput as RNTextInput } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
 import {
@@ -789,7 +790,12 @@ function sayTroubleLine(t: SayTrouble): string {
 }
 
 /** Naming the last scan: the photo offered, the photo being read, the text box, or named (with Edit). */
-type Naming = { readonly phase: 'offer' | 'reading' | 'typing' | 'named'; readonly note: string | null };
+type Naming = {
+  readonly phase: 'offer' | 'reading' | 'typing' | 'named';
+  readonly note: string | null;
+  /** The photo came back unreadable: the photo button stays, as "Try another picture" (a refusal that retrying can't fix has none). */
+  readonly retry?: boolean;
+};
 
 /**
  * The own-beep easter egg (Todd 2026-12-01: "as an easter egg, long press 'Beep on scan' lets you record your voice for
@@ -905,6 +911,10 @@ function OwnBeepSheet({ custom, onUse, onReset, onClose }: { custom: boolean; on
  */
 export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }: { data: DataContainer; target: ScanTarget; onBack: () => void; stores?: StoreBookFile }) {
   const t = useTheme();
+  // Todd (2026-12-01): the scanned item's name is big. Short phones (about 640 dp tall) get a smaller size and the buttons
+  // beside the name, so the amount bars and Done still fit without scrolling.
+  const compact = useWindowDimensions().height < 700;
+  const bigName = compact ? 22 : 28;
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -924,6 +934,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   const preNameRef = useRef(preName);
   preNameRef.current = preName;
   const [listening, setListening] = useState(false);
+  const [holding, setHolding] = useState(false); // the label photo: the camera gets a moment to focus
   const [micNote, setMicNote] = useState<string | null>(null);
   const camera = useRef<CameraView>(null);
   // The label photo: as Snap decides whether a photo may go to advanced features.
@@ -969,6 +980,14 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
 
   const lineOf = (s: ScanResult): string => ('pantry' in s ? s.pantry.line : s.grocery.line);
   const names = barcodeNames();
+  const knownOf = (s: ScanResult): boolean => ('pantry' in s ? s.pantry.known : s.grocery.known);
+  /** The size / "(full again)" / count / "(to Store)" that lineOf adds after the name, without its brackets. */
+  const detailOf = (s: ScanResult): string => {
+    const name = scanName(s);
+    const line = lineOf(s);
+    const rest = line.startsWith(name) ? line.slice(name.length).trim() : '';
+    return rest.replace(/^\((.*)\)$/, '$1');
+  };
 
   const onCode = async (raw: string | undefined): Promise<void> => {
     const code = (raw ?? '').trim();
@@ -1141,12 +1160,18 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
     if (naming === null || naming.phase === 'reading' || naming.phase === 'named' || ai === null || code === null || listening || camera.current === null) return;
     Keyboard.dismiss();
     setNaming({ phase: 'reading', note: null });
+    setHolding(true);
     // Dropped when the item was skipped or undone meanwhile.
     const stale = (): boolean => namingRef.current?.phase !== 'reading' || lastCode.current !== code;
     const small = `${phonePaths().cacheDir}/scan-label.jpg`;
     let shotPath: string | null = null;
     let note: string = ScanWords.nothingRead;
+    let retry = true;
     try {
+      // Let the camera focus after the tap ("Hold still…"); a scan, undo or skip meanwhile drops the photo.
+      await new Promise<void>((done) => setTimeout(done, ScanWords.focusMs));
+      setHolding(false);
+      if (stale()) return;
       const shot = await camera.current.takePictureAsync({ quality: 0.9 });
       shotPath = plainPath(shot.uri);
       if (!(await Intake.prepareJpeg(shotPath, small, 0, [0, 0, 1, 1], LabelRead.MAX_PX, LabelRead.QUALITY))) return;
@@ -1156,10 +1181,11 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
       if (stale()) return;
       if (r.kind !== 'Ok') {
         note = r.message; // switched off, limit, paused, offline, not deployed: the gateway's own line
+        retry = false;
         return;
       }
       const scan = lastRef.current;
-      const renamed = scan === null ? null : nameFromLabel(data, names, code, scan, r.text, stores);
+      const renamed = scan === null ? null : nameFromLabel(data, names, code, scan, r.text, stores, r.brand ?? '');
       if (scan !== null && renamed !== null) {
         showRenamed(scan, renamed);
         note = '';
@@ -1175,8 +1201,9 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           // the cache folder is cleared by the phone anyway
         }
       }
-      // Not named: one line and the text box.
-      if (note !== '' && !stale()) setNaming({ phase: 'typing', note });
+      setHolding(false);
+      // Not named: one line and the text box (and, when another picture could work, the photo button).
+      if (note !== '' && !stale()) setNaming({ phase: 'typing', note, retry });
     }
   };
 
@@ -1248,7 +1275,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         {flash !== null && !busy && (
           <View pointerEvents="none" style={{ position: 'absolute', left: space.lg, right: space.lg, top: space.lg, borderRadius: 12, padding: space.md, backgroundColor: 'rgba(0,0,0,0.72)', flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Icon name="check_circle_rounded" size={22} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', flex: 1 }} numberOfLines={2}>{flash}</Text>
+            <Text style={{ color: '#FFFFFF', fontSize: last !== null && knownOf(last) ? 20 : 16, fontWeight: last !== null && knownOf(last) ? '800' : '700', flex: 1 }} numberOfLines={2}>{flash}</Text>
           </View>
         )}
         {continuous && permission?.granted && !busy && flash === null && !nameWaiting && !pending && (
@@ -1291,17 +1318,35 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         )}
         {micNote !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{micNote}</Text>}
         {last !== null ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Icon name="check_circle_rounded" size={20} color={t.primary} />
-            <Text style={{ color: t.onSurface, flex: 1, fontWeight: '600' }} numberOfLines={2}>{lineOf(last)}</Text>
-            {target === 'grocery' && naming === null && (
-              <Pressable onPress={editName} accessibilityRole="button" accessibilityLabel={`${ScanWords.rename} ${lineOf(last)}`} style={{ padding: space.sm }}>
-                <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.rename}</Text>
+          <View style={{ flexDirection: compact ? 'row' : 'column', alignItems: compact ? 'center' : 'stretch', gap: compact ? space.sm : 0 }}>
+            <View style={{ flex: compact ? 1 : undefined, flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
+              <View style={{ paddingTop: knownOf(last) ? 4 : 0 }}>
+                <Icon name="check_circle_rounded" size={20} color={t.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                {knownOf(last) && scanBrand(last) !== '' && (
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 15, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase' }} numberOfLines={1}>{scanBrand(last)}</Text>
+                )}
+                {knownOf(last) ? (
+                  <Text style={{ color: t.onSurface, fontSize: bigName, lineHeight: bigName * 1.15, fontWeight: '800' }} numberOfLines={2}>{scanName(last)}</Text>
+                ) : (
+                  <Text style={{ color: t.onSurfaceVariant, fontWeight: '600' }} numberOfLines={2}>{scanName(last)}</Text>
+                )}
+                {detailOf(last) !== '' && (
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 14 }} numberOfLines={1}>{detailOf(last)}</Text>
+                )}
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: compact ? 'flex-end' : 'flex-start', alignItems: 'center', gap: space.xs }}>
+              {target === 'grocery' && naming === null && (
+                <Pressable onPress={editName} accessibilityRole="button" accessibilityLabel={`${ScanWords.rename} ${lineOf(last)}`} style={{ padding: space.sm }}>
+                  <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.rename}</Text>
+                </Pressable>
+              )}
+              <Pressable onPress={undoLast} accessibilityRole="button" accessibilityLabel={`Undo ${lineOf(last)}`} style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>Undo</Text>
               </Pressable>
-            )}
-            <Pressable onPress={undoLast} accessibilityRole="button" accessibilityLabel={`Undo ${lineOf(last)}`} style={{ padding: space.sm }}>
-              <Text style={{ color: t.primary, fontWeight: '700' }}>Undo</Text>
-            </Pressable>
+            </View>
           </View>
         ) : null}
         <Text style={{ color: t.onSurfaceVariant }} numberOfLines={3}>{added.length === 0 ? ScanWords.idle : ScanWords.added(added)}</Text>
@@ -1309,7 +1354,8 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
           <View style={{ gap: space.xs }}>
             {naming.phase === 'named' ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                <Text style={{ color: t.onSurface, fontSize: 16, fontWeight: '700', flex: 1 }}>{ScanWords.named(scanName(last))}</Text>
+                {/* The big name is the line above; this is the small confirmation, with Edit. */}
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={2}>{ScanWords.named(scanName(last))}</Text>
                 <Pressable onPress={editName} accessibilityRole="button" accessibilityLabel={`${ScanWords.edit} ${scanName(last)}`} style={{ padding: space.sm }}>
                   <Text style={{ color: t.primary, fontWeight: '700' }}>{ScanWords.edit}</Text>
                 </Pressable>
@@ -1325,7 +1371,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                 )}
               </View>
             ) : null}
-            {(naming.phase === 'offer' || reading) && (
+            {(naming.phase === 'offer' || reading || (naming.phase === 'typing' && naming.retry === true)) && (
               <Pressable
                 onPress={() => void readLabel()}
                 disabled={reading || listening}
@@ -1334,7 +1380,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 14, backgroundColor: t.primary, opacity: listening ? 0.5 : 1 }}
               >
                 {reading ? <ActivityIndicator size="small" color={t.onPrimary} /> : <Icon name="camera_alt_rounded" size={22} color={t.onPrimary} />}
-                <Text style={{ color: t.onPrimary, fontWeight: '700', fontSize: 16 }}>{reading ? ScanWords.reading : ScanWords.takeLabel}</Text>
+                <Text style={{ color: t.onPrimary, fontWeight: '700', fontSize: 16 }}>{holding ? ScanWords.holdStill : reading ? ScanWords.reading : naming.retry === true ? ScanWords.tryAnother : ScanWords.takeLabel}</Text>
               </Pressable>
             )}
             {naming.note !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{naming.note}</Text>}
