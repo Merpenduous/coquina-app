@@ -107,19 +107,29 @@ jobs:
           set -euo pipefail
           id=$(npx expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).extra?.webClientId||''))")
           if [ -z "$id" ]; then echo "::error::webClientId is empty: google-services.json has no web client."; exit 1; fi
+      # The update label Settings shows ("Coquina 2.0.0 (1012) · update 12.02.26.1a", Todd 2026-12-02): the Central
+      # date and hour of the publish and a letter for its order in that hour on the channel (tools/update-label.mjs).
+      # It goes into the bundle as EXPO_PUBLIC_UPDATE_LABEL, which only app code reads (never app.config.ts, so the
+      # runtime fingerprint is unchanged), and at the start of the message, where the next publish finds the letters
+      # used. iPhone and Android in one publish share it. Working it out never fails the release: no list -> no
+      # letter; no label at all -> published as before.
       - name: Update the preview channel (.dev builds)
         env:
           APP_VARIANT: development
         run: |
           set -euo pipefail
           msg=$(git log -1 --format=%s)
-          eas update --channel preview --environment preview --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
+          label=$(node ../../tools/update-label.mjs preview || true)
+          if [ -n "$label" ]; then msg="[$label] $msg"; echo "Update label: $label"; fi
+          EXPO_PUBLIC_UPDATE_LABEL="$label" eas update --channel preview --environment preview --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
       - name: Update the production channel (store builds)
         if: vars.OTA_PRODUCTION != 'off'
         run: |
           set -euo pipefail
           msg=$(git log -1 --format=%s)
-          eas update --channel production --environment production --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
+          label=$(node ../../tools/update-label.mjs production || true)
+          if [ -n "$label" ]; then msg="[$label] $msg"; echo "Update label: $label"; echo "Production update label: \`$label\`" >> "$GITHUB_STEP_SUMMARY"; fi
+          EXPO_PUBLIC_UPDATE_LABEL="$label" eas update --channel production --environment production --platform "$OTA_PLATFORM" --message "$msg" --non-interactive
       - name: Remove google-services.json
         if: always()
         run: rm -f google-services.json GoogleService-Info.plist
