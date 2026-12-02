@@ -25,6 +25,9 @@ import {
   pantryAZ,
   PantrySortWords,
   pantryView,
+  proposedCategoryMoves,
+  FixCategoriesWords,
+  type CategoryMove,
   type DataContainer,
   type PantryCategory,
   type PantryItem,
@@ -37,6 +40,7 @@ import { Icon } from '../icons';
 import { useObserved, useStateFlow } from '../hooks';
 import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
+import { FixCategoriesSheet } from '../FixCategoriesSheet';
 import { RowList } from '../rowList';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
@@ -200,6 +204,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   const [snack, setSnack] = useState<Snack | null>(null);
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
   const [dialog, setDialog] = useState<{ editing: PantryItem | null } | null>(null);
+  const [fixing, setFixing] = useState<CategoryMove[] | null>(null);
   const serial = useRef(0);
   const say = (text: string, action: Snack['action'] = null): void => setSnack({ text, action, n: ++serial.current });
   const act = (f: () => void): void => {
@@ -429,6 +434,14 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" accessibilityLabel="Add to the pantry" style={styles.barIcon}>
               <Icon name="add_rounded" size={30} color={ON_BRAND} />
             </Pressable>
+            <Pressable
+              onPress={() => setMenu({ title: 'Pantry', options: [{ label: FixCategoriesWords.menu, onPick: () => setFixing(proposedCategoryMoves(items ?? [])) }] })}
+              accessibilityRole="button"
+              accessibilityLabel="More pantry options"
+              style={styles.barIcon}
+            >
+              <Icon name="more_vert_rounded" size={28} color={ON_BRAND} />
+            </Pressable>
           </View>
         }
       />
@@ -453,6 +466,20 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />
       {menu !== null && <MenuSheet title={menu.title} options={menu.options} onClose={() => setMenu(null)} />}
+      {fixing !== null && (
+        <FixCategoriesSheet
+          moves={fixing}
+          onClose={() => setFixing(null)}
+          onMove={(picked) => {
+            setFixing(null);
+            // The normal pantry upsert, so it syncs as any edit does.
+            act(() => {
+              data.pantry.upsert(picked.map((m) => ({ ...m.item, category: m.to })));
+              say(FixCategoriesWords.done(picked.length));
+            });
+          }}
+        />
+      )}
       {dialog !== null && (
         <PantryItemDialog
           editing={dialog.editing}

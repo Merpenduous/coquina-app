@@ -19,6 +19,7 @@ import {
   type ScanContainerChoice,
 } from '../pantry/containers';
 import { SpiceStarter } from '../pantry/logic';
+import { PANTRY_CATEGORY_LABELS } from '../pantry/pantryScreen';
 import { PantryPackage } from '../pantry/package';
 import type { GroceryItem } from '../model/models';
 import { itemFromText, pantryDuplicateOf, type StoreBookFile } from './groceryList';
@@ -391,6 +392,7 @@ export function nameFromLabel(
   answer: string,
   stores: StoreBookFile | null = null,
   brandAnswer = '',
+  categoryAnswer = '',
 ): ScanResult | null {
   const name = LabelRead.name(answer, code);
   if (name === '') return null;
@@ -399,11 +401,34 @@ export function nameFromLabel(
   // The label's brand: in the item's note (pantry) and remembered with the name; an old server sends none.
   const brand = LabelRead.name(brandAnswer, code);
   names.remember(code, name, brand);
-  if (brand === '') return renamed;
-  if ('grocery' in renamed) return { grocery: { ...renamed.grocery, brand } };
+  if ('grocery' in renamed) return brand === '' ? renamed : { grocery: { ...renamed.grocery, brand } };
   const item = data.pantry.all().find((p) => p.id === renamed.pantry.id);
-  if (item !== undefined) data.pantry.upsert([{ ...item, note: scanNote(item.note, brand, null) }]);
-  return { pantry: { ...renamed.pantry, brand } };
+  if (item !== undefined) {
+    const category = labelCategory(categoryAnswer, renamed.pantry.before);
+    const note = brand === '' ? item.note : scanNote(item.note, brand, null);
+    if (note !== item.note || (category !== null && category !== item.category)) data.pantry.upsert([{ ...item, note, category: category ?? item.category }]);
+  }
+  return brand === '' ? renamed : { pantry: { ...renamed.pantry, brand } };
+}
+
+/** The pantry category in a label read's answer; null when "" (unsure), missing (an older server) or not a category. */
+export const asPantryCategory = (answer: string): PantryCategory | null => {
+  const c = answer.trim().toUpperCase();
+  return PANTRY_CATEGORY_LABELS.find(([k]) => k === c)?.[0] ?? null;
+};
+
+/**
+ * The shelf the label read chooses for the item it just named. Todd (2026-12-01): "Claude's label read sets the
+ * category". A new item (before null) takes it. An item that was already in the pantry takes it only when it was still on
+ * the shelf the guesser gave its old name; one the person placed by hand keeps it. There is no "set by hand" flag, so
+ * that comparison is the test. Null = leave the category the improved guesser gave the new name.
+ */
+function labelCategory(answer: string, before: PantryItem | null): PantryCategory | null {
+  const claude = asPantryCategory(answer);
+  if (claude === null) return null;
+  if (before === null) return claude;
+  const auto = before.category === SpiceStarter.categoryOf(before.name) || before.category === SpiceStarter.legacyCategoryOf(before.name);
+  return auto ? claude : before.category;
 }
 
 /**

@@ -37,7 +37,7 @@ describe('pantry parity with Kotlin (names, marks, canMake, starter)', () => {
     for (const r of rows) {
       const s = r[0] as string;
       const n = PantryNames.nameOf(s);
-      const got = [PantryNames.isAssumed(s) ? 1 : 0, n.words.join(' '), [...n.compounds].sort((x, y) => x - y).join(','), SpiceStarter.starterId(s), SpiceStarter.categoryOf(s)];
+      const got = [PantryNames.isAssumed(s) ? 1 : 0, n.words.join(' '), [...n.compounds].sort((x, y) => x - y).join(','), SpiceStarter.starterId(s), SpiceStarter.legacyCategoryOf(s)];
       const want = [r[1], r[2], (r[3] as unknown[]).join(','), r[5], r[6]];
       for (let i = 0; i < got.length; i++) if (got[i] !== want[i]) bad.push(`${JSON.stringify(s)} field ${i}: TS ${JSON.stringify(got[i])}, Kotlin ${JSON.stringify(want[i])}`);
     }
@@ -102,6 +102,9 @@ describe('pantry parity with Kotlin (names, marks, canMake, starter)', () => {
     expect([...SpiceStarter.preselected]).toEqual(strs(data['preselected']));
     for (const v of data['variants'] as unknown[][]) expect([...SpiceStarter.variantsOf(v[0] as string)], JSON.stringify(v[0])).toEqual(strs(v[1]));
     const names = (data['names'] as unknown[][]).slice(0, 400).map((r) => r[0] as string);
-    expect(SpiceStarter.toPantryItems(names, 77).map(pantryItemToString)).toEqual(strs(data['toPantryItems']));
+    // The categories are not compared: since 2026-12-01 (Todd: "put things in the right category") the guesser puts fresh
+    // peppers in Produce and "dried basil" in Herbs where Kotlin said Spices. Everything else about each item still is.
+    const noCategory = (x: string): string => x.replace(/category=[A-Z]+, /, '');
+    expect(SpiceStarter.toPantryItems(names, 77).map(pantryItemToString).map(noCategory)).toEqual(strs(data['toPantryItems']).map(noCategory));
   });
 });

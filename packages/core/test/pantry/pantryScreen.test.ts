@@ -16,7 +16,10 @@ import {
   pantryAZ,
   pantrySortKey,
   pantryView,
+  proposedCategoryMoves,
+  FixCategoriesWords,
 } from '../../src/pantry/pantryScreen';
+import { SpiceStarter } from '../../src/pantry/logic';
 import { pantryDuplicateOf } from '../../src/grocery/groceryList';
 
 test('the missing line reads naturally', () => {
@@ -133,5 +136,79 @@ describe('A-Z (Todd 2026-12-01: "sort alphabetically ... for help putting everyt
     ]);
     expect(pantryAZ(items, 'th').map((p) => p.name)).toEqual(['the Spice Hunter Sage', 'theobroma cocoa', 'Thyme']);
     expect(pantrySortKey('  The   Éclair ')).toBe('eclair');
+  });
+});
+
+// Todd (2026-12-01): "McCormick Montreal Chicken seasoning got put in Fridge but should be a spice".
+describe('categoryOf: a seasoning word beats the food word', () => {
+  const cases: [string, string][] = [
+    ['McCormick Montreal Chicken Seasoning', 'SPICES'],
+    ['McCormick Grill Mates Montreal Chicken', 'SPICES'],
+    ['Chicken rub', 'SPICES'],
+    ['Montreal Chicken Seasoning', 'SPICES'],
+    ['Chicken bouillon powder', 'SPICES'],
+    ['Onion powder', 'SPICES'],
+    ['Seasoned Salt', 'SPICES'],
+    ['Garlic salt', 'SPICES'],
+    ['Lemon pepper', 'SPICES'],
+    ['Cayenne pepper', 'SPICES'],
+    ['Ground cumin', 'SPICES'],
+    ['Taco seasoning', 'SPICES'],
+    ['BBQ rub', 'SPICES'],
+    ['Dried basil', 'HERBS'],
+    ['Crushed red pepper flakes', 'SPICES'],
+    ['Vanilla extract', 'BASICS'],
+    ['Lemon extract', 'BASICS'],
+    ['Ground beef', 'FRIDGE'],
+    ['Ground turkey', 'FRIDGE'],
+    ['Chicken breasts', 'FRIDGE'],
+    ['Bell peppers', 'PRODUCE'],
+    ['Bell pepper', 'PRODUCE'],
+    ['Jalapeño peppers', 'PRODUCE'],
+    ['Baking powder', 'BAKING'],
+    ['Cocoa powder', 'PANTRY'],
+    ['Dried mango', 'PANTRY'],
+    ['Corn flakes', 'PANTRY'],
+    ['Pepper jack cheese', 'FRIDGE'],
+    ['Salt and vinegar chips', 'PANTRY'],
+    ['Kosher salt', 'BASICS'],
+    ['Black pepper', 'BASICS'],
+  ];
+  test.each(cases)('%s -> %s', (name, want) => {
+    // categories the aisle guess gives (cocoa, mango, corn flakes, chips) are checked as today's answer, not invented here
+    const got = SpiceStarter.categoryOf(name);
+    if (want === 'PANTRY') expect(got).toBe(SpiceStarter.legacyCategoryOf(name));
+    else expect(got).toBe(want);
+  });
+  test('Red pepper flakes stays what it was', () => {
+    expect(SpiceStarter.categoryOf('Red pepper flakes')).toBe(SpiceStarter.legacyCategoryOf('Red pepper flakes'));
+    expect(SpiceStarter.categoryOf('Red pepper flakes')).toBe('SPICES');
+  });
+  test('the old guess is kept for Fix categories', () => {
+    expect(SpiceStarter.legacyCategoryOf('Chicken bouillon powder')).toBe('FRIDGE');
+    expect(SpiceStarter.legacyCategoryOf('Grill Mates Montreal Chicken')).toBe('FRIDGE');
+  });
+});
+
+describe('Fix categories', () => {
+  const at = (name: string, category: Parameters<typeof pantryItem>[2] extends infer O ? (O extends { category?: infer C } ? C : never) : never) =>
+    pantryItem(`id-${name}`, name, { category });
+  test('proposes only auto-placed items the guesser now sees differently', () => {
+    const auto = at('Chicken bouillon powder', 'FRIDGE'); // the old guess put it here
+    const byHand = at('Onion powder', 'PANTRY'); // not where the old guess put it: the person chose
+    const fine = at('Ground beef', 'FRIDGE');
+    const right = at('Seasoned Salt', 'SPICES');
+    const moves = proposedCategoryMoves([auto, byHand, fine, right]);
+    expect(moves.map((m) => [m.item.name, m.from, m.to])).toEqual([['Chicken bouillon powder', 'FRIDGE', 'SPICES']]);
+  });
+  test('nothing to move', () => {
+    expect(proposedCategoryMoves([])).toEqual([]);
+    expect(FixCategoriesWords.none).toBe('Everything looks right.');
+  });
+  test('words', () => {
+    const [m] = proposedCategoryMoves([at('Montreal Chicken', 'FRIDGE')]);
+    expect(FixCategoriesWords.line(m!)).toBe('Montreal Chicken: Fridge \u2192 Spices');
+    expect(FixCategoriesWords.title(1)).toBe('Move 1 item?');
+    expect(FixCategoriesWords.title(3)).toBe('Move 3 items?');
   });
 });

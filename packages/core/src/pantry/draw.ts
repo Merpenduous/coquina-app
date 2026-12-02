@@ -226,7 +226,8 @@ export const PantryDraw = {
   drains(item: PantryItem, rates: PantryDrawRates = DEFAULT_RATES): boolean {
     if (rates.drainedCategories.has(item.category)) return true;
     if (kindOf(item) === 'oil') return true;
-    return item.category === 'OTHER' && rates.drainedCategories.has(SpiceStarter.categoryOf(item.name));
+    // legacyCategoryOf: the Kotlin-parity guess, so what drains is unchanged by the 2026-12-01 guesser.
+    return item.category === 'OTHER' && rates.drainedCategories.has(SpiceStarter.legacyCategoryOf(item.name));
   },
 
   /** The ingredient's amount in teaspoons (scaled by factor), or null when it can't be read. */
