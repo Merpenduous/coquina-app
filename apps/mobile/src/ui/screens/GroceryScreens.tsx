@@ -38,6 +38,8 @@ import {
   undoPantryScan,
   storeChainOf,
   WalmartSearch,
+  AzureSearch,
+  SUGGESTED_STORES,
   type DataContainer,
   type FamilyService,
   type GroceryItem,
@@ -302,7 +304,7 @@ export function ListScreen({
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
   const [ask, setAsk] = useState<{ title: string; initial: string; confirm: string; then: (name: string) => void } | null>(null);
   const [shopping, setShopping] = useState(false);
-  /** Step-through shopping on the retailer's own site (Meijer / Walmart store lists). */
+  /** Step-through shopping on the retailer's own site (Meijer / Walmart / Azure Standard store lists). */
   const [stepShop, setStepShop] = useState<{ chain: StepShopChain; items: readonly GroceryItem[] } | null>(null);
 
   const say = (text: string, undo: readonly GroceryItem[] | null = null): void => setSnack({ text, undo, n: ++serial.current });
@@ -361,6 +363,18 @@ export function ListScreen({
     const options: MenuOption[] = [];
     if (suggested !== null) options.push({ label: suggested, detail: 'Where it went last time', onPick: () => pushTo(items, suggested) });
     for (const s of b.stores) if (s !== suggested) options.push({ label: s, onPick: () => pushTo(items, s) });
+    // Todd 2026-12-01: "show Azure Standard as one of the default stores to add". Offered, never added until picked.
+    for (const s of SUGGESTED_STORES) {
+      if (b.find(s) === null) {
+        options.push({
+          label: s,
+          detail: 'Add this store',
+          onPick: () => {
+            if (vm.addStore(s)) pushTo(items, StoreBook.clean(s));
+          },
+        });
+      }
+    }
     options.push({ label: 'New store…', onPick: () => newStore(items) });
     if (anyInStore) options.push({ label: 'Back to All', onPick: () => pushTo(items, null) });
     setMenu({ title: items.length === 1 ? `Put ${items[0]!.name} in…` : `Put ${items.length} items in…`, options });
@@ -410,8 +424,9 @@ export function ListScreen({
     const store = vm.book.find(item.store);
     const chain = store === null ? 'other' : storeChainOf(store);
     const isKroger = chain === 'kroger' || (chain === 'other' && state.store === 'KROGER');
-    const searchName = chain === 'walmart' ? 'Walmart' : isKroger ? 'Kroger' : 'Meijer';
-    const searchUrl = chain === 'walmart' ? WalmartSearch.urlForItem(item) : isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item);
+    const searchName = chain === 'azure' ? 'Azure Standard' : chain === 'walmart' ? 'Walmart' : isKroger ? 'Kroger' : 'Meijer';
+    const searchUrl =
+      chain === 'azure' ? AzureSearch.urlForItem(item) : chain === 'walmart' ? WalmartSearch.urlForItem(item) : isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item);
     const options: MenuOption[] = [{ label: 'Put in a store…', onPick: () => pickStore([item]) }];
     if (state.view !== null) {
       options.push({ label: 'Select', onPick: () => vm.select(item) });

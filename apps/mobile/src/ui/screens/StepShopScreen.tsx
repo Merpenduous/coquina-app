@@ -1,4 +1,4 @@
-// Step-through shopping (Todd 2026-11-30) on a Meijer or Walmart store's list. The retailer's own website opens in a
+// Step-through shopping (Todd 2026-11-30) on a Meijer, Walmart or Azure Standard store's list. The retailer's own website opens in a
 // panel, already searching for the first item. The person adds it to their cart on the retailer's page, then taps
 // "Added, next" (or Skip) here, and the panel loads the search for the next item, through the list.
 //
