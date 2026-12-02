@@ -15,6 +15,7 @@ import { javaMathRound, kotlinDoubleToLong, kotlinDoubleToString } from '../kotl
 import { KotlinRandom } from '../kotlin/random';
 import { JavaRegex, kotlinMatches, kotlinTake, kotlinTrim, substringBefore, trimEndChars } from '../kotlin/strings';
 import { startsWithIgnoreCase } from '../tidy/duplicates';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { box, recipeEquals, recipeFromJson, recipeToJson, recipeToString, type Box, type Recipe } from '../model/models';
 
 export type GroupRole = 'OWNER' | 'MEMBER';
@@ -155,14 +156,16 @@ export interface GroupRecipe {
   readonly sharedAt: number;
   /** uid -> stars (1..5; anything else is ignored by average, voteCount and myVote). */
   readonly votes: Readonly<Record<string, number>>;
+  /** Tidy up's flags on the shared copy (tidy/tidyMarks.ts, 2026-12-01), written by the sharer. */
+  readonly tidy?: TidyRecord | null;
 }
 
 export const groupRecipe = (
   groupId: string,
   r: Recipe,
   ownerUid: string,
-  f: { ownerName?: string | null; sharedAt?: number; votes?: Readonly<Record<string, number>> } = {},
-): GroupRecipe => ({ groupId, recipe: r, ownerUid, ownerName: f.ownerName ?? null, sharedAt: f.sharedAt ?? 0, votes: f.votes ?? {} });
+  f: { ownerName?: string | null; sharedAt?: number; votes?: Readonly<Record<string, number>>; tidy?: TidyRecord | null } = {},
+): GroupRecipe => ({ groupId, recipe: r, ownerUid, ownerName: f.ownerName ?? null, sharedAt: f.sharedAt ?? 0, votes: f.votes ?? {}, ...(f.tidy ? { tidy: f.tidy } : {}) });
 
 export const copyGroupRecipe = (g: GroupRecipe, f: Partial<GroupRecipe>): GroupRecipe => ({ ...g, ...f });
 
@@ -177,7 +180,8 @@ export const groupRecipeEquals = (a: GroupRecipe, b: GroupRecipe): boolean =>
   a.ownerUid === b.ownerUid &&
   a.ownerName === b.ownerName &&
   a.sharedAt === b.sharedAt &&
-  votesEqual(a.votes, b.votes);
+  votesEqual(a.votes, b.votes) &&
+  TidyRecords.equals(a.tidy ?? null, b.tidy ?? null);
 
 export const groupRecipeToString = (g: GroupRecipe): string =>
   `GroupRecipe(groupId=${g.groupId}, recipe=${recipeToString(g.recipe)}, ownerUid=${g.ownerUid}, ` +
@@ -191,6 +195,7 @@ export function groupRecipeFromJson(v: unknown, p = 'groupRecipe'): GroupRecipe 
     ownerName: nul(j, 'ownerName', str),
     sharedAt: opt(j, 'sharedAt', long, () => 0),
     votes: opt(j, 'votes', mapOf(int32), () => ({})),
+    tidy: TidyRecords.parse(j['tidy']),
   });
 }
 
@@ -200,6 +205,7 @@ export function groupRecipeToJson(g: GroupRecipe, encodeDefaults = false): Json 
   if (d || g.ownerName !== null) out['ownerName'] = g.ownerName;
   if (d || g.sharedAt !== 0) out['sharedAt'] = g.sharedAt;
   if (d || Object.keys(g.votes).length > 0) out['votes'] = { ...g.votes };
+  if (g.tidy) out['tidy'] = TidyRecords.toJson(g.tidy);
   return out;
 }
 

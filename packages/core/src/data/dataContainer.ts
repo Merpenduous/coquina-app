@@ -17,6 +17,7 @@ import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
 import { FamilyRoute } from './familyRoute';
 import { TidyRepository } from './tidyRepository';
 import { TidyStore } from './tidyStore';
+import { RecipeTidyMarks } from './recipeTidyMarks';
 
 /** Where the app's files are (AppPaths): the settings file is `<filesDir>/datastore/settings.preferences_pb`. */
 export interface DataPaths {
@@ -38,6 +39,8 @@ export class DataContainer {
   readonly familyRoute: FamilyRoute;
   /** Meal trains (local stub groups stay on the phone; shared groups queue outbox writes). */
   readonly mealTrains: MealTrainRepository;
+  /** Tidy up's synced per-recipe flags (Todd, 2026-12-01: "tidy up needs to have a flag on every recipe"). */
+  readonly tidyMarks: RecipeTidyMarks;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -65,6 +68,7 @@ export class DataContainer {
     this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
     this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
     this.mealTrains = new MealTrainRepository(db, this.clock, this.auth);
+    this.tidyMarks = new RecipeTidyMarks(db, this.syncOutbox);
     this.tidy = new TidyRepository(db, this.recipes, this.pantry, this.plan, this.grocery, this.tidyStore, this.clock, () => this.auth.signedInUser.value?.uid ?? null);
   }
 

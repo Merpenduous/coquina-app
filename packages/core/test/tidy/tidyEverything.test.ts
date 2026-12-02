@@ -147,7 +147,8 @@ test('Ruthless: one review of all three, nothing changed until Apply, Undo takes
   expect(back.steps[2]!.text).toBe('Bake untill golden.');
 });
 
-test('applied recipes are done: the next run has nothing to send until one is edited', async () => {
+// Todd (2026-12-01): "don't have editing a recipe count as new again".
+test('applied recipes are done, and stay done after an edit; only Redo (off by default) includes them', async () => {
   const vm = await started();
   await vm.run();
   vm.applyAccepted();
@@ -158,7 +159,44 @@ test('applied recipes are done: the next run has nothing to send until one is ed
   expect(EverythingPlans.recipes(vm.state.value.plan)).toBe(0);
   data.recipes.save(copyRecipe(byTitle('bean'), { title: 'bean soup with ham' }));
   vm.replan();
-  expect(vm.state.value.plan.cleanUp.map((r) => r.title)).toEqual(['bean soup with ham']);
+  expect(EverythingPlans.recipes(vm.state.value.plan)).toBe(0);
+  // The flags are the recipes' own (synced) record.
+  expect(data.tidyMarks.get(byTitle('bean').id)).toMatchObject({ cleanup: expect.any(Number), organize: expect.any(Number), simplify: expect.any(Number) });
+  expect(vm.state.value.redo).toBe(false);
+  expect(vm.state.value.redoExtra).toBe(3);
+  vm.setRedo(true);
+  expect(EverythingPlans.recipes(vm.state.value.plan)).toBe(3);
+  // Not remembered: back to off after a reset (and in a new controller).
+  vm.reset();
+  expect(vm.state.value.redo).toBe(false);
+  expect((await started()).state.value.redo).toBe(false);
+});
+
+test('a no-change answer is flagged too, and the flag holds for a new controller over the same box', async () => {
+  const vm = await started();
+  vm.setLevel('off');
+  await vm.run();
+  vm.reset(); // thrown away, never applied
+  const toast = byTitle('toast');
+  // Clean up and Organize both looked at it: done for both, though nothing was applied.
+  expect(data.tidyMarks.get(toast.id)).toMatchObject({ cleanup: expect.any(Number), organize: expect.any(Number) });
+  const again = await started();
+  again.setLevel('off');
+  expect(EverythingPlans.recipes(again.state.value.plan)).toBe(0);
+});
+
+test('a run over 50 recipes waits for a yes; the question gives the count and the actions', async () => {
+  for (let i = 0; i < 60; i++) data.recipes.save(recipe('', `soup ${i}`, { ingredients: [IngredientParser.parse('1 egg')], steps: steps(['Boil.']) }));
+  const vm = await started();
+  vm.setLevel('off');
+  const n = EverythingPlans.recipes(vm.state.value.plan);
+  expect(n).toBe(63);
+  expect(vm.confirmText()).toBe(`Tidy 63 recipes? This uses about ${EverythingPlans.uses(vm.state.value.plan)} actions.`);
+  await vm.run();
+  expect(vm.state.value.stage).toBe('PICK');
+  expect(server.asks.size).toBe(0);
+  await vm.run(true);
+  expect(vm.state.value.stage).toBe('REVIEW');
 });
 
 test('Simplify still lands when its Clean up is unticked (it was read from the cleaned steps)', async () => {
