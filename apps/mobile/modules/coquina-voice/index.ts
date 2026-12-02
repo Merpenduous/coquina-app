@@ -17,6 +17,9 @@ interface NativeVoice {
   deleteTree(path: string): void;
   play(path: string): Promise<void>;
   stopPlaying(): Promise<void>;
+  // Only in native builds from the own-beep easter egg on (Todd 2026-12-01); older store builds lack them.
+  record?(path: string, maxMs: number): Promise<number>;
+  stopRecording?(): Promise<void>;
   addListener(event: 'onPackProgress', listener: (e: { received: number; total: number | null }) => void): EventSubscription;
 }
 
@@ -128,5 +131,34 @@ export async function dictate(modelDir: string | null): Promise<string[]> {
     return got.filter((s): s is string => typeof s === 'string');
   } catch (e) {
     throw new VoiceProblem(codeOf(e));
+  }
+}
+
+/**
+ * Whether this build's native half can record (the scanner's own-beep easter egg, Todd 2026-12-01: "as an easter egg,
+ * long press 'Beep on scan' lets you record your voice for a beep"). False on web and on store builds from before it,
+ * which still get this JavaScript over the air: there the easter egg simply doesn't appear.
+ */
+export const canRecord: boolean = native !== null && typeof native.record === 'function' && typeof native.stopRecording === 'function';
+
+/**
+ * Records the mic to path (AAC in .m4a) for at most maxMs and resolves with the ms recorded, at maxMs or on
+ * stopRecording. Asks for the mic itself. Throws VoiceProblem: "mic" (refused), "unavailable", or "record".
+ */
+export async function recordClip(path: string, maxMs: number): Promise<number> {
+  if (native === null || !canRecord || native.record === undefined) throw new VoiceProblem('unavailable');
+  try {
+    const ms = await native.record(path, maxMs);
+    return typeof ms === 'number' ? ms : 0;
+  } catch (e) {
+    throw new VoiceProblem(codeOf(e));
+  }
+}
+
+export async function stopRecordingClip(): Promise<void> {
+  try {
+    await native?.stopRecording?.();
+  } catch {
+    // nothing recording
   }
 }

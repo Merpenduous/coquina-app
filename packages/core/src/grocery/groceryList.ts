@@ -50,6 +50,12 @@ export class StoreBookFile {
   readonly continuousScan = new MutableStateFlow<boolean>(false);
   /** Todd's change (2026-12-01): a checkout beep for each scan; on unless turned off (kept as `scanBeepOff`). */
   readonly scanBeep = new MutableStateFlow<boolean>(true);
+  /**
+   * Todd's easter egg (2026-12-01: "as an easter egg, long press 'Beep on scan' lets you record your voice for a beep"):
+   * the scan sound is the person's own recording (kept only on the phone, `files/scan-beep-custom.m4a`; kept here as
+   * `scanBeepCustom`). Beep on scan still turns any sound off.
+   */
+  readonly scanBeepCustom = new MutableStateFlow<boolean>(false);
   private read = false;
 
   constructor(
@@ -76,6 +82,7 @@ export class StoreBookFile {
         this.scansToMaster.value = j['scansToMaster'] === true;
         this.continuousScan.value = j['continuousScan'] === true;
         this.scanBeep.value = j['scanBeepOff'] !== true;
+        this.scanBeepCustom.value = j['scanBeepCustom'] === true;
       }
     } catch {
       // a broken file starts fresh
@@ -89,6 +96,7 @@ export class StoreBookFile {
       if (this.scansToMaster.value) out['scansToMaster'] = true;
       if (this.continuousScan.value) out['continuousScan'] = true;
       if (!this.scanBeep.value) out['scanBeepOff'] = true;
+      if (this.scanBeepCustom.value) out['scanBeepCustom'] = true;
       FileText.writeAtomic(this.files, this.path, JSON.stringify(out));
     } catch {
       // kept for this run
@@ -121,6 +129,13 @@ export class StoreBookFile {
     this.load();
     if (this.scanBeep.value === on) return;
     this.scanBeep.value = on;
+    this.save();
+  }
+
+  setScanBeepCustom(on: boolean): void {
+    this.load();
+    if (this.scanBeepCustom.value === on) return;
+    this.scanBeepCustom.value = on;
     this.save();
   }
 

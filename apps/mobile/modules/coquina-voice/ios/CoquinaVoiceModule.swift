@@ -6,6 +6,11 @@ import Speech
 /// change 1.0.6) as an Expo module, plus playing a natural voice's MP3 (Flutter used just_audio). Apple's speech
 /// recognizer, on the device where it can, and its own text-to-speech. There is no offline voice pack on iPhone.
 /// The app side is modules/coquina-voice/index.ts.
+///
+/// Also record(path, maxMs) / stopRecording for the scanner's own-beep easter egg (Todd 2026-12-01: "as an easter egg,
+/// long press 'Beep on scan' lets you record your voice for a beep"): AAC in .m4a, asks for the mic itself.
+/// The audio session is let go (others' music un-ducks) once a short sound like the scan beep has finished and nothing
+/// else is playing, speaking, listening or recording; before, it stayed active and kept other apps' music ducked.
 public class CoquinaVoiceModule: Module {
   private let synth = AVSpeechSynthesizer()
   private let engine = AVAudioEngine()
@@ -17,8 +22,14 @@ public class CoquinaVoiceModule: Module {
   private var guesses: [String] = []
   private var player: AVAudioPlayer?
   private var playing: Promise?
+  private var recorder: AVAudioRecorder?
+  private var recording: Promise?
+  private var recordStart: Date?
+  private var recordMax: TimeInterval = 0
+  private var sessionRelease: DispatchWorkItem?
   private lazy var delegate = SpeechDelegate(owner: self)
   private lazy var playerDelegate = PlayerDelegate(owner: self)
+  private lazy var recorderDelegate = RecorderDelegate(owner: self)
 
   public func definition() -> ModuleDefinition {
     Name("CoquinaVoice")
@@ -66,10 +77,14 @@ public class CoquinaVoiceModule: Module {
 
     AsyncFunction("play") { (path: String, promise: Promise) in self.play(path, promise) }.runOnQueue(.main)
     AsyncFunction("stopPlaying") { self.stopPlaying() }.runOnQueue(.main)
+
+    AsyncFunction("record") { (path: String, maxMs: Int, promise: Promise) in self.record(path, maxMs, promise) }.runOnQueue(.main)
+    AsyncFunction("stopRecording") { self.stopRecording() }.runOnQueue(.main)
   }
 
   private func listen(_ promise: Promise) {
     finish([])
+    sessionRelease?.cancel()
     guard SFSpeechRecognizer.authorizationStatus() == .authorized,
           AVAudioSession.sharedInstance().recordPermission == .granted else {
       return promise.reject("mic", "no microphone permission")
@@ -139,6 +154,7 @@ public class CoquinaVoiceModule: Module {
   private func speak(_ text: String, _ promise: Promise) {
     speakDone()
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return promise.resolve(nil) }
+    sessionRelease?.cancel()
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
     try? AVAudioSession.sharedInstance().setActive(true)
     speaking = promise
@@ -155,6 +171,7 @@ public class CoquinaVoiceModule: Module {
 
   private func play(_ path: String, _ promise: Promise) {
     stopPlaying()
+    sessionRelease?.cancel()
     do {
       try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
       try? AVAudioSession.sharedInstance().setActive(true)
@@ -169,6 +186,9 @@ public class CoquinaVoiceModule: Module {
   }
 
   fileprivate func endPlay(error: String?) {
+    // A short sound (the scan beep, a recorded beep) lets the session go once it is done, so other apps' music is no
+    // longer ducked. Longer ones (cook mode's natural voice) keep the session as before.
+    if let p = player, p.duration <= 3 { releaseSessionSoon() }
     player = nil
     let p = playing
     playing = nil
@@ -179,6 +199,109 @@ public class CoquinaVoiceModule: Module {
     guard let p = player else { return }
     p.stop()
     endPlay(error: nil)
+  }
+
+  // ---------------------------------------------------------------------------------------------- recording
+
+  private func record(_ path: String, _ maxMs: Int, _ promise: Promise) {
+    let session = AVAudioSession.sharedInstance()
+    switch session.recordPermission {
+    case .granted:
+      startRecording(path, maxMs, promise)
+    case .denied:
+      promise.reject("mic", "no microphone permission")
+    default:
+      session.requestRecordPermission { ok in
+        DispatchQueue.main.async {
+          if ok { self.startRecording(path, maxMs, promise) } else { promise.reject("mic", "no microphone permission") }
+        }
+      }
+    }
+  }
+
+  private func startRecording(_ path: String, _ maxMs: Int, _ promise: Promise) {
+    stopRecording()
+    finish(nil) // one user of the mic at a time
+    stopPlaying()
+    sessionRelease?.cancel()
+    let url = URL(fileURLWithPath: path)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? FileManager.default.removeItem(at: url)
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+      try session.setActive(true)
+      let settings: [String: Any] = [
+        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: 44_100.0,
+        AVNumberOfChannelsKey: 1,
+        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+      ]
+      let r = try AVAudioRecorder(url: url, settings: settings)
+      r.delegate = recorderDelegate
+      recorder = r
+      recording = promise
+      recordMax = TimeInterval(min(max(maxMs, 100), 60_000)) / 1000
+      recordStart = Date()
+      if !r.record(forDuration: recordMax) { endRecording(r, error: "can't record") }
+    } catch {
+      restoreAfterRecording()
+      promise.reject("record", "\(error)")
+    }
+  }
+
+  /// Answers the waiting record call for r (once) and gives the session back to playback.
+  fileprivate func endRecording(_ r: AVAudioRecorder, error: String?) {
+    guard recorder === r else { return }
+    let ms = Int(min(Date().timeIntervalSince(recordStart ?? Date()), recordMax) * 1000)
+    recorder = nil
+    recordStart = nil
+    if r.isRecording { r.stop() }
+    restoreAfterRecording()
+    let p = recording
+    recording = nil
+    if let error = error {
+      r.deleteRecording()
+      p?.reject("record", error)
+    } else {
+      p?.resolve(ms)
+    }
+  }
+
+  private func stopRecording() {
+    guard let r = recorder else { return }
+    endRecording(r, error: nil)
+  }
+
+  /// Back to what play() and speak() use (playback; they set it again themselves), and the session let go.
+  private func restoreAfterRecording() {
+    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+    releaseSessionSoon()
+  }
+
+  /// Lets the audio session go (others' music un-ducks) shortly, if by then nothing is playing, speaking, listening or
+  /// recording. The short wait keeps back-to-back sounds from ducking and un-ducking in between.
+  private func releaseSessionSoon() {
+    sessionRelease?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.sessionRelease = nil
+      guard self.player == nil, self.recorder == nil, self.listening == nil, !self.engine.isRunning, !self.synth.isSpeaking else { return }
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+    sessionRelease = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+  }
+}
+
+private final class RecorderDelegate: NSObject, AVAudioRecorderDelegate {
+  weak var owner: CoquinaVoiceModule?
+  init(owner: CoquinaVoiceModule) { self.owner = owner }
+  func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+    DispatchQueue.main.async { self.owner?.endRecording(recorder, error: flag ? nil : "can't record") }
+  }
+  func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
+    DispatchQueue.main.async { self.owner?.endRecording(recorder, error: "can't record") }
   }
 }
 

@@ -3,12 +3,15 @@
 // - the "checkout" beep for each accepted scan, played through the CoquinaVoice module's file player. The WAV is
 //   made in code (core beepWav) and written once per run to the cache folder: no sound asset, nothing native, so it
 //   ships over the air. Fire and forget: a build without the player, a failed write or a failed play is ignored.
+// - the own-beep easter egg (Todd 2026-12-01: "as an easter egg, long press 'Beep on scan' lets you record your voice
+//   for a beep"): a recording of up to 2 s, kept only on this phone (files/scan-beep-custom.m4a; never synced or
+//   uploaded), played in place of the beep when it is on and the file is there. Needs a native build with the recorder.
 // - the scanner's mic (Todd: "tap the microphone button at the start of scanning and be able to say what I want the
 //   label to be"): one free-form utterance for the next item's name (or the one waiting for a name), with the same
 //   engine choice as Cook mode's hands-free (the phone's recognizer, else the downloaded offline voice pack). On the
 //   phone; not an advanced feature, nothing sent to Coquina.
 import { BarcodeNames, VoiceProblem, beepWav, sayNext, sayStart, type SayAttempt, type SayEngine, type SayPhone, type SayTrouble } from '@coquina/core';
-import { audioOut, dictate, phoneVoice } from '../../modules/coquina-voice';
+import { audioOut, canRecord, dictate, phoneVoice, recordClip, stopRecordingClip } from '../../modules/coquina-voice';
 import { voicePack } from './voice';
 import { expoFiles } from '../data/expoFiles';
 import { phonePaths } from '../data/phonePaths';
@@ -40,15 +43,108 @@ function beepFile(): string | null {
   return beepPath;
 }
 
-/** One short beep; never throws and never waits. */
-export function playScanBeep(): void {
+/** The person's own scan sound (only on this phone). */
+function customBeepFile(): string {
+  return `${phonePaths().filesDir}/scan-beep-custom.m4a`;
+}
+
+/** A take being tried in the sheet, before "Use this". */
+function takeFile(): string {
+  return `${phonePaths().cacheDir}/scan-beep-take.m4a`;
+}
+
+/** One short beep (the person's own when custom is on and its file is there); never throws and never waits. */
+export function playScanBeep(custom = false): void {
   try {
     if (audioOut === null) return;
-    const path = beepFile();
+    let path: string | null = null;
+    if (custom) {
+      try {
+        const own = customBeepFile();
+        if (expoFiles.exists(own)) path = own;
+      } catch {
+        // the built-in beep
+      }
+    }
+    path ??= beepFile();
     if (path === null) return;
     audioOut.play(path).catch(() => {});
   } catch {
     // no sound this time
+  }
+}
+
+/** Whether the own-beep easter egg can show: only in native builds with the recorder. */
+export const canRecordBeep = canRecord;
+
+export const OWN_BEEP_MAX_MS = 2000;
+
+/** One take for the own beep: its length, or why there is none. */
+export type BeepTake = { readonly ms: number } | { readonly trouble: 'mic' | 'failed' };
+
+/** Records a take (up to 2 s; resolves when it stops, at 2 s or on stopBeepTake). */
+export async function recordBeepTake(): Promise<BeepTake> {
+  try {
+    await audioOut?.stop();
+  } catch {
+    // nothing playing
+  }
+  try {
+    const ms = await recordClip(takeFile(), OWN_BEEP_MAX_MS);
+    // A tap straight after Record leaves nothing worth keeping.
+    return ms >= 150 ? { ms } : { trouble: 'failed' };
+  } catch (e) {
+    return { trouble: e instanceof VoiceProblem && e.code === 'mic' ? 'mic' : 'failed' };
+  }
+}
+
+export const stopBeepTake = (): Promise<void> => stopRecordingClip();
+
+/** Plays the take (resolves at its end). */
+export async function playBeepTake(): Promise<void> {
+  try {
+    await audioOut?.play(takeFile());
+  } catch {
+    // can't play it
+  }
+}
+
+export async function stopBeepSounds(): Promise<void> {
+  await stopRecordingClip();
+  try {
+    await audioOut?.stop();
+  } catch {
+    // nothing playing
+  }
+}
+
+/** "Use this": the take becomes the scan sound. False when it can't be kept. */
+export function keepBeepTake(): boolean {
+  try {
+    const take = takeFile();
+    if (!expoFiles.exists(take)) return false;
+    expoFiles.copy(take, customBeepFile());
+    expoFiles.delete(take);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function dropBeepTake(): void {
+  try {
+    expoFiles.delete(takeFile());
+  } catch {
+    // gone with the cache
+  }
+}
+
+/** "Reset to beep": the built-in beep again; the recording is deleted. */
+export function deleteOwnBeep(): void {
+  try {
+    expoFiles.delete(customBeepFile());
+  } catch {
+    // already gone
   }
 }
 
