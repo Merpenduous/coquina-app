@@ -13,6 +13,7 @@ import type { PantryItem } from '../model/models';
 import { CleanUpLogic, type CleanedText } from '../tidy/cleanUp';
 import { DuplicateFinder } from '../tidy/duplicates';
 import type { OrganizeSuggestion } from '../tidy/organize';
+import { applyPantryCleanUp, PantryCleanUpWords, type PantryCleanUpPlan, type PantryCleanUpResult } from '../pantry/pantryCleanUp';
 import { pantryMergeRemoved, type PantryMerge } from '../tidy/pantryTidy';
 import { TidyFilters } from '../tidy/tidyFilters';
 import type { RecipeDatabase } from './recipeDatabase';
@@ -235,6 +236,23 @@ export class TidyRepository {
     const merged = changes.filter((it) => it.after !== null).length;
     this.remember({ ...batch, label: label(merged), pantry: changes });
     return { changed: merged, stale, batchId: batch.id };
+  }
+
+  /**
+   * Clean up pantry (pantry/pantryCleanUp.ts) on this account's own pantry, as one Tidy batch: Undo (here, or Tidy up's
+   * Recent changes) puts every row back where it is still as the clean-up left it.
+   */
+  cleanUpPantry(plan: PantryCleanUpPlan, off: ReadonlySet<string>): PantryCleanUpResult & { readonly batchId: string | null } {
+    const r = applyPantryCleanUp(this.pantry, plan, off);
+    if (r.stale || r.changes.length === 0) return { ...r, batchId: null };
+    const shelf = new Map(this.pantry.all().map((it) => [it.id, it] as const));
+    const n = r.edited + r.merged;
+    const batch = undoBatch(newId(), 'PANTRY', PantryCleanUpWords.applied(n).replace(/\.$/, ''), this.clock(), {
+      uid: this.uid(),
+      pantry: r.changes.map((c) => ({ before: c.before, after: c.after === null ? null : (shelf.get(c.after.id) ?? c.after) })),
+    });
+    this.remember(batch);
+    return { ...r, batchId: batch.id };
   }
 
   /** Adds the batch, or corrects the one already there with the same id. */
