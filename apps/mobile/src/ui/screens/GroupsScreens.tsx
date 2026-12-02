@@ -14,6 +14,8 @@ import {
   ContentFilter,
   ContentReports,
   GroupResults,
+  countByAdder,
+  memberRecipeCountFor,
   joinAnyCode,
   formatCodeInput,
   MutableStateFlow,
@@ -127,7 +129,11 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cookbook, setCookbook] = useState(false);
-  const boxCount = useStateFlow(g?.box.items ?? NO_BOX_ITEMS).length;
+  const boxItems = useStateFlow(g?.box.items ?? NO_BOX_ITEMS);
+  const boxCount = boxItems.length;
+  // Todd (2026-12-01): "show the number of recipes they added to the group". Counted from who added each recipe in the
+  // box (already-approved ones; the box has no pending or deleted ones in its list).
+  const memberCounts = useMemo(() => countByAdder(boxItems.map((i) => i.entry.by)), [boxItems]);
   if (g === null || user === null) {
     return (
       <View style={[styles.fill, { backgroundColor: t.background }]}>
@@ -194,6 +200,7 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
               {m.uid === user.uid ? ' (you)' : ''}
               {m.uid === g.ownerUid ? ' · started it' : ''}
             </Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
             {iStarted && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, 'They keep their own account and recipes, and can be invited back later.', 'Remove', () => void run(() => friendGroups.leave(g.id, m.uid), `${m.name} was removed.`))}
@@ -551,6 +558,8 @@ export function GroupDetailScreen({
   const list = useStateFlow(groups.groups);
   const g = list.find((it) => it.id === groupId) ?? null;
   const recipes = useGroupRecipes(groups, groupId);
+  // Todd (2026-12-01): "show the number of recipes they added to the group": the recipes each member shared into it.
+  const memberCounts = useMemo(() => countByAdder(recipes.map((r) => r.ownerUid)), [recipes]);
   const [message, setMessage] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -662,6 +671,7 @@ export function GroupDetailScreen({
               {m.role === 'OWNER' ? ' (owner)' : ''}
               {m.uid === user.uid ? ' (you)' : ''}
             </Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
             {owner && m.uid !== user.uid && (
               <Pressable
                 onPress={() => confirm(`Remove ${m.name}?`, "They'll stop seeing the group's box. They can rejoin only with a new invite code.", 'Remove', () => void run(groups.removeMember(g.id, m.uid)))}

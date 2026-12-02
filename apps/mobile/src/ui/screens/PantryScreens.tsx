@@ -48,6 +48,7 @@ import { MenuSheet, type MenuOption } from './GroceryScreens';
 import { FixCategoriesSheet } from '../FixCategoriesSheet';
 import { RowList } from '../rowList';
 import { PantrySideToggle } from './FamilyParts';
+import { useHidden } from './ExperienceScreen';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
 
@@ -209,6 +210,8 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   const items = useObserved<PantryItem[] | null>((cb) => pantry.observe(cb), null, [pantry]);
   const mineCount = useObserved<number>((cb) => data.pantry.observe((l) => cb(l.length)), 0, [data]);
   const starterDone = useStateFlow(data.settings.starterDone);
+  // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden." Hidden: no card, no quick-add icon.
+  const starterHidden = useHidden(data).has('starter');
   const sort = useStateFlow(data.settings.pantrySort);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -371,7 +374,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
         </View>
       );
     }
-    if (items.length === 0 && !starterDone) {
+    if (items.length === 0 && !starterDone && !starterHidden) {
       return (
         <View style={[styles.starterCard, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
           <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '800', textAlign: 'center' }} accessibilityRole="header">
@@ -485,9 +488,11 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             <Pressable onPress={toggleSearch} accessibilityRole="button" accessibilityLabel={searching ? 'Close search' : 'Search the pantry'} style={styles.barIcon}>
               <Icon name={searching ? 'close_rounded' : 'search_rounded'} size={28} color={ON_BRAND} />
             </Pressable>
-            <Pressable onPress={onOpenStarter} accessibilityRole="button" accessibilityLabel="Quick-add staples" style={styles.barIcon}>
-              <Icon name="kitchen_outlined" size={28} color={ON_BRAND} />
-            </Pressable>
+            {starterHidden ? null : (
+              <Pressable onPress={onOpenStarter} accessibilityRole="button" accessibilityLabel="Quick-add staples" style={styles.barIcon}>
+                <Icon name="kitchen_outlined" size={28} color={ON_BRAND} />
+              </Pressable>
+            )}
             <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" accessibilityLabel="Add to the pantry" style={styles.barIcon}>
               <Icon name="add_rounded" size={30} color={ON_BRAND} />
             </Pressable>

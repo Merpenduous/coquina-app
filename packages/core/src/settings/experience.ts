@@ -10,12 +10,14 @@
 // A preset is not stored: it is whichever preset matches all the switches, else Custom.
 import { ADVANCED_FEATURES, AdvancedFeatures, type AdvancedFeature } from '../cloud/advancedFeature';
 
-export type ExperienceFeature = 'plan' | 'list' | 'pantry' | 'groups' | 'kroger' | 'rate' | 'collection' | 'madeIt' | 'cookingLab' | 'prompts';
+export type ExperienceFeature = 'plan' | 'list' | 'pantry' | 'groups' | 'kroger' | 'rate' | 'collection' | 'madeIt' | 'cookingLab' | 'prompts' | 'starter';
 
 export const EXPERIENCE_FEATURES: readonly { readonly name: ExperienceFeature; readonly label: string; readonly note: string }[] = [
   { name: 'plan', label: 'Plan', note: 'The Plan tab: your meals for the week.' },
   { name: 'list', label: 'Shopping list', note: 'The List tab.' },
   { name: 'pantry', label: 'Pantry', note: 'The Pantry tab: what you have at home.' },
+  // Todd (2026-12-01): "give a toggle for herb and spice starter to be hidden."
+  { name: 'starter', label: 'Herb & spice starter', note: 'Suggestions to stock your spice rack when the pantry is empty.' },
   { name: 'kroger', label: 'Kroger cart', note: 'Send the list to a Kroger cart, where it is offered.' },
   { name: 'groups', label: 'Groups', note: 'The Groups tab: family, friends and Cooking Class groups.' },
   { name: 'rate', label: 'Rate', note: 'Swipe through recipes that have no stars yet.' },

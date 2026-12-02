@@ -317,6 +317,34 @@ interface BoxOffers {
 }
 
 const MAX_TAG_CHIPS = 6;
+
+// Todd (2026-12-01): "when I hit the filter and 'lunch' it doesn't find anything". Imports from a web page or a file put the
+// site's category ("Lunch", "Lunch Recipes", "Dinner Ideas") in the tags and leave courses empty, so a recipe counts for a
+// course when it is saved with it or a tag names only that course (ignoring case, plurals and filler such as "recipes").
+const COURSE_TAG_WORDS: ReadonlyMap<string, Course> = new Map<string, Course>([
+  ['breakfast', 'BREAKFAST'], ['breakfasts', 'BREAKFAST'], ['brunch', 'BREAKFAST'],
+  ['lunch', 'LUNCH'], ['lunches', 'LUNCH'], ['luncheon', 'LUNCH'],
+  ['dinner', 'DINNER'], ['dinners', 'DINNER'], ['supper', 'DINNER'], ['suppers', 'DINNER'], ['entree', 'DINNER'], ['entrees', 'DINNER'],
+  ['snack', 'SNACKS'], ['snacks', 'SNACKS'], ['appetizer', 'SNACKS'], ['appetizers', 'SNACKS'], ['starter', 'SNACKS'], ['starters', 'SNACKS'],
+]);
+const COURSE_TAG_FILLER = new Set([
+  'recipe', 'recipes', 'idea', 'ideas', 'meal', 'meals', 'food', 'foods', 'dish', 'dishes', 'course', 'courses', 'menu',
+  'easy', 'quick', 'simple', 'healthy',
+]);
+const COURSE_TAG_PHRASES = new Map<string, Course>([['main', 'DINNER'], ['main dish', 'DINNER'], ['main course', 'DINNER'], ['main dishes', 'DINNER'], ['mains', 'DINNER']]);
+
+/** The course a tag names, or null. "Lunch Recipes" is Lunch; "Dinner Party" and "Breakfast for Dinner" are neither. */
+export function courseOfTag(tag: string): Course | null {
+  const words = kotlinLowercase(tag).split(/[^a-z0-9à-ÿ]+/).filter((w) => w !== '');
+  const phrase = COURSE_TAG_PHRASES.get(words.filter((w) => !COURSE_TAG_FILLER.has(w) || w === 'dish' || w === 'dishes' || w === 'course').join(' '));
+  if (phrase !== undefined) return phrase;
+  const named = words.filter((w) => COURSE_TAG_WORDS.has(w));
+  if (named.length !== 1 || !words.every((w) => w === named[0] || COURSE_TAG_FILLER.has(w))) return null;
+  return COURSE_TAG_WORDS.get(named[0]!) ?? null;
+}
+
+/** True when the recipe is saved with the course or a tag names it. */
+export const recipeHasCourse = (r: Recipe, c: Course): boolean => r.courses.includes(c) || r.tags.some((t) => courseOfTag(t) === c);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const hasTag = (r: Recipe, name: string): boolean => r.tags.some((t) => kotlinEqualsIgnoreCase(kotlinTrim(t), name));
 const under30 = (minutes: number | null): boolean => minutes !== null && minutes <= 30;
@@ -326,7 +354,7 @@ function matchesFilter(r: Recipe, f: RecipeFilter): boolean {
     case 'Favorites': return r.favorite;
     case 'Under30': return under30(effectiveTotalMinutes(r));
     case 'Tag': return hasTag(r, f.name);
-    case 'ByCourse': return r.courses.includes(f.course);
+    case 'ByCourse': return recipeHasCourse(r, f.course);
     case 'Diet': return r.tags.some((t) => DietTags.key(t) === f.key);
     case 'Ingredient': return IngredientKeys.of(r).has(f.key);
     case 'Ease': return EaseLevels.of(r.easeRating) === f.level;
@@ -394,7 +422,7 @@ export class RecipeFinder {
       all: recipes,
       visible: all.filter(
         (r) =>
-          (wantedCourses.size === 0 || r.courses.some((c) => wantedCourses.has(c))) &&
+          (wantedCourses.size === 0 || [...wantedCourses].some((c) => recipeHasCourse(r, c))) &&
           (wantedDiets.size === 0 || r.tags.some((t) => wantedDiets.has(DietTags.key(t)))) &&
           (wantedIngredients.size === 0 || [...this.index.ingredientKeys(r)].some((k) => wantedIngredients.has(k))) &&
           (selectedTags.length === 0 || selectedTags.some((name) => hasTag(r, name))) &&
