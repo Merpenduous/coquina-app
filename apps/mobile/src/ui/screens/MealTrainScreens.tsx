@@ -25,6 +25,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } 
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
+import { useLeaveGuard } from '../shellBar';
 import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';
 import { mealTrainReminders, notificationPermission } from '../../services/notifications';
 import { navBarInset, radius, space, useTheme } from '../theme';
@@ -414,13 +415,17 @@ function MealTrainCreateScreen({ data, groups, groupId, onBack, onCreated }: {
   const picked = daysBetween(start, end, skipped);
   const typed = [recipient, household, allergies, address, notes].some((s) => s.trim() !== '');
 
-  const leave = (): void => {
-    if (!typed || saving) return onBack();
+  const confirmDiscard = (then: () => void): void =>
     Alert.alert('Discard this meal train?', 'What you typed is not saved.', [
       { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onBack },
+      { text: 'Discard', style: 'destructive', onPress: then },
     ]);
+  const leave = (): void => {
+    if (!typed || saving) return onBack();
+    confirmDiscard(onBack);
   };
+  // A tab pressed asks the same as Back.
+  useLeaveGuard(typed && !saving ? confirmDiscard : null);
   const save = (): void => {
     if (recipient.trim() === '' || picked.length === 0) return setShowErrors(true);
     setSaving(true);

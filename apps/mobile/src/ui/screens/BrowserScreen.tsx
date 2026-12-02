@@ -14,6 +14,7 @@ import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webvi
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
 import { BackBar, Button } from '../components';
 import { radius, space, useTheme } from '../theme';
+import { useImmersive } from '../shellBar';
 
 import { Icon } from '../icons';
 
@@ -58,6 +59,8 @@ export function BrowserScreen({
   onSnap: (() => void) | null;
 }) {
   const t = useTheme();
+  // Its own bottom bar (back, forward, Add): the shell's tab bar steps aside.
+  useImmersive('browser');
   const web = useRef<WebHandle>(null);
   const first = initialUrl === null ? null : addressToUrl(initialUrl);
   const [source, setSource] = useState<string | null>(first);

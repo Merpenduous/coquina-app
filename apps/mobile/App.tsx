@@ -4,10 +4,10 @@
 import { StatusBar } from 'expo-status-bar';
 import { reloadAsync } from 'expo-updates';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState, BackHandler, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, ShellTabBar, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { barcodeNames } from './src/services/scanner';
@@ -55,6 +55,7 @@ import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './sr
 import { AboveNavBar } from './src/ui/components';
 import { noteArrival, planToday, useMealtimeOpen, type MealtimeTarget } from './src/ui/mealtime';
 import type { CookInviteFor } from './src/ui/CookInvite';
+import { askToLeave, immersiveModes } from './src/ui/shellBar';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -435,6 +436,33 @@ export default function App() {
   useEffect(() => {
     if (mealInvite !== null && mealInvite.key !== recipeId && mealInvite.key !== familyBoxItem?.key) setMealInvite(null);
   }, [mealInvite, recipeId, familyBoxItem]);
+  // The tab bar (core misc/shellTabBar.ts): the full-screen modes on now, and whether the keyboard is up.
+  const immersiveOn = useStateFlow(immersiveModes);
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  // A tab pressed over a screen closes every screen over the tabs; the place picked (currentBox) and the tabs' own
+  // state stay as they were.
+  const closeOverlays = useCallback(() => {
+    setEditor(null);
+    setTidy(null);
+    setCooking(null);
+    setAdaptId(null);
+    setMealTrains(false);
+    setGroupView(null);
+    setFriendGroupView(null);
+    setAccount(false);
+    setFamilyBoxItem(null);
+    setRecipeId(null);
+    setFoodCourt(null);
+    setCollection(false);
+  }, []);
   const atRest = useRef(false);
   atRest.current =
     recipeId === null && familyBoxItem === null && !account && editor === null && tidy === null && groupView === null && friendGroupView === null &&
@@ -743,11 +771,22 @@ export default function App() {
     }
   };
 
-  // The tab bar shows exactly when no screen is over the tabs. It was its own list of states, which missed the family
-  // box recipe page (familyBoxItem): opened from Recipes on Family, from the Plan or at mealtime, that page kept the
-  // tab bar under it and a tap on a tab changed the tab hidden underneath, so nothing seemed to happen (Todd,
-  // 2026-12-02: "I can touch all of them and it doesn't move"). Back on that page shows the tabs and the bar again.
-  const tabsShown = overlay === null;
+  // The tab bar stays on the tabs and on every screen opened over them, and works there (Todd, 2026-12-02: "I want it
+  // to stay there, but work"): a tab pressed closes the screen(s) over the tabs, asking first where Back would ask
+  // "Discard?", and shows that tab; the highlighted tab is the one underneath, where Back goes. It steps aside in the
+  // full-screen modes (Cook mode, Cook together, the in-app browser, Snap) and while the keyboard is up on a screen
+  // over the tabs (each of those screens says so itself: ui/shellBar.ts useImmersive). The rule is core
+  // misc/shellTabBar.ts.
+  const tabsShown = ShellTabBar.shown({ overlay: overlay !== null, immersive: immersiveOn, keyboard: keyboardUp });
+  const pressTab = (name: Tab): void => {
+    const press = ShellTabBar.press({ current: tab, pressed: name, overlay: overlay !== null, immersive: immersiveOn });
+    if (press.kind === 'none') return;
+    if (!press.closeOverlays) return setTab(press.tab);
+    askToLeave(() => {
+      closeOverlays();
+      setTab(press.tab);
+    });
+  };
   return (
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.
@@ -758,7 +797,7 @@ export default function App() {
       {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
       {!hidden.has('prompts') && <FreeNotePrompt data={data} cloud={cloud} paused={packs || cooking !== null || mealInvite !== null} onSeePacks={() => setPacks(true)} />}
       <BackupReminder data={data} paused={packs || cooking !== null || mealInvite !== null} />
-      <TidySuggestion data={data} paused={packs || cooking !== null || !tabsShown} />
+      <TidySuggestion data={data} paused={packs || cooking !== null || overlay !== null} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
         {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
@@ -789,7 +828,7 @@ export default function App() {
           {shownTabs.map(({ tab: name, icon, selectedIcon }) => {
             const selected = name === tab;
             return (
-              <Pressable key={name} onPress={() => setTab(name)} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} style={styles.tab}>
+              <Pressable key={name} onPress={() => pressTab(name)} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected }} style={styles.tab}>
                 <View key={selected ? 'on' : 'off'} style={[styles.pill, { backgroundColor: selected ? BRAND : 'transparent' }]}>
                   <Icon name={selected ? selectedIcon : icon} size={26} color={selected ? ON_BRAND : t.onSurfaceVariant} />
                 </View>
