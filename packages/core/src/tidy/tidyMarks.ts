@@ -18,8 +18,6 @@ export const TIDY_TOOLS: readonly TidyFlagTool[] = ['cleanup', 'organize', 'simp
 /** tool -> when it was done (epoch millis). A tool not in it has not run on the recipe. */
 export type TidyRecord = Readonly<Partial<Record<TidyFlagTool, number>>>;
 
-const isTool = (k: string): k is TidyFlagTool => (TIDY_TOOLS as readonly string[]).includes(k);
-
 export const TidyRecords = {
   /** The recipe field that holds it. */
   field: 'tidy',

@@ -635,7 +635,7 @@ export class GroupsRepository {
     }
     for (const p of s.pendingShares.filter((it) => it.groupId === groupId)) {
       const remote = merged.get(p.recipe.id);
-      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes }));
+      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: remote?.tidy ?? p.tidy ?? null }));
     }
     for (const v of s.pendingVotes.filter((it: PendingVote) => it.groupId === groupId)) {
       const r = merged.get(v.recipeId);

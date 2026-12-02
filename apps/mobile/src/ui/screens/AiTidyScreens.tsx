@@ -33,12 +33,13 @@ import {
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
-import { undoText } from './TidyScreens';
+import { undoText } from './TidyScreens';
+
 import { Checkbox } from '../faces';
 import { Icon } from '../icons';
 
@@ -123,23 +124,55 @@ function Problem({ text, button, onPress }: { text: string; button: string; onPr
   );
 }
 
-/** Todd's change (1.0.34): one tap runs every new or edited recipe, with one review at the end. */
-function OneTapRun<T>({ vm, verb }: { vm: AiTidyController<T>; verb: string }) {
+/**
+ * Todd (2026-12-01): "We don't want people accidentally re-running 10000 recipes over and over again". A run of more
+ * than 50 recipes asks first, with the count and the actions it uses (the count only on a family account); Cancel is
+ * the default answer. The controllers refuse such a run without this yes.
+ */
+function confirmThen(text: string | null, go: () => void): void {
+  if (text === null) {
+    go();
+    return;
+  }
+  Alert.alert(text, undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Tidy them', onPress: go }], { cancelable: true });
+}
+
+/** "Redo recipes already tidied": off every time the screen opens (never remembered), with how many it would add. */
+function RedoSwitch({ on, count, onChange }: { on: boolean; count: number; onChange: (on: boolean) => void }) {
   const t = useTheme();
+  if (count === 0 && !on) return null;
+  return (
+    <View style={[styles.row, { justifyContent: 'space-between' }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.onSurface, fontWeight: '600' }}>Redo recipes already tidied</Text>
+        <Muted>{`Off: they're skipped. On: ${recipeCount(count)} already tidied would be done again, and use actions again.`}</Muted>
+      </View>
+      <Switch value={on} onValueChange={onChange} accessibilityLabel="Redo recipes already tidied" />
+    </View>
+  );
+}
+
+/** Todd's change (1.0.34): one tap runs every recipe this tool hasn't done, with one review at the end. A recipe it
+ * did stays done when it's edited (Todd, 2026-12-01: "don't have editing a recipe count as new again"). */
+function OneTapRun<T>({ vm, s, verb }: { vm: AiTidyController<T>; s: AiTidyState<T>; verb: string }) {
   const [fresh, done] = useStateFlow(vm.doneCounts);
+  const n = s.redo ? fresh + done : fresh;
   return (
     <View style={{ gap: space.xs }}>
-      <Button label={fresh === 0 ? 'All recipes done' : `${verb} all new (${fresh})`} onPress={() => fresh > 0 && vm.runAllNew()} kind={fresh === 0 ? 'outlined' : 'filled'} />
+      <Button
+        label={n === 0 ? 'All recipes done' : `${verb} all ${s.redo ? '' : 'new '}(${n})`}
+        onPress={() => {
+          if (n === 0) return;
+          confirmThen(vm.confirmText(vm.allNew()), () => vm.runAllNew(true));
+        }}
+        kind={n === 0 ? 'outlined' : 'filled'}
+      />
       <Muted>
         {done === 0
-          ? 'New and edited recipes. Runs in the background, with one review at the end.'
-          : `Runs in the background, with one review at the end. ${recipeCount(done)} done before are skipped until you edit them.`}
+          ? 'Recipes not tidied yet. Runs in the background, with one review at the end.'
+          : `Runs in the background, with one review at the end. ${recipeCount(done)} already tidied ${s.redo ? 'are included' : 'are skipped, even after an edit'}.`}
       </Muted>
-      {done > 0 && (
-        <Pressable onPress={() => vm.forgetDone()} accessibilityRole="button" hitSlop={8}>
-          <Text style={{ color: t.primary }}>Start over (include them again)</Text>
-        </Pressable>
-      )}
+      <RedoSwitch on={s.redo} count={done} onChange={(on) => vm.setRedo(on)} />
     </View>
   );
 }
@@ -166,7 +199,7 @@ function Pick<T>({ vm, s, header, onSignIn }: { vm: AiTidyController<T>; s: AiTi
       <AiCost vm={vm} s={s} needed={needed} onSignIn={onSignIn} />
       {s.loaded && s.recipes.length === 0 && <Muted>Your box is empty.</Muted>}
       {s.recipes.map((r) => (
-        <Tick key={r.id} on={s.selected.has(r.id)} label={r.title} onPress={() => vm.toggle(r.id)} />
+        <Tick key={r.id} on={s.selected.has(r.id)} label={s.doneIds.has(r.id) ? `${r.title} · already tidied` : r.title} onPress={() => vm.toggle(r.id)} />
       ))}
     </>
   );
@@ -179,7 +212,7 @@ function PickFooter<T>({ vm, s, button }: { vm: AiTidyController<T>; s: AiTidySt
   return (
     <View style={{ gap: space.xs }}>
       {needed > 0 && <Text style={{ fontWeight: '600' }}>{priceOf(s.readiness, needed)}</Text>}
-      <Button label={button} onPress={() => can && void vm.run()} kind={can ? 'filled' : 'outlined'} />
+      <Button label={button} onPress={() => can && confirmThen(vm.confirmText(vm.picked(s)), () => void vm.run(true))} kind={can ? 'filled' : 'outlined'} />
     </View>
   );
 }
@@ -298,7 +331,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
           onSignIn={onSignIn}
           header={
             <>
-              <OneTapRun vm={vm} verb="Organize" />
+              <OneTapRun vm={vm} s={s} verb="Organize" />
               <Text style={{ color: t.onSurface }}>Suggests courses, tags and cuisine (saved as a tag). 20 recipes per advanced feature use.</Text>
               <View style={styles.row}>
                 <Chip label={`Missing details (${missing.length})`} selected={sameSet(s.selected, missing)} onPress={() => vm.selectOnly(missing)} />
@@ -355,7 +388,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
           onSignIn={onSignIn}
           header={
             <>
-              <OneTapRun vm={vm} verb="Clean up" />
+              <OneTapRun vm={vm} s={s} verb="Clean up" />
               <Text style={{ color: t.onSurface }}>Or pick recipes to clean up. 1 advanced feature use per recipe.</Text>
               <Pressable onPress={() => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])} accessibilityRole="button" hitSlop={8}>
                 <Text style={{ color: t.primary }}>{s.selected.size === 0 ? 'Select all' : 'Select none'}</Text>
@@ -477,7 +510,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
     children = (
       <>
         <Text style={{ color: t.onSurface }}>
-          <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe that is new or edited since it was last tidied, in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
+          <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
         </Text>
         {simplifyOn && (
           <>
@@ -506,13 +539,11 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
           </>
         )}
         {cost}
-        <Pressable onPress={() => vm.forgetDone()} accessibilityRole="button" hitSlop={8}>
-          <Text style={{ color: t.primary }}>Start over (include recipes done before)</Text>
-        </Pressable>
+        <RedoSwitch on={s.redo} count={s.redoExtra} onChange={(on) => vm.setRedo(on)} />
       </>
     );
     const n = EverythingPlans.recipes(p);
-    footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && void vm.run()} kind={vm.canStart ? 'filled' : 'outlined'} />;
+    footer = <Button label={n === 0 ? 'All recipes done' : `Tidy ${recipeCount(n)}`} onPress={() => vm.canStart && confirmThen(vm.confirmText(), () => void vm.run(true))} kind={vm.canStart ? 'filled' : 'outlined'} />;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
     const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
