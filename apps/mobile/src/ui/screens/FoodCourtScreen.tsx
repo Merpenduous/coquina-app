@@ -14,6 +14,9 @@
 // adding to 'sounds good' in general." Right: a thumbs up never puts anything on a day. It is a general "I'd be
 // interested" list (the vote, and in a family the family's Sounds good, which waits until someone puts it on a day).
 // Plan my meals can draw on it ("Include Sounds good recipes", core plan/soundsGood.ts). The words below say so.
+// Todd (2026-12-02, round 4): "sounds good filter by people in family or group". A thumbs up on a friend group's
+// recipe is that group's Sounds good (its mealWishes), on a Cooking Class's recipe the class's (groupSoundsGood), so
+// their members see who said it in the Sounds good filter; it stays until the person changes their answer.
 //
 // Todd (2026-12-02): "make sure rate fits everything on one page, and intermittently throws in recipes that don't have
 // photos, but rarely". So no scrolling: the card takes the room left between a one-line note at the top and the
@@ -24,6 +27,9 @@
 import {
   FoodCourtCards,
   FoodCourtRound,
+  FoodCourtWords,
+  type GroupsRepository,
+  type RateBoxKind,
   type CourtCard,
   type FamilyBox,
   type FamilyBoxItem,
@@ -41,6 +47,7 @@ import { useStateFlow } from '../hooks';
 import { Icon, type IconName } from '../icons';
 import { radius, shortScreen, space, useTheme } from '../theme';
 import { Text } from '../typography';
+import type { FriendGroup, FriendGroupsService } from '../../services/friendGroups';
 
 // Todd (2026-12-01): "just call it 'Rate'" (it was first shown as Food "Court").
 export const FOOD_COURT_NAME = 'Rate';
@@ -51,11 +58,19 @@ export function FoodCourtScreen({
   boxName,
   familyBox,
   family,
+  groups = null,
+  friendGroups = null,
+  myUid = null,
   onBack,
   onOpenOwn,
   onOpenFamily,
   onOpenGroup,
 }: {
+  /** A thumbs up on a Cooking Class's recipe is that group's Sounds good too (groupSoundsGood). */
+  groups?: GroupsRepository | null;
+  /** A thumbs up on a friend group's recipe is that group's Sounds good too (its mealWishes). */
+  friendGroups?: FriendGroupsService | null;
+  myUid?: string | null;
   court: FoodCourt;
   /** The box's recipes in the Recipes tab's order, each with the person's own stars (the deck takes unrated ones). */
   cards: readonly CourtCard[];
@@ -77,6 +92,11 @@ export function FoodCourtScreen({
   const loaded = useStateFlow(court.loaded);
   const days = useStateFlow(court.days);
   const inFamily = useStateFlow(family?.family ?? NO_FAMILY) !== null;
+  const friends = useStateFlow(friendGroups?.groups ?? NO_FRIENDS);
+  // Which box these cards are from (they all come from the one box showing on Recipes).
+  const first = cards[0];
+  const friend = first?.source.kind === 'family' ? (friends.find((g) => first.key.startsWith(`f_${g.id}_`)) ?? null) : null;
+  const boxKind: RateBoxKind = first === undefined || first.source.kind === 'own' ? 'own' : first.source.kind === 'group' ? 'group' : friend !== null ? 'friends' : 'family';
   /** How many were rated in this round (Rate a few more starts the next one). */
   const [done, setDone] = useState(0);
   // days is a dependency on purpose: the deck reads the verdicts from the court.
@@ -105,7 +125,19 @@ export function FoodCourtScreen({
     }
     setDone((n) => n + 1);
     cast.saved.catch(() => setNote("Your answer didn't save. Check your connection; it will try again."));
-    if (move === 'up' && family !== null && inFamily) void soundsGood(family, card, familyBox).catch(() => setNote("Your answer counted, but Sounds good didn't reach your family. Try it from the recipe page."));
+    if (move !== 'up') return;
+    // Todd (2026-12-02): "sounds good filter by people in family or group". A friend group's or a Cooking Class's
+    // recipe: that group's Sounds good, so its members see who said it.
+    const s = card.source;
+    if (s.kind === 'family' && friend !== null && family !== null) {
+      const name = friend.family.members.find((m) => m.uid === myUid)?.name ?? '';
+      void family.wishIn(friend.id, { id: s.item.key, title: card.recipe.title }, name).catch(() => setNote(`Your answer counted, but Sounds good didn't reach ${friend.family.name}. Try again later.`));
+      return;
+    }
+    if (s.kind === 'group' && groups !== null) {
+      void groups.soundsGood(s.groupId, s.shared.recipe.id, true).catch(() => setNote(`Your answer counted, but Sounds good didn't reach ${boxName}. Try again later.`));
+    }
+    if (family !== null && inFamily) void soundsGood(family, card, familyBox).catch(() => setNote("Your answer counted, but Sounds good didn't reach your family. Try it from the recipe page."));
   };
 
   const nextRound = (): void => {
@@ -152,10 +184,7 @@ export function FoodCourtScreen({
           {why && (
             <ScrollView style={[styles.limit, { flexGrow: 0, maxHeight: Math.round(screenH * 0.2) }]}>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }} maxFontSizeMultiplier={1.4}>
-              Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe.{' '}
-              {inFamily
-                ? 'Your family sees your Sounds good on the Plan tab. Thumbs down stays private. Plan my meals can include Sounds good recipes when you plan a week or month.'
-                : 'Nobody else sees your answers. Plan my meals can include Sounds good recipes when you plan a week or month.'}
+              {FoodCourtWords.more(boxKind, inFamily, boxName)}
             </Text>
             </ScrollView>
           )}
@@ -196,6 +225,7 @@ export function FoodCourtScreen({
 }
 
 const NO_FAMILY = new MutableStateFlow<unknown>(null);
+const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
 
 /** iPhones without a Home button (every one 800 points tall or more) keep about 34 points at the bottom for the home
  * indicator; nothing else on iPhone. Android's navigation bar is already kept clear by App (navBarInset). */

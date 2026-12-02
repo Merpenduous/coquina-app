@@ -318,7 +318,9 @@ export const FamilyRecipes = {
     }),
 };
 
-/** "Sounds good": families/{fid}/mealWishes/{id}. plannedFor is the epoch day it was put on (null = still a wish). */
+/** "Sounds good": families/{fid}/mealWishes/{id}. plannedFor / planEntryId: the day an older build put it on (null =
+ * never). Todd (2026-12-02, round 4): planning never takes a Sounds good off, so nothing writes them any more and
+ * readers ignore them; they stay in the format for older builds. */
 export interface MealWish {
   readonly id: string;
   readonly recipeId: string;
@@ -347,7 +349,8 @@ export const mealWish = (
   planEntryId: f.planEntryId ?? null,
 });
 
-/** Todd (2026-12-01): "Sounds good" counts as votes. Waiting wishes grouped by recipe, most votes first. */
+/** Todd (2026-12-01): "Sounds good" counts as votes. Wishes grouped by recipe, most votes first (planned ones too:
+ * Todd, round 4, "Sounds good stays until the person changes it"). */
 export interface WishVotes {
   readonly recipeId: string;
   readonly title: string;
@@ -359,7 +362,6 @@ export interface WishVotes {
 export function wishVotes(wishes: readonly MealWish[]): WishVotes[] {
   const by = new Map<string, MealWish[]>();
   for (const w of wishes) {
-    if (w.plannedFor !== null) continue;
     const list = by.get(w.recipeId) ?? [];
     list.push(w);
     by.set(w.recipeId, list);
@@ -374,7 +376,14 @@ export function wishVotes(wishes: readonly MealWish[]): WishVotes[] {
   return out.sort((a, b) => b.voters.length - a.voters.length || Math.max(...b.wishes.map((w) => w.wishedAt)) - Math.max(...a.wishes.map((w) => w.wishedAt)));
 }
 
+/** A friend group's Sounds good has one wish per person per recipe, so its id is made from both (FamilyService.wishIn):
+ * Firestore ids allow neither "/" nor the reserved "__x__" form, so anything but [A-Za-z0-9_-] becomes "_". */
+export const FamilyWishIds = {
+  of: (uid: string, recipeId: string): string => `sg-${uid}-${recipeId}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 300),
+};
+
 export const MealWishes = {
+  /** Whether an older build marked it planned (nothing reads this to hide a wish any more). */
   planned: (w: MealWish): boolean => w.plannedFor !== null,
   /** Every field (the per-field _ts and isDeleted are added by the remote). */
   fields: (w: MealWish): Record<string, unknown> => ({
