@@ -172,3 +172,25 @@ test('the gate passes on whether the functions are deployed', () => {
   const f = new FunctionsAiGateway(async () => null, () => true);
   expect(new AiGate(f, new AccountAgreements(), () => 'u').serverMissing).toBe(false);
 });
+
+test('label reads are not blocked at 0 actions (the server charges per 50 reads and decides); every other kind still is', async () => {
+  const inner = new Inner(broke);
+  const g = gate(inner);
+  let opened = 0;
+  g.onOutOfActions = () => void opened++;
+  const blocked = await g.ask('SCAN', '{}');
+  expect(blocked.kind).toBe('LimitReached');
+  expect(inner.asks).toBe(0);
+  expect(opened).toBe(1);
+  expect((await g.ask('LABEL', '{}')).kind).toBe('Ok');
+  expect(inner.asks).toBe(1);
+  expect(opened).toBe(1);
+});
+
+test("label at 0 actions: the server's 'balance' refusal comes through as the buy-a-pack answer", async () => {
+  const inner = new Inner(broke);
+  inner.answer = AiResults.limitReached(FunctionsAiGateway.outOfActionsMessage, null, true);
+  const r = await gate(inner).ask('LABEL', '{}');
+  expect(r.kind === 'LimitReached' && r.outOfActions).toBe(true);
+  expect(inner.asks).toBe(1);
+});

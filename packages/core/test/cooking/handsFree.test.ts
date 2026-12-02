@@ -30,11 +30,18 @@ class Run {
   readonly commands: VoiceCommand[] = [];
   readonly stopped: HandsFreeTrouble[] = [];
   readonly hands: HandsFree;
-  constructor(v: FakeVoiceIO, pack: { modelDir: string | null } | null = null) {
-    this.hands = new HandsFree(v, pack, async (ms) => {
-      this.waits.push(ms);
-      await Promise.resolve();
-    });
+  /** A fake clock that moves `tick` ms each time it is read: 2000 = every listen took long enough to be a real one. */
+  constructor(v: FakeVoiceIO, pack: { modelDir: string | null } | null = null, tick = 2000) {
+    let t = 0;
+    this.hands = new HandsFree(
+      v,
+      pack,
+      async (ms) => {
+        this.waits.push(ms);
+        await Promise.resolve();
+      },
+      () => (t += tick),
+    );
   }
   start() {
     return this.hands.start(async (c) => void this.commands.push(c), (w) => void this.stopped.push(w));
@@ -164,9 +171,55 @@ describe('hands-free loop', () => {
     expect(r.hands.engine).toBe('system');
     await until(() => r.commands.length > 0, 'a command');
     expect(r.hands.engine).toBe('offline');
-    expect(v.log.slice(0, 3)).toEqual(['listen', 'listen', 'listen offline']);
+    expect(v.log.slice(0, 2)).toEqual(['listen', 'listen offline']);
     expect(r.stopped).toEqual([]);
     await r.hands.stop();
+  });
+
+  test('any recognizer error but the microphone moves to the voice pack at once (as Say it does)', async () => {
+    const v = new FakeVoiceIO({ offline: true });
+    v.fails.push(new VoiceProblem('speech'));
+    v.heard.push(['next step']);
+    const r = new Run(v, ready);
+    await r.start();
+    await until(() => r.commands.length > 0, 'a command');
+    expect(r.hands.engine).toBe('offline');
+    expect(v.log.slice(0, 2)).toEqual(['listen', 'listen offline']);
+    expect(r.backoffs).toEqual([]);
+    await r.hands.stop();
+  });
+
+  test('an empty answer sooner than a person could speak counts as a broken recognizer: the pack takes over', async () => {
+    const v = new FakeVoiceIO({ offline: true });
+    v.heard.push([], ['next step']); // the first comes back at once (the fake clock moves 10 ms per read)
+    const r = new Run(v, ready, 10);
+    await r.start();
+    await until(() => r.commands.length > 0, 'a command');
+    expect(r.hands.engine).toBe('offline');
+    expect(v.log.slice(0, 2)).toEqual(['listen', 'listen offline']);
+    expect(r.stopped).toEqual([]);
+    await r.hands.stop();
+  });
+
+  test('a quick empty answer is not a failure once it took long enough (a real timeout), and the system keeps listening', async () => {
+    const v = new FakeVoiceIO({ offline: true });
+    v.heard.push([], [], ['next step']);
+    const r = new Run(v, ready, 2000);
+    await r.start();
+    await until(() => r.commands.length > 0, 'a command');
+    expect(r.hands.engine).toBe('system');
+    expect(v.log.some((l) => l === 'listen offline')).toBe(false);
+    await r.hands.stop();
+  });
+
+  test('quick empty answers with no pack back off and finally stop with keepsFailing (the pack download is then offered)', async () => {
+    const v = new FakeVoiceIO();
+    const r = new Run(v, { modelDir: null }, 10);
+    await r.start();
+    await until(() => r.stopped.length > 0, 'stopped');
+    expect(r.stopped).toEqual(['keepsFailing']);
+    expect(r.backoffs).toEqual([300, 600, 1200, 2400, 4000, 4000, 4000, 4000]);
+    expect(r.hands.on).toBe(false);
   });
 
   test('an unreadable voice pack stops with its own message', async () => {
