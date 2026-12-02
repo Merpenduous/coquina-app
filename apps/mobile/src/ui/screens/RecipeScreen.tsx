@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { display, Text, TextInput } from '../typography';
-import { BackBar, Button, useRecipePhoto } from '../components';
+import { BackBar, Button, useRecipePhoto, useSmallerPhoto } from '../components';
 import { PhotoImage } from '../photoImage';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
@@ -140,6 +140,9 @@ export function RecipeScreen({
   const [servings, setServings] = useState<number | null>(null);
   // The recipe page's photo: the medium thumbnail (768 px) when it is downloaded, not the original (2026-12-02).
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
+  // Faster recipe pages (2026-12-02): the small thumbnail the list showed, when it is already on this phone, shows at
+  // once (as the photo while the medium one downloads, then as its placeholder) and the medium one fades in over it.
+  const heroSmall = useSmallerPhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
   // Todd 2026-12-01 (item 5): after a Simplify, Keep or Undo; Undo brings back the steps it replaced (null = none).
@@ -247,7 +250,7 @@ export function RecipeScreen({
     if (family.canChange && prev !== null) void family.saveSimplified(prev).then(setFlash);
   };
 
-  const src = heroSrc;
+  const src = heroSrc ?? heroSmall;
   const credit = SamplePhotos.creditFor(recipe.photo);
 
   const standardize = ai.standardizeIngredients?.bind(ai) ?? null;
@@ -332,7 +335,7 @@ export function RecipeScreen({
         {src !== null && (
           // Flutter's _Hero: the photo edge to edge under the status bar, with white round buttons along its foot.
           <View>
-            <PhotoImage source={src} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
+            <PhotoImage source={src} placeholder={heroSmall} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />

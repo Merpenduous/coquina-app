@@ -98,6 +98,12 @@ test('a grid asks the server for small thumbnails, kept apart; the recipe page a
   expect(sizes).toEqual(['small', 'medium']);
   // The medium one now does for the grid too; the original was never downloaded.
   expect(p.cached(id(1), 'small')).toBe(grid[0]); // its own small one first
+  // The recipe page of a photo whose medium one is not here yet shows the grid's small one meanwhile (no call for it).
+  expect(p.cachedSmaller(id(2), 'medium')).toBe(grid[1]);
+  expect(p.cachedSmaller(id(2), 'small')).toBeNull();
+  expect(p.cachedSmaller(id(9), 'medium')).toBeNull();
+  expect(p.cachedSmaller(id(1), 'original')).toBe(page);
+  expect(calls.length).toBe(2);
   expect(p.cached(id(1), 'original')).toBeNull();
   expect(await p.fetch(id(2), 'medium')).toMatch(/_768\.webp$/);
   expect(calls.length).toBe(3);

@@ -1,6 +1,6 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dimensions, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
 import { PhotoImage } from './photoImage';
@@ -91,6 +91,23 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size:
   if (own !== null) return own;
   if (familyId !== null) return family;
   return fetched === null ? null : { uri: `file://${fetched}` };
+}
+
+/** A smaller copy of a recipe's photo than [size] that is already on this phone (the 384 px thumbnail a list showed, for
+ * the recipe page's and Rate's 768 px one), to show at once while [size] loads; null when there is none. It never
+ * downloads anything and makes no server call: only backed-up and family box photos have smaller copies (a photo of the
+ * phone's own, a website's or a sample is shown as it is, so has none). Faster recipe pages, 2026-12-02. */
+export function useSmallerPhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size: PhotoSize): ImageSourcePropType | null {
+  const own = photoSource(recipe.photo) !== null;
+  const ref = recipe.photoRef;
+  // Looked up once per photo and size (the page re-renders often; each look is a file check).
+  return useMemo(() => {
+    if (own || size === 'small') return null;
+    const familyId = FamilyBoxLists.photoIdOf(ref);
+    if (familyId !== null) return familySource(familyPhotos?.cachedSmaller(familyId, size) ?? null);
+    const f = ref === null ? null : (cloudPhotos?.cachedSmaller(ref, size) ?? null);
+    return f === null ? null : { uri: `file://${f}` };
+  }, [own, ref, size]);
 }
 
 /** iPhones with a Home button (SE, 6 to 8 and their Plus models, all under 800 points tall) have a 20-point status bar,
