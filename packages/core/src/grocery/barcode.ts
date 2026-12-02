@@ -18,6 +18,7 @@ import {
   setContainerBars,
   type ScanContainerChoice,
 } from '../pantry/containers';
+import { isGenericRemainder } from '../pantry/brand';
 import { SpiceStarter } from '../pantry/logic';
 import { PANTRY_CATEGORY_LABELS } from '../pantry/pantryScreen';
 import { PantryPackage } from '../pantry/package';
@@ -54,10 +55,7 @@ export function productLine(name: string | null, brand: string | null): string {
   return `${b} ${n}`;
 }
 
-const GENERIC_WORDS = new Set(['original', 'classic', 'regular', 'plain', 'light', 'lite', 'mild', 'medium', 'hot', 'spicy', 'natural', 'unsweetened', 'sweetened', 'reduced', 'low', 'diet', 'zero', 'organic', 'fat free', 'sugar free', 'traditional', 'signature', 'premium', 'select', 'value']);
-
-/** A leftover that is only a generic word ("Classic", "Fat Free"): not a product on its own. */
-const isGenericRemainder = (name: string): boolean => GENERIC_WORDS.has(name.replace(/\s+/g, ' ').trim().toLowerCase());
+// The generic-word rule ("V8 Original" minus "V8" is not a product) lives in pantry/brand.ts, shared with Clean up pantry.
 
 /**
  * Todd (2026-12-01): "could the scanner figure out Lawry's as the brand, and Seasoned Salt as the thing?" The product

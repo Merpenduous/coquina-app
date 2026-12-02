@@ -1,7 +1,7 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
-import { FamilyBoxLists, FetchTicket, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type Recipe } from '@coquina/core';
+import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dimensions, Image, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Dimensions, Image, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
@@ -38,20 +38,20 @@ export function setFamilyPhotos(f: FamilyPhotos | null): void {
 /** A family box photo as an image source: a cached file, or a website photo's address. */
 const familySource = (p: string | null): ImageSourcePropType | null => (p === null ? null : { uri: /^https:\/\//i.test(p) ? p : `file://${p}` });
 
-/** A family box recipe's photo (FAMILY_PHOTO_REF): from the cache, else fetched while shown. */
-function useFamilyPhoto(id: string | null): ImageSourcePropType | null {
-  const [got, setGot] = useState<string | null>(() => (id === null || familyPhotos === null ? null : familyPhotos.cached(id)));
+/** A family box recipe's photo (FAMILY_PHOTO_REF) at [size]: from the cache, else fetched while shown. */
+function useFamilyPhoto(id: string | null, size: PhotoSize): ImageSourcePropType | null {
+  const [got, setGot] = useState<string | null>(() => (id === null || familyPhotos === null ? null : familyPhotos.cached(id, size)));
   useEffect(() => {
     if (id === null || familyPhotos === null) return setGot(null);
-    const here = familyPhotos.cached(id);
+    const here = familyPhotos.cached(id, size);
     if (here !== null) return setGot(here);
     setGot(null);
     let live = true;
-    void familyPhotos.fetch(id).then((p) => live && setGot(p));
+    void familyPhotos.fetch(id, size).then((p) => live && setGot(p));
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, size]);
   return familySource(got);
 }
 
@@ -64,26 +64,29 @@ export function backedUpPhotoFile(ref: string): Promise<string | null> {
 }
 
 /** A recipe's photo: its own (file, web, sample), else the backed-up copy of a photo another phone took
- * (CloudPhotos: downloaded while shown, kept in the cache), else null for the letter tile. */
-export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>): ImageSourcePropType | null {
+ * (CloudPhotos: downloaded while shown, kept in the cache), else null for the letter tile.
+ * size (2026-12-02, photos ready for scale; core photoSizes.ts): which copy a downloaded photo comes as. Tiles and
+ * grids ask 'small' (RecipeTile: by its size on screen), the recipe page and Rate 'medium'; the server's thumbnails are about a
+ * tenth and a third of the original's bytes. A photo on this phone (or a website's) is shown as it is. */
+export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size: PhotoSize = 'original'): ImageSourcePropType | null {
   const own = photoSource(recipe.photo);
   const familyId = own === null ? FamilyBoxLists.photoIdOf(recipe.photoRef) : null;
-  const family = useFamilyPhoto(familyId);
+  const family = useFamilyPhoto(familyId, size);
   const ref = own === null && familyId === null ? recipe.photoRef : null;
-  const [fetched, setFetched] = useState<string | null>(() => (ref === null || cloudPhotos === null ? null : cloudPhotos.cached(ref)));
+  const [fetched, setFetched] = useState<string | null>(() => (ref === null || cloudPhotos === null ? null : cloudPhotos.cached(ref, size)));
   useEffect(() => {
     if (ref === null || cloudPhotos === null) return setFetched(null);
-    const here = cloudPhotos.cached(ref);
+    const here = cloudPhotos.cached(ref, size);
     if (here !== null) return setFetched(here);
     setFetched(null);
     const ticket = new FetchTicket();
     let live = true;
-    void cloudPhotos.fetch(ref, ticket).then((f) => live && setFetched(f));
+    void cloudPhotos.fetch(ref, ticket, size).then((f) => live && setFetched(f));
     return () => {
       live = false;
       ticket.cancel();
     };
-  }, [ref]);
+  }, [ref, size]);
   if (own !== null) return own;
   if (familyId !== null) return family;
   return fetched === null ? null : { uri: `file://${fetched}` };
@@ -135,7 +138,8 @@ export function BackBar({ title, onBack, right }: { title: string; onBack: () =>
 
 export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
   const t = useTheme();
-  const src = useRecipePhoto(recipe);
+  // The smallest thumbnail that fills the tile on this screen: small for rows and the grid, medium for a big one.
+  const src = useRecipePhoto(recipe, photoSizeForPixels(size * PixelRatio.get()));
   // resize: Android decodes the photo at the tile's size, not the full photo for every card in the grid.
   if (src !== null) return <Image source={src} resizeMethod="resize" style={{ width: size, height: size, borderRadius: 14 }} accessibilityIgnoresInvertColors />;
   const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();

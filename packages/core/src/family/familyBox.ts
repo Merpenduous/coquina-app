@@ -17,6 +17,7 @@ import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { SharedMarkKeys, type PersonalMarks } from './sharedMarks';
+import type { ThumbSize } from '../photo/photoSizes';
 
 /** One family recipe in the titles list. */
 export interface BoxEntry {
@@ -153,12 +154,14 @@ export interface FamilyBoxRemote {
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
   deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
   /** Up to FAMILY_PHOTOS_BATCH family recipes' photos to show (familyBoxPhotos): a stored JPEG or a website photo.
-   * A recipe left out has no photo the server can give. */
-  fetchPhotos?(familyId: string, ids: readonly string[]): Promise<Record<string, FamilyPhoto>>;
+   * A recipe left out has no photo the server can give. size (2026-12-02): 'small' or 'medium' asks for that WebP
+   * thumbnail, which a server that has it sends instead (with size set); without it, always the original. */
+  fetchPhotos?(familyId: string, ids: readonly string[], size?: ThumbSize): Promise<Record<string, FamilyPhoto>>;
 }
 
-/** One family recipe's photo, as familyBoxPhotos hands it out. */
-export type FamilyPhoto = { readonly jpeg: Uint8Array; readonly hash: string } | { readonly url: string };
+/** One family recipe's photo, as familyBoxPhotos hands it out. jpeg = the image's bytes: the original JPEG, or, when
+ * size is set, the server's WebP thumbnail of that size. */
+export type FamilyPhoto = { readonly jpeg: Uint8Array; readonly hash: string; readonly size?: ThumbSize } | { readonly url: string };
 /** The server hands out at most this many photos a call. */
 export const FAMILY_PHOTOS_BATCH = 12;
 /** A family recipe's list tile carries this, plus its key, as photoRef: the photo comes through FamilyPhotos, never
@@ -214,6 +217,22 @@ export const FamilyBoxLists = {
       e: n(e['e']),
       p: typeof e['p'] === 'string' && e['p'] !== '' ? e['p'] : null,
     };
+  },
+
+  /** Every entry in the index docs' data (families/{fid}/familyBoxIndex), one per id. Reads both layouts: the old
+   * numbered parts and the v 4 buckets by id prefix (server lib/boxIndex.js; a split bucket's marker has no entries), and
+   * an id in both during the one-time switch counts once. Twin of the server's entriesOfDocs and the web's familyBoxItems. */
+  entriesOfDocs(docs: readonly unknown[]): BoxEntry[] {
+    const out = new Map<string, BoxEntry>();
+    for (const d of docs) {
+      const es = d !== null && typeof d === 'object' ? (d as Record<string, unknown>)['entries'] : null;
+      if (!Array.isArray(es)) continue;
+      for (const e of es) {
+        const x = FamilyBoxLists.entryFrom(e);
+        if (x !== null && !out.has(x.i)) out.set(x.i, x);
+      }
+    }
+    return [...out.values()];
   },
 
   /** Everything in the family box, newest added first (the Recipes tab's Recent sort keeps this order), then by
@@ -547,8 +566,11 @@ export class FamilyBox {
 
   /** Add (or, with move, move) the person's own recipes to the family box, FAMILY_ADD_BATCH at a time. A move takes a
    * recipe out of the person's box only after the server saved the family copy (added or updated); a duplicate of
-   * another member's keeps the person's own copy. */
-  async add(ids: readonly string[], o: { move?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<AddSummary> {
+   * another member's keeps the person's own copy.
+   * [imported] (with move; Todd 2026-12-02, "family selected, then browse and import recipe adds to family"): the
+   * recipes were only just made in My box on their way to this box, so a duplicate leaves My box too (the box already
+   * has that recipe; a second copy in My box would be a stray), unless its photo is only on this phone. */
+  async add(ids: readonly string[], o: { move?: boolean; imported?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<AddSummary> {
     const fid = this.fid();
     const mine = ids.map((id) => this.d.recipes.get(id)).filter((r): r is Recipe => r !== null);
     let added = 0;
@@ -607,6 +629,10 @@ export class FamilyBox {
         else failed++;
         if (o.move === true && (res === 'added' || res === 'updated')) {
           if (photoSafe) gone.push(r.id);
+          else photoKept.push(r.title);
+        } else if (o.move === true && o.imported === true && res === 'duplicate') {
+          // The box kept the other copy (and its photo), so a photo only on this phone would be lost: it stays then.
+          if (!FamilyBoxLists.photoOnlyHere(r)) gone.push(r.id);
           else photoKept.push(r.title);
         }
       });

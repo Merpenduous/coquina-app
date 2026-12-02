@@ -13,7 +13,8 @@ import { Text, TextInput } from '../typography';
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
 import { BackBar, Button } from '../components';
-import { radius, space, useTheme } from '../theme';
+import { radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 
 /** What the screen calls on the web view. */
@@ -28,12 +29,13 @@ interface WebHandle {
 // to never; the props used here are the shared ones, so the Android set types them.
 const WebView = RNWebView as unknown as ComponentType<AndroidWebViewProps & RefAttributes<WebHandle>>;
 
-type Panel = { kind: 'none' } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string };
+type Panel = { kind: 'none' } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string | null; said: string };
 
 export function BrowserScreen({
   initialUrl,
   onClose,
   importHtml,
+  addLabel = null,
   errorMessage,
   onReview,
   onOpenRecipe,
@@ -44,9 +46,12 @@ export function BrowserScreen({
   onClose: () => void;
   /** The URL importer on the page already loaded. */
   importHtml: (html: string, url: string) => ImportResult;
+  /** The add button when recipes go to a shared box ("Add to Family"); null = "Add to recipe box". */
+  addLabel?: string | null;
   errorMessage: (e: ImportError) => string;
-  /** Opens the Check screen on the import; resolves with the saved recipe's id, or null when closed unsaved. */
-  onReview: (result: Extract<ImportResult, { kind: 'success' }>) => Promise<string | null>;
+  /** Opens the Check screen on the import; resolves with the saved recipe's id (null when it went on to a shared box)
+   * and what happened there, or null when closed unsaved. */
+  onReview: (result: Extract<ImportResult, { kind: 'success' }>) => Promise<{ id: string | null; said: string } | null>;
   onOpenRecipe: (id: string) => void;
   onWriteOwn: () => void;
   /** Snap a recipe; offered only while Advanced features are on. */
@@ -132,7 +137,7 @@ export function BrowserScreen({
     }
     setPanel({ kind: 'none' });
     const saved = await onReview(result);
-    if (saved !== null) setPanel({ kind: 'saved', id: saved });
+    if (saved !== null) setPanel({ kind: 'saved', id: saved.id, said: saved.said });
   };
 
   const keepBrowsing = (): void => setPanel({ kind: 'none' });
@@ -237,7 +242,7 @@ export function BrowserScreen({
                 accessibilityRole="button"
                 style={[styles.add, { backgroundColor: hasRecipe ? t.primary : t.surfaceContainerHigh, elevation: hasRecipe ? 6 : 2 }]}
               >
-                <Text style={{ color: hasRecipe ? t.onPrimary : t.onSurfaceVariant, fontWeight: '700', fontSize: 15 }}>＋ {BrowserText.add}</Text>
+                <Text style={{ color: hasRecipe ? t.onPrimary : t.onSurfaceVariant, fontWeight: '700', fontSize: 15 }}>＋ {addLabel ?? BrowserText.add}</Text>
               </Pressable>
             ) : (
               <View style={[styles.card, { backgroundColor: t.surface }]} accessibilityLiveRegion="polite">
@@ -260,16 +265,18 @@ export function BrowserScreen({
                 {panel.kind === 'saved' && (
                   <>
                     <Text style={{ color: t.onSurface, fontWeight: '700' }}>
-                      {BrowserText.saved} <Text style={{ fontWeight: '400' }}>{BrowserText.savedText}</Text>
+                      {BrowserText.saved} <Text style={{ fontWeight: '400' }}>{panel.said !== '' ? panel.said : BrowserText.savedText}</Text>
                     </Text>
-                    <Button
-                      label={BrowserText.openRecipe}
-                      onPress={() => {
-                        const id = panel.id;
-                        keepBrowsing();
-                        onOpenRecipe(id);
-                      }}
-                    />
+                    {panel.id !== null && (
+                      <Button
+                        label={BrowserText.openRecipe}
+                        onPress={() => {
+                          const id = panel.id;
+                          keepBrowsing();
+                          if (id !== null) onOpenRecipe(id);
+                        }}
+                      />
+                    )}
                     <Button label={BrowserText.keepBrowsing} kind="outlined" onPress={keepBrowsing} />
                   </>
                 )}

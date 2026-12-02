@@ -139,45 +139,76 @@ export function firestoreGroupsRemote(): GroupsRemote {
       const docs = new Map<string, Map<string, JsonElement>>();
       const votes = new Map<string, Record<string, number>>();
       const ratingSubs = new Map<string, () => void>();
+      // db review CP-3: the server's copy of every vote in the group (groups/{g}/recipeVotes), read with ONE listener.
+      // undefined = not heard yet; null = no built copy (an older server, or no vote since it deployed): then one
+      // listener per shared recipe, as before.
+      let copy: Map<string, Record<string, number>> | null | undefined;
       let closed = false;
       const emit = (): void => {
         const out: GroupRecipe[] = [];
         for (const [id, fields] of docs) {
-          const r = GroupDocs.parseRecipe(groupId, id, fields, votes.get(id) ?? {});
+          const r = GroupDocs.parseRecipe(groupId, id, fields, (copy ? copy.get(id) : votes.get(id)) ?? {});
           if (r !== null) out.push(r);
         }
         onRecipes(out);
       };
+      const closeRatings = (ids: readonly string[]): void => {
+        for (const id of ids) {
+          ratingSubs.get(id)?.();
+          ratingSubs.delete(id);
+          votes.delete(id);
+        }
+      };
+      // Per-recipe listeners only while there is no built copy.
+      const syncRatings = (): void => {
+        if (copy !== null) {
+          closeRatings([...ratingSubs.keys()]);
+          return;
+        }
+        closeRatings([...ratingSubs.keys()].filter((k) => !docs.has(k)));
+        for (const id of [...docs.keys()].filter((k) => !ratingSubs.has(k))) {
+          ratingSubs.set(
+            id,
+            onSnapshot(
+              collection(db, GroupDocs.ratingsPath(groupId, id)),
+              (rs) => {
+                if (closed) return;
+                const v: Record<string, number> = {};
+                for (const d of rs.docs) {
+                  const n = GroupDocs.parseVote(d.data() ?? {});
+                  if (n !== null) v[d.id] = n;
+                }
+                votes.set(id, v);
+                emit();
+              },
+              () => {},
+            ),
+          );
+        }
+      };
+      const unsubCopy = onSnapshot(
+        collection(db, GroupDocs.votesCopyPath(groupId)),
+        (snap) => {
+          if (closed) return;
+          copy = GroupDocs.parseVotesCopy(snap.docs.map((d) => ({ id: d.id, data: d.data() ?? {} })));
+          syncRatings();
+          emit();
+        },
+        // Refused (rules from before the copy) or failed: per-recipe listeners.
+        () => {
+          if (closed) return;
+          copy = null;
+          syncRatings();
+          emit();
+        },
+      );
       const unsub = onSnapshot(
         collection(db, GroupDocs.recipesPath(groupId)),
         (snap) => {
           if (closed) return;
           docs.clear();
           for (const d of snap.docs) docs.set(d.id, GroupDocs.jsonFields(d.data() ?? {}));
-          for (const gone of [...ratingSubs.keys()].filter((k) => !docs.has(k))) {
-            ratingSubs.get(gone)?.();
-            ratingSubs.delete(gone);
-            votes.delete(gone);
-          }
-          for (const id of [...docs.keys()].filter((k) => !ratingSubs.has(k))) {
-            ratingSubs.set(
-              id,
-              onSnapshot(
-                collection(db, GroupDocs.ratingsPath(groupId, id)),
-                (rs) => {
-                  if (closed) return;
-                  const v: Record<string, number> = {};
-                  for (const d of rs.docs) {
-                    const n = GroupDocs.parseVote(d.data() ?? {});
-                    if (n !== null) v[d.id] = n;
-                  }
-                  votes.set(id, v);
-                  emit();
-                },
-                () => {},
-              ),
-            );
-          }
+          if (copy !== undefined) syncRatings();
           emit();
         },
         (e) => onError(asError(e)),
@@ -186,6 +217,7 @@ export function firestoreGroupsRemote(): GroupsRemote {
         close: () => {
           closed = true;
           unsub();
+          unsubCopy();
           for (const s of ratingSubs.values()) s();
           ratingSubs.clear();
         },

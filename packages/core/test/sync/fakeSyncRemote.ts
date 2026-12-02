@@ -3,7 +3,7 @@
 // listeners that hear later writes (and, with deliverInitial, their first snapshot).
 import { SyncCollections } from '../../src/data/syncOutboxWriter';
 import { FieldMerge, StampedDocs, type StampedDoc } from '../../src/sync/fieldMerge';
-import type { ListenHandle, RemoteDoc, SyncRemote } from '../../src/sync/syncSupport';
+import type { ListenHandle, PushHooks, RemoteDoc, SyncRemote } from '../../src/sync/syncSupport';
 
 interface Listener {
   onDocs: (d: RemoteDoc[]) => void;
@@ -103,7 +103,7 @@ export class FakeSyncRemote implements SyncRemote {
     }
   }
 
-  async push(collectionPath: string, docId: string, local: StampedDoc): Promise<StampedDoc> {
+  async push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc> {
     if (this.failWith !== null) throw this.failWith;
     if (this.failDoc.has(docId)) throw this.failDoc.get(docId);
     this.pushes++;
@@ -112,6 +112,7 @@ export class FakeSyncRemote implements SyncRemote {
     const merged = FieldMerge.merge(before, local);
     this.put(collectionPath, docId, merged);
     if (!StampedDocs.isEmpty(FieldMerge.changes(before, merged))) {
+      hooks?.onWrite?.();
       if (stampsModified(collectionPath)) this.stamp(collectionPath, docId);
       if (this.notifyOnPush) this.notify(collectionPath, docId);
     }

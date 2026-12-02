@@ -8,10 +8,17 @@
 // A tile that goes away cancels its FetchTicket: the fetch answers null at once, and when its turn for a download lane
 // comes it gives the lane back without downloading (unless another, live tile asked for the same photo meanwhile).
 // Where the platform cannot set a file's time (expo-file-system), "least recently shown" is "least recently downloaded".
+//
+// Sizes (2026-12-02, photos ready for scale; photoSizes.ts): a screen asks for 'small' (grids), 'medium' (the recipe
+// page) or 'original' (export, the backup zip; the default, so every caller from before is unchanged). A thumbnail is
+// the server's WebP beside the original, kept as `<hash>-<hex>_<px>.webp`. The size asked for, or any larger one
+// already here, is shown without a download. A thumbnail the server has not made yet (or storage.rules that do not
+// let it be read yet) falls back to the original at once, which is then kept and shown for every size.
 import type { FilePort } from '../data/filePort';
 import { newId } from '../grocery/merger';
 import { javaStringHash } from '../kotlin/strings';
 import { PhotoRefs, type PhotoStore } from './photoBackup';
+import { isPhotoImage, photoRefFor, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from './photoSizes';
 
 /** A tile's interest in a photo; cancel when it goes away. */
 export class FetchTicket {
@@ -49,9 +56,13 @@ class Lanes {
   }
 }
 
+/** A thumbnail that is not there (yet): show the original instead. */
+const FALLBACK = Symbol('fallback');
+type Got = string | null | typeof FALLBACK;
+
 interface Download {
-  readonly done: Promise<string | null>;
-  resolve: (path: string | null) => void;
+  readonly done: Promise<Got>;
+  resolve: (path: Got) => void;
   liveAskers: number;
 }
 
@@ -59,6 +70,8 @@ const GONE_WAIT = 6 * 60 * 60 * 1000;
 const RETRY_WAIT = 60 * 1000;
 const OFFLINE_WAIT = 15 * 1000;
 const REFUSED_WAIT = 10 * 60 * 1000;
+/** A thumbnail not made yet is asked for again after this (the original is shown meanwhile, and usually kept). */
+const THUMB_MISSING_WAIT = 6 * 60 * 60 * 1000;
 /** How often a photo on screen is marked as shown again: enough for a trim that keeps the 200 MB most recently seen. */
 const TOUCH_EVERY = 10 * 60 * 1000;
 
@@ -71,6 +84,10 @@ export class CloudPhotos {
   private readonly lanes = new Lanes(3);
   private readonly notBefore = new Map<string, number>();
   private allNotBefore = 0;
+  /** Per photo: no thumbnail before this (it was not there). */
+  private readonly thumbNotBefore = new Map<string, number>();
+  /** No thumbnails at all before this (Storage refused one: rules from before thumbnails). Originals still come. */
+  private thumbsOffUntil = 0;
   private size = -1;
   /** When cached() last marked each file as shown. */
   private readonly touched = new Map<string, number>();
@@ -91,22 +108,30 @@ export class CloudPhotos {
     return this.o.maxBytes ?? 200 * 1024 * 1024;
   }
 
-  /** The cache file of ref: `<hash>-<Integer.toHexString(ref.hashCode())>.jpg`. */
-  fileOf(hash: string, ref: string): string | null {
+  /** The cache file of ref: `<hash>-<Integer.toHexString(ref.hashCode())>.jpg`; a thumbnail's ends `_<px>.webp`. */
+  fileOf(hash: string, ref: string, size: PhotoSize = 'original'): string | null {
     if (this.dir === null) return null;
-    return `${this.dir}/${hash}-${(javaStringHash(ref) >>> 0).toString(16)}.jpg`;
+    const base = `${this.dir}/${hash}-${(javaStringHash(ref) >>> 0).toString(16)}`;
+    return size === 'original' ? `${base}.jpg` : `${base}_${PHOTO_THUMB_PX[size]}.webp`;
   }
 
-  /** The photo's file path if it is already here. */
-  cached(ref: string): string | null {
+  /** The photo's file path if it is already here: [size] or any larger one (default: the original only). */
+  cached(ref: string, size: PhotoSize = 'original'): string | null {
     const parsed = PhotoRefs.parse(ref);
     if (parsed === null) return null;
-    const f = this.fileOf(parsed.hash, ref);
-    if (f === null) return null;
+    for (const s of photoSizesFrom(size)) {
+      const f = this.fileOf(parsed.hash, ref, s);
+      if (f !== null && this.here(f)) return f;
+    }
+    return null;
+  }
+
+  /** Whether [f] is here with bytes; marks it as shown (for the oldest-first trim). */
+  private here(f: string): boolean {
     try {
-      if (!this.files.exists(f) || (this.files.size?.(f) ?? 1) <= 0) return null;
+      if (!this.files.exists(f) || (this.files.size?.(f) ?? 1) <= 0) return false;
     } catch {
-      return this.existsQuietly(f) ? f : null;
+      return this.existsQuietly(f);
     }
     // Every tile asks on every render: mark it as shown (for the oldest-first trim) at most once in TOUCH_EVERY, not
     // with a file write each time (each one a synchronous call on the JavaScript thread, which also runs the taps).
@@ -119,7 +144,7 @@ export class CloudPhotos {
         // the file is still there
       }
     }
-    return f;
+    return true;
   }
 
   private existsQuietly(f: string): boolean {
@@ -130,28 +155,40 @@ export class CloudPhotos {
     }
   }
 
-  /** The photo, downloaded if need be; null = show the letter tile. */
-  async fetch(ref: string, ticket?: FetchTicket): Promise<string | null> {
+  /** The photo at [size] (default: the original), downloaded if need be; null = show the letter tile. */
+  async fetch(ref: string, ticket?: FetchTicket, size: PhotoSize = 'original'): Promise<string | null> {
     const parsed = PhotoRefs.parse(ref);
     if (parsed === null) return null;
     const target = this.fileOf(parsed.hash, ref);
     if (target === null) return null;
-    const here = this.cached(ref);
+    const here = this.cached(ref, size);
     if (here !== null) return here;
     if (!this.mayAsk(ref, parsed.uid)) return null;
+    if (size !== 'original' && this.mayAskThumb(ref)) {
+      const thumb = this.fileOf(parsed.hash, ref, size)!;
+      const got = await this.join(`${size}|${ref}`, ticket, () => this.downloadThumb(ref, parsed.uid, size, thumb));
+      if (got !== FALLBACK) return got;
+      if (ticket?.cancelled === true) return null;
+    }
+    const got = await this.join(ref, ticket, () => this.download(ref, parsed.uid, target));
+    return got === FALLBACK ? null : got;
+  }
+
+  /** One download per key however many ask; a ticket that goes away answers null at once. */
+  private join(key: string, ticket: FetchTicket | undefined, work: () => Promise<Got>): Promise<Got> {
     const live = ticket === undefined || !ticket.cancelled;
-    let d = this.running.get(ref);
+    let d = this.running.get(key);
     if (d === undefined) {
-      let resolve!: (p: string | null) => void;
-      const done = new Promise<string | null>((r) => (resolve = r));
+      let resolve!: (p: Got) => void;
+      const done = new Promise<Got>((r) => (resolve = r));
       const mine: Download = { done, resolve, liveAskers: 0 };
       d = mine;
-      this.running.set(ref, mine);
+      this.running.set(key, mine);
       if (live) {
         mine.liveAskers++;
         void ticket?.gone().then(() => mine.liveAskers--);
       }
-      void this.start(ref, parsed.uid, target, mine);
+      void this.start(key, work, mine);
     } else if (live) {
       const joined = d;
       joined.liveAskers++;
@@ -161,26 +198,68 @@ export class CloudPhotos {
     return Promise.race([d.done, ticket.gone().then(() => null)]);
   }
 
-  private async start(ref: string, owner: string, target: string, d: Download): Promise<void> {
+  private async start(key: string, work: () => Promise<Got>, d: Download): Promise<void> {
     await this.lanes.acquire(); // still given up when every tile went away before its turn
     if (d.liveAskers <= 0) {
       this.lanes.release();
-      this.running.delete(ref);
+      this.running.delete(key);
       return d.resolve(null);
     }
-    let result: string | null;
+    let result: Got;
     try {
-      result = await this.download(ref, owner, target);
+      result = await work();
     } catch {
       result = null;
     } finally {
-      this.running.delete(ref);
+      this.running.delete(key);
       this.lanes.release();
     }
     d.resolve(result);
   }
 
-  private async download(ref: string, owner: string, target: string): Promise<string | null> {
+  private mayAskThumb(ref: string): boolean {
+    const now = this.now();
+    return now >= this.thumbsOffUntil && now >= (this.thumbNotBefore.get(ref) ?? 0);
+  }
+
+  /** The thumbnail, or FALLBACK when the original should be fetched instead (not made yet, or not readable yet). */
+  private async downloadThumb(ref: string, owner: string, size: PhotoSize, target: string): Promise<Got> {
+    const here = this.cached(ref, size); // another screen fetched it (or a larger one) meanwhile
+    if (here !== null) return here;
+    if (!this.mayAsk(ref, owner)) return null;
+    const store = this.store();
+    const path = photoRefFor(ref, size);
+    if (store === null || path === null) return null;
+    const r = await store.get(path, CloudPhotos.maxPhotoBytes);
+    switch (r.kind) {
+      case 'Ok': {
+        if (this.uid() !== owner) return null;
+        if (!isPhotoImage(r.value)) {
+          this.thumbNotBefore.set(ref, this.now() + GONE_WAIT);
+          return FALLBACK;
+        }
+        const kept = this.keep(target, r.value);
+        if (kept === null) {
+          this.notBefore.set(ref, this.now() + REFUSED_WAIT);
+          this.allNotBefore = this.now() + RETRY_WAIT;
+        }
+        return kept;
+      }
+      case 'NotFound':
+        this.thumbNotBefore.set(ref, this.now() + THUMB_MISSING_WAIT);
+        return FALLBACK;
+      case 'NotAvailable':
+        // Storage refused a thumbnail (rules from before thumbnails): originals only for a while, never nothing.
+        this.thumbsOffUntil = this.now() + REFUSED_WAIT;
+        return FALLBACK;
+      case 'TryLater':
+        this.notBefore.set(ref, this.now() + RETRY_WAIT);
+        this.allNotBefore = this.now() + OFFLINE_WAIT;
+        return null;
+    }
+  }
+
+  private async download(ref: string, owner: string, target: string): Promise<Got> {
     const here = this.cached(ref); // another screen fetched it meanwhile
     if (here !== null) return here;
     if (!this.mayAsk(ref, owner)) return null;
@@ -278,6 +357,8 @@ export class CloudPhotos {
     this.size = -1;
     this.notBefore.clear();
     this.touched.clear();
+    this.thumbNotBefore.clear();
+    this.thumbsOffUntil = 0;
   }
 }
 
