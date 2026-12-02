@@ -42,7 +42,7 @@ import { addContainer, amountsOf, containerBars, inUseIndex, setContainerBars, u
 import { PhotoRefs } from '../photo/photoBackup';
 import { RecipePhotos } from '../tidy/duplicates';
 import { kx } from '../kotlin/jsonElement';
-import type { CookLogEntity, GroceryEntity, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
+import type { CookLogEntity, GroceryEntity, PantryDetails, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
 import { CookLogTable, PhotoNoteKinds } from './recipeDatabase';
 import { CookLabs, type CookLab } from '../cooking/cookLab';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
@@ -575,14 +575,15 @@ const toPantryItem = (
   e: PantryEntity,
   counts: ReadonlyMap<string, number>,
   containers: ReadonlyMap<string, number[]>,
-  brands: ReadonlyMap<string, string>,
+  details: ReadonlyMap<string, PantryDetails>,
 ): PantryItem =>
   reconciled(
     pantryItem(e.id, e.name, {
       category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction,
       count: counts.get(e.id) ?? null,
       containers: containers.get(e.id) ?? null,
-      brand: brands.get(e.id) ?? null,
+      brand: details.get(e.id)?.brand ?? null,
+      quantity: details.get(e.id)?.quantity ?? null,
     }),
   );
 
@@ -604,16 +605,16 @@ export class PantryRepository {
     return this.db.pantry.observe((rows) => {
       const counts = this.db.pantry.counts();
       const containers = this.db.pantry.containers();
-      const brands = this.db.pantry.brands();
-      emit(rows.map((r) => toPantryItem(r, counts, containers, brands)));
+      const details = this.db.pantry.details();
+      emit(rows.map((r) => toPantryItem(r, counts, containers, details)));
     });
   }
 
   all(): PantryItem[] {
     const counts = this.db.pantry.counts();
     const containers = this.db.pantry.containers();
-    const brands = this.db.pantry.brands();
-    return this.db.pantry.all().map((r) => toPantryItem(r, counts, containers, brands));
+    const details = this.db.pantry.details();
+    return this.db.pantry.all().map((r) => toPantryItem(r, counts, containers, details));
   }
 
   /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
@@ -636,7 +637,7 @@ export class PantryRepository {
     this.db.pantry.upsertAll(stored.map(toPantryEntity));
     this.db.pantry.setCounts(stored.map((it) => [it.id, it.count] as const));
     this.db.pantry.setContainers(stored.map((it) => [it.id, it.containers] as const));
-    this.db.pantry.setBrands(stored.map((it) => [it.id, it.brand] as const));
+    this.db.pantry.setDetails(stored.map((it) => [it.id, { brand: it.brand, quantity: it.quantity }] as const));
     for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
   }
 

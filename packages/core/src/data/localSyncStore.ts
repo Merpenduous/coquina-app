@@ -76,7 +76,7 @@ export class LocalSyncStore {
         ]);
         this.db.pantry.setCounts([[p.id, p.count]]);
         this.db.pantry.setContainers([[p.id, p.containers]]);
-        this.db.pantry.setBrands([[p.id, p.brand]]);
+        this.db.pantry.setDetails([[p.id, { brand: p.brand, quantity: p.quantity }]]);
         return true;
       }
       case 'PLAN': {
@@ -153,7 +153,7 @@ export class LocalSyncStore {
               fraction: Number(d['fraction']),
               count: this.db.pantry.countOf(id),
               containers: this.db.pantry.containersOf(id),
-              brand: this.db.pantry.brandOf(id),
+              ...this.db.pantry.detailsOf(id),
             }),
           ),
         );

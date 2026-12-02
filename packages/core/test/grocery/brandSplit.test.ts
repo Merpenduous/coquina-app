@@ -53,14 +53,15 @@ describe('brand and product apart', () => {
     expect(scanNote('opened', "Lawry's", null)).toBe("opened · Lawry's");
   });
 
-  test('a pantry scan: name is the product, brand in the brand field, the note only the size', async () => {
+  test('a pantry scan: name is the product, brand and size in their fields, no note', async () => {
     const data = fresh();
     const lookup = new Fixed({ name: 'Seasoned Salt', brand: "Lawry's", package: new PantryPackage(8, 'OZ') });
     const first = await scanIntoPantry(data, lookup, CODE);
     expect(first).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
     const item = data.pantry.all()[0]!;
     expect(item.name).toBe('Seasoned Salt');
-    expect(item.note).toBe(new PantryPackage(8, 'OZ').label);
+    expect(item.note).toBeNull();
+    expect(item.quantity).toBe('8 oz');
     expect(item.brand).toBe("Lawry's");
     await scanIntoPantry(data, lookup, CODE);
     expect(data.pantry.all()).toHaveLength(1);

@@ -56,35 +56,66 @@ export function knownBrandSet(...more: readonly (Iterable<string | null>)[]): Se
   return out;
 }
 
-/**
- * The brand a scan folded into a note, and the note without it; null when the note should stay as it is. Only the
- * LAST " · " part can move (the scanner appended the brand there), and only when it is clearly a brand:
- * - "8 oz pack · Lawry's" -> brand "Lawry's", note "8 oz pack" (the scanner's shape: a package size, then a brand
- *   that looksLikeBrand or is known);
- * - "Lawry's" -> brand "Lawry's", note null (a brand-only note moves only when the brand is known);
- * - "16 oz pack · use by Thu · McCormick" -> brand "McCormick", note "16 oz pack · use by Thu" (known brand);
- * - "8 oz pack · Opened Monday", "Opened", "use by Thu": unsure, left alone (never lose or misfile text).
- * The note before the moved part is kept exactly as written.
- */
-export function brandFromNote(note: string | null, known: ReadonlySet<string>): { brand: string; note: string | null } | null {
-  if (note === null) return null;
-  const at = note.lastIndexOf('·');
-  const candidate = (at < 0 ? note : note.slice(at + 1)).replace(/\s+/g, ' ').trim();
-  if (candidate === '' || PantryPackage.inNote(candidate) !== null) return null;
-  const before = at < 0 ? '' : note.slice(0, at).trim();
-  const isKnown = known.has(brandKey(candidate));
-  const scannerShape = before !== '' && !before.includes('·') && PantryPackage.inNote(before) !== null && PantryPackage.noteWithout(before) === null;
-  if (!isKnown && !(scannerShape && looksLikeBrand(candidate))) return null;
-  return { brand: candidate, note: before === '' ? null : before };
+/** The fields a note splits into: brand, package size and what is left of the note (the person's own words). */
+export interface NoteDetails {
+  readonly brand: string | null;
+  readonly quantity: string | null;
+  readonly note: string | null;
 }
 
-/** The pantry items whose brand moves out of the note (items that already have a brand are left alone). */
-export function brandsOutOfNotes(items: readonly PantryItem[], known: ReadonlySet<string>): PantryItem[] {
+/** The app's own package-size prefix ("8 oz pack", "1.5 l pack"), as PantryPackage.inNote reads it. */
+const SIZE_PREFIX = /^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z][a-zA-Z .]*?)\s+pack\b/i;
+
+/**
+ * Todd (2026-12-01): "Store it properly" and "have a field for quantity and another for note". What the scanner and the
+ * size box folded into a note, split out; null when the note should stay exactly as it is. The SAME rule runs on the
+ * phone (once, moveBrandsOutOfNotes) and in the website repo's firebase/tools/migrate-brand-field.js (ported there with
+ * a parity test on these cases):
+ * - the package size at the start ("8 oz pack", the app's own format) becomes `quantity` "8 oz";
+ * - then the LAST " · " part becomes `brand` when it is clearly one: a known brand (KNOWN_BRANDS, the barcode memory,
+ *   brands other items have), or the scanner's "<size> pack · <Brand>" shape with a brand's look (looksLikeBrand);
+ * - what is left stays in `note`, exactly as written (null when nothing is).
+ * "8 oz pack · Lawry's" -> 8 oz / Lawry's / null; "1.7 oz pack" -> 1.7 oz / null / null; "Lawry's" -> null / Lawry's /
+ * null; "16 oz pack · use by Thu · McCormick" -> 16 oz / McCormick / "use by Thu"; "8 oz pack · use by Thu" -> 8 oz /
+ * null / "use by Thu"; "Opened", "use by Thu", "8 oz pack · Opened Monday 3rd" (size moves, the rest stays) ... never
+ * lose text: only a size the app wrote and a part that is clearly a brand move.
+ */
+export function detailsFromNote(note: string | null, known: ReadonlySet<string>): NoteDetails | null {
+  if (note === null) return null;
+  let rest = note;
+  let quantity: string | null = null;
+  const m = SIZE_PREFIX.exec(note);
+  if (m !== null && PantryPackage.inNote(note) !== null) {
+    quantity = `${m[1]!} ${m[2]!.trim()}`;
+    rest = PantryPackage.noteWithout(note) ?? '';
+  }
+  let brand: string | null = null;
+  const at = rest.lastIndexOf('·');
+  const candidate = (at < 0 ? rest : rest.slice(at + 1)).replace(/\s+/g, ' ').trim();
+  const before = at < 0 ? '' : rest.slice(0, at).trim();
+  if (candidate !== '' && PantryPackage.inNote(candidate) === null) {
+    const isKnown = known.has(brandKey(candidate));
+    const scannerShape = quantity !== null && at < 0 && looksLikeBrand(candidate);
+    if (isKnown || scannerShape) {
+      brand = candidate;
+      rest = before;
+    }
+  }
+  if (brand === null && quantity === null) return null;
+  const left = rest.trim();
+  return { brand, quantity, note: left === '' ? null : left };
+}
+
+/** Whether the move leaves an item alone: it already has a brand or a size (moved, or set by hand). */
+export const detailsAlreadySet = (p: Pick<PantryItem, 'brand' | 'quantity'>): boolean => p.brand !== null || p.quantity !== null;
+
+/** The pantry items whose note splits (items that already have a brand or a size are left alone). */
+export function detailsOutOfNotes(items: readonly PantryItem[], known: ReadonlySet<string>): PantryItem[] {
   const out: PantryItem[] = [];
   for (const p of items) {
-    if (p.brand !== null) continue;
-    const moved = brandFromNote(p.note, known);
-    if (moved !== null) out.push({ ...p, brand: moved.brand, note: moved.note });
+    if (detailsAlreadySet(p)) continue;
+    const d = detailsFromNote(p.note, known);
+    if (d !== null) out.push({ ...p, brand: d.brand, quantity: d.quantity, note: d.note });
   }
   return out;
 }
@@ -143,22 +174,24 @@ export const brandLabel = (it: Pick<GroceryItem, 'brand'> | Pick<PantryItem, 'br
 /** What moveBrandsOutOfNotes needs: the pantry and the settings of a DataContainer. */
 export interface BrandMoveData {
   readonly pantry: { all(): PantryItem[]; upsert(items: readonly PantryItem[]): void };
-  readonly settings: { readonly brandsMoved: { readonly value: boolean }; setBrandsMoved(done: boolean): void };
+  readonly settings: { readonly detailsMoved: { readonly value: boolean }; setDetailsMoved(done: boolean): void };
 }
 
 /**
- * Once per phone (Todd 2026-12-01, "Store it properly"): brands the scanner folded into pantry notes move into the
- * brand field (brandFromNote decides; unsure notes stay as they are). memoryBrands: the barcode memory's `_brands`. The
- * changes are ordinary pantry edits (note and brand), so they sync like any other; running it again changes nothing.
- * An empty pantry (a new phone before its first sync) doesn't count as done. Returns how many items changed.
+ * Once per phone (Todd 2026-12-01): brands and package sizes folded into pantry notes move into their fields
+ * (detailsFromNote decides; unsure notes stay as they are). memoryBrands: the barcode memory's `_brands` (the server
+ * script has no such memory, so the phone may move a few more brand-only notes; both skip items already moved, so
+ * running both is harmless). The changes are ordinary pantry edits (note, brand, quantity), so they sync like any
+ * other; running it again changes nothing. An empty pantry (a new phone before its first sync) doesn't count as done.
+ * Returns how many items changed.
  */
 export function moveBrandsOutOfNotes(data: BrandMoveData, memoryBrands: Iterable<string> = []): number {
-  if (data.settings.brandsMoved.value) return 0;
+  if (data.settings.detailsMoved.value) return 0;
   const items = data.pantry.all();
   if (items.length === 0) return 0;
   const known = knownBrandSet(memoryBrands, items.map((p) => p.brand));
-  const moved = brandsOutOfNotes(items, known);
+  const moved = detailsOutOfNotes(items, known);
   if (moved.length > 0) data.pantry.upsert(moved);
-  data.settings.setBrandsMoved(true);
+  data.settings.setDetailsMoved(true);
   return moved.length;
 }

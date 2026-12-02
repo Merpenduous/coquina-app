@@ -86,8 +86,8 @@ export function splitProduct(name: string | null, brands: string | null, code: s
 /**
  * The note a scan leaves: the package size first (the pantry reads it from the start of the note), then what was
  * there, then the brand ("8 oz pack · Lawry's"), the brand not twice when a re-scan finds it already in the note.
- * Since the brand field (2026-12-01) the scanner passes brand "" here, so a note keeps the package size only; the brand
- * goes in PantryItem.brand / GroceryItem.brand.
+ * Since the brand and quantity fields (2026-12-01) the scanner no longer writes notes: the brand goes in
+ * PantryItem.brand / GroceryItem.brand and the size in PantryItem.quantity. Kept for older callers.
  */
 export function scanNote(existing: string | null, brand: string, pack: PantryPackage | null): string | null {
   let note = pack === null ? existing : pack.noteWith(existing);
@@ -246,7 +246,7 @@ export function chooseScanContainer(data: DataContainer, scan: PantryScan, choic
   const current = data.pantry.all().find((p) => p.id === scan.id);
   if (current === undefined) return null;
   const again = scanAgain(before, choice);
-  data.pantry.upsert([{ ...again, name: current.name, category: current.category, note: current.note, brand: current.brand }]);
+  data.pantry.upsert([{ ...again, name: current.name, category: current.category, note: current.note, brand: current.brand, quantity: current.quantity }]);
   return { ...scan, container: choice, slot: scannedSlot(before, choice), line: scanAgainLine(scan.name, before, choice) };
 }
 
@@ -277,25 +277,29 @@ function pantryAdd(data: DataContainer, product: BarcodeProduct | null, code: st
   // The brand goes in its own field (2026-12-01); the note keeps the package size only. A scan with no brand keeps the
   // item's own.
   const brandField = brand.trim() === '' ? null : brand.trim();
+  // The package size goes in `quantity` (Todd 2026-12-01, "have a field for quantity"); the note is the person's own.
+  const quantity = pack?.quantity ?? null;
   if (same !== null) {
-    const note = scanNote(same.note, '', pack);
+    // A size still at the start of an older note gives way to the new one.
+    const note = pack === null ? same.note : PantryPackage.noteWithout(same.note);
     const b = brandField ?? same.brand;
+    const q = quantity ?? same.quantity;
     if (same.count !== null) {
       // Todd: "scan scan scan": each can of beans is one more.
       const more = withCount(same, same.count + 1);
-      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note, brand: b }]);
+      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note, brand: b, quantity: q }]);
       return { line: `${same.name} (${more.count})`, id: same.id, name: same.name, brand, known, before: same, counted: true };
     }
     // Todd (2026-12-01): "two containers of pepper". On bars, another container by default (the safer one: nothing is
     // lost); the scanner offers "Same one, full again". One that is out is simply full again.
     const choice = defaultScanChoice(same);
-    data.pantry.upsert([{ ...scanAgain(same, choice), note, brand: b }]);
+    data.pantry.upsert([{ ...scanAgain(same, choice), note, brand: b, quantity: q }]);
     const asks = asksContainerChoice(same) ? { container: choice, slot: scannedSlot(same, choice) } : {};
     return { line: scanAgainLine(same.name, same, choice), id: same.id, name: same.name, brand, known, before: same, counted: false, ...asks };
   }
   const id = newId();
   const counted = scansCounted(category);
-  const fresh = pantryItem(id, name, { category, level: 'FULL', note: scanNote(null, '', pack), brand: brandField });
+  const fresh = pantryItem(id, name, { category, level: 'FULL', brand: brandField, quantity });
   data.pantry.upsert([counted ? withCount(fresh, 1) : fresh]);
   return { line: pack === null ? name : `${name} (${pack.label})`, id, name, brand, known, before: null, counted };
 }

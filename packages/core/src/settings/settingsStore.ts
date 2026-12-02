@@ -103,7 +103,7 @@ export const SettingsKeys = {
   photoBackupTold: 'photo_backup_told',
   librarySort: 'library_sort',
   pantrySort: 'pantry_sort',
-  brandsMoved: 'pantry_brands_moved',
+  detailsMoved: 'pantry_details_moved',
   fillFavoritePercent: 'fill_favorite_percent',
   fillSlots: 'fill_slots',
   fillMixed: 'fill_mixed',
@@ -289,9 +289,9 @@ export class SettingsStore {
   });
   setPantrySort = (sort: PantrySort): void => this.put(SettingsKeys.pantrySort, pref.string(sort));
 
-  /** The one-time move of brands out of pantry notes into the brand field ran on this phone (pantry/brand.ts). */
-  readonly brandsMoved = this.view((p) => PrefRead.boolean(p, SettingsKeys.brandsMoved) ?? false);
-  setBrandsMoved = (done: boolean): void => this.put(SettingsKeys.brandsMoved, pref.boolean(done));
+  /** The one-time move of brands and package sizes out of pantry notes into their fields ran on this phone (pantry/brand.ts). */
+  readonly detailsMoved = this.view((p) => PrefRead.boolean(p, SettingsKeys.detailsMoved) ?? false);
+  setDetailsMoved = (done: boolean): void => this.put(SettingsKeys.detailsMoved, pref.boolean(done));
 
   /** Todd's change (1.0.7): the Fill my week slider, 0 (all new) .. 100 (all favorites). Default 50. */
   readonly fillFavoritePercent = this.view((p) => clamp(PrefRead.integer(p, SettingsKeys.fillFavoritePercent) ?? 50, 0, 100));

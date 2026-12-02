@@ -67,10 +67,10 @@ describe('pantryView', () => {
 });
 
 describe('add and edit', () => {
-  test('a new item: trimmed, package first in the note; blank is nothing', () => {
+  test('a new item: trimmed, package size in quantity (2026-12-01); blank is nothing', () => {
     const it = newPantryItem('  Rice ', 'PANTRY', 3, PantryPackage.typed('2 lb'));
     expect(it).toMatchObject({ name: 'Rice', category: 'PANTRY', level: 'HALF', fraction: 0.6 });
-    expect(it!.note).toBe(PantryPackage.typed('2 lb')!.label);
+    expect(it).toMatchObject({ note: null, quantity: '2 lb' });
     expect(newPantryItem('  ', 'OTHER', 5, null)).toBeNull();
   });
   test('rename / move keeps level, note and use count; nothing changed is null', () => {
@@ -79,15 +79,15 @@ describe('add and edit', () => {
     const e = editedPantryItem(cur, 'Bread flour', 'BAKING', null)!;
     expect(e).toMatchObject({ id: 'x', name: 'Bread flour', category: 'BAKING', level: 'LOW', note: 'top shelf', usesSinceRestock: 2 });
   });
-  test('the package size goes in, changes and comes out of the note; the rest of the note stays', () => {
+  test('the package size goes in, changes and comes out of quantity; the note stays', () => {
     const cur = pantryItem('x', 'Flour', { note: 'top shelf' });
     const kg = PantryPackage.typed('1 kg')!;
     const withPack = editedPantryItem(cur, 'Flour', 'OTHER', kg)!;
-    expect(PantryPackage.inNote(withPack.note)?.amount).toBe(1);
-    expect(withPack.note).toContain('top shelf');
+    expect(PantryPackage.ofItem(withPack)?.amount).toBe(1);
+    expect(withPack).toMatchObject({ quantity: '1 kg', note: 'top shelf' });
     const off = editedPantryItem(withPack, 'Flour', 'OTHER', null)!;
-    expect(PantryPackage.inNote(off.note)).toBeNull();
-    expect(off.note).toContain('top shelf');
+    expect(PantryPackage.ofItem(off)).toBeNull();
+    expect(off).toMatchObject({ quantity: null, note: 'top shelf' });
     expect(editedPantryItem(withPack, 'Flour', 'OTHER', PantryPackage.typed('1 kg'))).toBeNull();
   });
   test('grocery lines are manual', () => {

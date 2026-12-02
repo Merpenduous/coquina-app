@@ -411,7 +411,7 @@ export class RecipeDatabase {
       for (const t of tables) this.write([t], `DELETE FROM ${q(t)}`);
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_containers');
-      if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_brands');
+      if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_details');
       if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
     });
     this.sql.all('PRAGMA wal_checkpoint(FULL)');
@@ -563,12 +563,22 @@ export const PANTRY_CONTAINERS_TABLE =
   'CREATE TABLE IF NOT EXISTS `pantry_containers` (`id` TEXT NOT NULL, `amounts` TEXT NOT NULL, PRIMARY KEY(`id`))';
 
 /**
- * The brand (Todd 2026-12-01, "Store it properly"): `pantry_brands`, one row per item that has one, for the same reason
- * as pantry_counts (Room's `pantry` table keeps its version-6 shape, so recipe.db stays at user_version 6 and an older
- * build still opens it; it ignores a table it doesn't know).
+ * The brand and the package size (Todd 2026-12-01, "Store it properly", "have a field for quantity and another for
+ * note"): `pantry_details`, one row per item that has either, for the same reason as pantry_counts (Room's `pantry`
+ * table keeps its version-6 shape, so recipe.db stays at user_version 6 and an older build still opens it; it ignores a
+ * table it doesn't know). One table for both: they are read and written together, and more per-item text can join.
  */
-export const PANTRY_BRANDS_TABLE =
-  'CREATE TABLE IF NOT EXISTS `pantry_brands` (`id` TEXT NOT NULL, `brand` TEXT NOT NULL, PRIMARY KEY(`id`))';
+export const PANTRY_DETAILS_TABLE =
+  'CREATE TABLE IF NOT EXISTS `pantry_details` (`id` TEXT NOT NULL, `brand` TEXT, `quantity` TEXT, PRIMARY KEY(`id`))';
+
+/** An item's brand and package size (null = none). */
+export interface PantryDetails {
+  readonly brand: string | null;
+  readonly quantity: string | null;
+}
+
+const NO_DETAILS: PantryDetails = { brand: null, quantity: null };
+const textOrNull = (v: unknown): string | null => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
 
 /** A stored amounts list, or null when it isn't a list of numbers (then the item is one container). */
 function amountsFromText(text: string): number[] | null {
@@ -584,29 +594,34 @@ export class PantryDao {
   constructor(private readonly db: RecipeDatabase) {
     db.sql.exec(PANTRY_COUNTS_TABLE);
     db.sql.exec(PANTRY_CONTAINERS_TABLE);
-    db.sql.exec(PANTRY_BRANDS_TABLE);
+    db.sql.exec(PANTRY_DETAILS_TABLE);
   }
 
-  /** id -> brand, for the items that have one. */
-  brands(): Map<string, string> {
-    const out = new Map<string, string>();
-    for (const r of this.db.sql.all('SELECT id, brand FROM pantry_brands')) out.set(String(r['id']), String(r['brand']));
+  /** id -> brand and package size, for the items that have either. */
+  details(): Map<string, PantryDetails> {
+    const out = new Map<string, PantryDetails>();
+    for (const r of this.db.sql.all('SELECT id, brand, quantity FROM pantry_details')) out.set(String(r['id']), { brand: textOrNull(r['brand']), quantity: textOrNull(r['quantity']) });
     return out;
   }
 
-  brandOf(id: string): string | null {
-    const r = this.db.sql.all('SELECT brand FROM pantry_brands WHERE id = ?', [id])[0];
-    return r === undefined ? null : String(r['brand']);
+  detailsOf(id: string): PantryDetails {
+    const r = this.db.sql.all('SELECT brand, quantity FROM pantry_details WHERE id = ?', [id])[0];
+    return r === undefined ? NO_DETAILS : { brand: textOrNull(r['brand']), quantity: textOrNull(r['quantity']) };
   }
 
-  /** Sets (or, with null or blank, clears) each item's brand. Pantry watchers re-run. */
-  setBrands(entries: readonly (readonly [string, string | null])[]): void {
+  brandOf(id: string): string | null {
+    return this.detailsOf(id).brand;
+  }
+
+  /** Sets each item's brand and package size (both blank: the row goes). Pantry watchers re-run. */
+  setDetails(entries: readonly (readonly [string, PantryDetails])[]): void {
     if (entries.length === 0) return;
     this.db.transaction(() => {
-      for (const [id, brand] of entries) {
-        const b = brand?.trim() ?? '';
-        if (b === '') this.db.write(['pantry'], 'DELETE FROM pantry_brands WHERE id = ?', [id]);
-        else this.db.write(['pantry'], 'INSERT OR REPLACE INTO pantry_brands (id, brand) VALUES (?, ?)', [id, b]);
+      for (const [id, d] of entries) {
+        const brand = d.brand?.trim() || null;
+        const quantity = d.quantity?.trim() || null;
+        if (brand === null && quantity === null) this.db.write(['pantry'], 'DELETE FROM pantry_details WHERE id = ?', [id]);
+        else this.db.write(['pantry'], 'INSERT OR REPLACE INTO pantry_details (id, brand, quantity) VALUES (?, ?, ?)', [id, brand, quantity]);
       }
     });
   }

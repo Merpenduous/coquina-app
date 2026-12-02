@@ -121,26 +121,43 @@ export function pantryView(pantry: readonly PantryItem[], query: string): Pantry
 export const pantryGroceryItem = (item: PantryItem): GroceryItem =>
   groceryItem(newId(), GroceryMerger.keyOf(item.name), item.name, { category: AisleCategorizer.categorize(item.name), manual: true, brand: item.brand });
 
-/** "Add to the pantry": null when the name is blank. The package size goes first in the note, as a scan writes it. */
+/** "Add to the pantry": null when the name is blank. The package size goes in `quantity` (2026-12-01), as a scan writes it. */
 export function newPantryItem(name: string, category: PantryCategory, bars: number, pack: PantryPackage | null): PantryItem | null {
   const clean = kotlinTrim(name);
   if (clean === '') return null;
   const fraction = barsFraction(bars);
-  return pantryItem(newId(), clean, { category, level: levelOfFraction(fraction), fraction, note: pack?.label ?? null });
+  return pantryItem(newId(), clean, { category, level: levelOfFraction(fraction), fraction, quantity: pack?.quantity ?? null });
 }
 
 export const samePackage = (a: PantryPackage | null, b: PantryPackage | null): boolean =>
   a === null || b === null ? a === b : a.amount === b.amount && a.unit === b.unit;
 
-/** Rename and / or move current (the stored row), and its brand (2026-12-01; undefined = leave it, "" clears). Level and
- * use count stay. Null when nothing would change. */
-export function editedPantryItem(current: PantryItem, name: string, category: PantryCategory, pack: PantryPackage | null, brand?: string): PantryItem | null {
+const cleanText = (s: string): string | null => {
+  const t = s.replace(/[ \t]+/g, ' ').trim();
+  return t === '' ? null : t;
+};
+
+/**
+ * Rename and / or move current (the stored row); its brand and its note (Todd 2026-12-01: separate Brand, Size and
+ * Note; undefined = leave it, "" clears). The size goes in `quantity`; one still at the start of an older note leaves
+ * the note when the size is changed. Level and use count stay. Null when nothing would change.
+ */
+export function editedPantryItem(
+  current: PantryItem,
+  name: string,
+  category: PantryCategory,
+  pack: PantryPackage | null,
+  brand?: string,
+  note?: string,
+): PantryItem | null {
   const clean = kotlinTrim(name);
-  const packSame = samePackage(pack, PantryPackage.inNote(current.note));
-  const b = brand === undefined ? current.brand : brand.replace(/\s+/g, ' ').trim() === '' ? null : brand.replace(/\s+/g, ' ').trim();
-  if (clean === '' || (clean === current.name && category === current.category && packSame && b === current.brand)) return null;
-  const note = packSame ? current.note : pack === null ? PantryPackage.noteWithout(current.note) : pack.noteWith(current.note);
-  return { ...current, name: clean, category, note, brand: b };
+  const packSame = samePackage(pack, PantryPackage.ofItem(current));
+  const b = brand === undefined ? current.brand : cleanText(brand);
+  let n = note === undefined ? current.note : cleanText(note);
+  if (clean === '' || (clean === current.name && category === current.category && packSame && b === current.brand && n === current.note)) return null;
+  const quantity = packSame ? current.quantity : (pack?.quantity ?? null);
+  if (!packSame && note === undefined) n = PantryPackage.noteWithout(current.note);
+  return { ...current, name: clean, category, note: n, brand: b, quantity };
 }
 
 /** "Need cumin and lime" / "Need cumin" (names lower-cased). Kept for the recipe box's "have everything" filter. */
