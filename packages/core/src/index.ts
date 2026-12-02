@@ -14,6 +14,7 @@ export * from './pantry/logic';
 export * from './pantry/package';
 export * from './pantry/draw';
 export * from './pantry/containers';
+export * from './pantry/brand';
 export * from './cooking/inlineAmounts';
 export * from './kotlin/json';
 export * from './search/dietTags';

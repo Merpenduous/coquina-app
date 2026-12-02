@@ -31,7 +31,8 @@ import { SCANNED_NAME_MAX } from './spokenName';
 export interface BarcodeProduct {
   /** The product alone ("Seasoned Salt"); the brand is separate. */
   readonly name: string;
-  /** The brand ("Lawry's"), or "" / absent when unknown. It goes in the item's note, never in its name. */
+  /** The brand ("Lawry's"), or "" / absent when unknown. It goes in the item's brand field (2026-12-01), never in its
+   * name or (any more) its note. */
   readonly brand?: string;
   readonly package: PantryPackage | null;
 }
@@ -85,6 +86,8 @@ export function splitProduct(name: string | null, brands: string | null, code: s
 /**
  * The note a scan leaves: the package size first (the pantry reads it from the start of the note), then what was
  * there, then the brand ("8 oz pack · Lawry's"), the brand not twice when a re-scan finds it already in the note.
+ * Since the brand field (2026-12-01) the scanner passes brand "" here, so a note keeps the package size only; the brand
+ * goes in PantryItem.brand / GroceryItem.brand.
  */
 export function scanNote(existing: string | null, brand: string, pack: PantryPackage | null): string | null {
   let note = pack === null ? existing : pack.noteWith(existing);
@@ -161,14 +164,21 @@ export type ScanTarget = 'grocery' | 'pantry';
 export interface GroceryScan {
   readonly line: string;
   readonly name: string;
-  /** The brand, for the scanner to show (the list has no note to keep it in); "" when unknown. */
+  /** The brand, as set on the grocery item (2026-12-01); "" when unknown. */
   readonly brand: string;
   readonly known: boolean;
   readonly changes: readonly (readonly [GroceryItem | null, GroceryItem])[];
 }
 
-function addLine(data: DataContainer, name: string, stores: StoreBookFile | null): { line: string; name: string; brand: string; changes: [GroceryItem | null, GroceryItem][] } {
-  let item = itemFromText(name);
+function addLine(
+  data: DataContainer,
+  name: string,
+  stores: StoreBookFile | null,
+  brand = '',
+): { line: string; name: string; brand: string; changes: [GroceryItem | null, GroceryItem][] } {
+  const b = brand.replace(/\s+/g, ' ').trim();
+  // The scan's brand on the list item (Todd 2026-12-01, "Store it properly").
+  let item: GroceryItem = { ...itemFromText(name), brand: b === '' ? null : b };
   // Todd's barcode pantry: straight to the store it was last pushed to (the switch keeps scans on the master list).
   let store: string | null = null;
   if (stores !== null) {
@@ -177,7 +187,7 @@ function addLine(data: DataContainer, name: string, stores: StoreBookFile | null
   }
   if (store !== null) item = { ...item, store };
   const changes = data.grocery.addItemsForUndo([item]);
-  return { line: store === null ? item.name : `${item.name} (to ${store})`, name: item.name, brand: '', changes };
+  return { line: store === null ? item.name : `${item.name} (to ${store})`, name: item.name, brand: b, changes };
 }
 
 /** Looks code up and adds the product to the grocery list ("Item 0123..." when unknown), saying how to undo it. */
@@ -186,7 +196,7 @@ export async function scanIntoGrocery(data: DataContainer, lookup: BarcodeLookup
 }
 
 function groceryAdd(data: DataContainer, product: BarcodeProduct | null, code: string, stores: StoreBookFile | null): GroceryScan {
-  return { ...addLine(data, product?.name ?? `Item ${code}`, stores), brand: product?.brand ?? '', known: product !== null };
+  return { ...addLine(data, product?.name ?? `Item ${code}`, stores, product?.brand ?? ''), known: product !== null };
 }
 
 /** Looks code up and adds the product to the grocery list. Returns the line added ("Item 0123..." when unknown). */
@@ -201,7 +211,7 @@ export function renameGroceryScan(data: DataContainer, scan: GroceryScan, name: 
   const clean = name.trim();
   if (clean === '') return null;
   data.grocery.undoAdd(scan.changes);
-  return { ...addLine(data, clean, stores), brand: scan.brand, known: true };
+  return { ...addLine(data, clean, stores, scan.brand), known: true };
 }
 
 /** What a pantry scan did: the item, whether the code was known, and the item as it was before (null = new). */
@@ -209,7 +219,7 @@ export interface PantryScan {
   readonly line: string;
   readonly id: string;
   readonly name: string;
-  /** The brand (kept in the item's note too); "" when unknown. */
+  /** The brand (set on the item's brand field, 2026-12-01); "" when unknown. */
   readonly brand: string;
   readonly known: boolean;
   readonly before: PantryItem | null;
@@ -236,7 +246,7 @@ export function chooseScanContainer(data: DataContainer, scan: PantryScan, choic
   const current = data.pantry.all().find((p) => p.id === scan.id);
   if (current === undefined) return null;
   const again = scanAgain(before, choice);
-  data.pantry.upsert([{ ...again, name: current.name, category: current.category, note: current.note }]);
+  data.pantry.upsert([{ ...again, name: current.name, category: current.category, note: current.note, brand: current.brand }]);
   return { ...scan, container: choice, slot: scannedSlot(before, choice), line: scanAgainLine(scan.name, before, choice) };
 }
 
@@ -264,24 +274,28 @@ function pantryAdd(data: DataContainer, product: BarcodeProduct | null, code: st
   // An item already there under a number name (an earlier "Item 0123...") still asks for a name; naming it renames
   // that item (scan.id is its id).
   const known = product !== null && (same === null || isUsableProductName(same.name, code));
+  // The brand goes in its own field (2026-12-01); the note keeps the package size only. A scan with no brand keeps the
+  // item's own.
+  const brandField = brand.trim() === '' ? null : brand.trim();
   if (same !== null) {
-    const note = scanNote(same.note, brand, pack);
+    const note = scanNote(same.note, '', pack);
+    const b = brandField ?? same.brand;
     if (same.count !== null) {
       // Todd: "scan scan scan": each can of beans is one more.
       const more = withCount(same, same.count + 1);
-      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note }]);
+      data.pantry.upsert([{ ...more, usesSinceRestock: 0, note, brand: b }]);
       return { line: `${same.name} (${more.count})`, id: same.id, name: same.name, brand, known, before: same, counted: true };
     }
     // Todd (2026-12-01): "two containers of pepper". On bars, another container by default (the safer one: nothing is
     // lost); the scanner offers "Same one, full again". One that is out is simply full again.
     const choice = defaultScanChoice(same);
-    data.pantry.upsert([{ ...scanAgain(same, choice), note }]);
+    data.pantry.upsert([{ ...scanAgain(same, choice), note, brand: b }]);
     const asks = asksContainerChoice(same) ? { container: choice, slot: scannedSlot(same, choice) } : {};
     return { line: scanAgainLine(same.name, same, choice), id: same.id, name: same.name, brand, known, before: same, counted: false, ...asks };
   }
   const id = newId();
   const counted = scansCounted(category);
-  const fresh = pantryItem(id, name, { category, level: 'FULL', note: scanNote(null, brand, pack) });
+  const fresh = pantryItem(id, name, { category, level: 'FULL', note: scanNote(null, '', pack), brand: brandField });
   data.pantry.upsert([counted ? withCount(fresh, 1) : fresh]);
   return { line: pack === null ? name : `${name} (${pack.label})`, id, name, brand, known, before: null, counted };
 }
@@ -396,19 +410,21 @@ export function nameFromLabel(
 ): ScanResult | null {
   const name = LabelRead.name(answer, code);
   if (name === '') return null;
-  const renamed = nameScan(data, names, code, scan, null, name, stores);
-  if (renamed === null) return null;
-  // The label's brand: in the item's note (pantry) and remembered with the name; an old server sends none.
+  // The label's brand: the item's brand field (2026-12-01; a grocery line is re-added with it) and remembered with the
+  // name; an old server sends none.
   const brand = LabelRead.name(brandAnswer, code);
+  const branded: ScanResult = brand === '' ? scan : 'grocery' in scan ? { grocery: { ...scan.grocery, brand } } : { pantry: { ...scan.pantry, brand } };
+  const renamed = nameScan(data, names, code, branded, null, name, stores);
+  if (renamed === null) return null;
   names.remember(code, name, brand);
-  if ('grocery' in renamed) return brand === '' ? renamed : { grocery: { ...renamed.grocery, brand } };
+  if ('grocery' in renamed) return renamed;
   const item = data.pantry.all().find((p) => p.id === renamed.pantry.id);
   if (item !== undefined) {
     const category = labelCategory(categoryAnswer, renamed.pantry.before);
-    const note = brand === '' ? item.note : scanNote(item.note, brand, null);
-    if (note !== item.note || (category !== null && category !== item.category)) data.pantry.upsert([{ ...item, note, category: category ?? item.category }]);
+    const b = brand === '' ? item.brand : brand;
+    if (b !== item.brand || (category !== null && category !== item.category)) data.pantry.upsert([{ ...item, brand: b, category: category ?? item.category }]);
   }
-  return brand === '' ? renamed : { pantry: { ...renamed.pantry, brand } };
+  return renamed;
 }
 
 /** The pantry category in a label read's answer; null when "" (unsure), missing (an older server) or not a category. */
@@ -621,6 +637,12 @@ export class BarcodeNames {
   brandOf(code: string): string {
     this.load();
     return this.brands.get(code.trim()) ?? '';
+  }
+
+  /** Every brand remembered (the `_brands` table): known brands for the one-time move out of notes (pantry/brand.ts). */
+  allBrands(): string[] {
+    this.load();
+    return [...new Set(this.brands.values())];
   }
 
   /** brand: undefined keeps the one remembered (a typed or spoken name is the name only); a string sets it ("" clears). */

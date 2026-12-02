@@ -20,6 +20,7 @@ import { PantryDraw } from './draw';
 import { SpiceStarter } from './logic';
 import { PantryPackage } from './package';
 import type { PantryMatch } from './whatCanIMake';
+import { pantryMatches } from './brand';
 
 /** PantryCategory in enum order, with the Flutter labels. */
 export const PANTRY_CATEGORY_LABELS: readonly (readonly [PantryCategory, string])[] = [
@@ -80,8 +81,9 @@ export interface PantryView {
  * Todd (2026-12-01): "add a 'sort alphabetically' that does product by alphabetically (for help putting everything
  * away)". The Pantry's two orders: by category (headings, the default) or A-Z (one list, no headings).
  */
-export type PantrySort = 'category' | 'az';
-export const PantrySortWords = { label: 'Sort the pantry', category: 'By category', az: 'A–Z' } as const;
+export type PantrySort = 'category' | 'az' | 'brand';
+/** 'brand' (Todd 2026-12-01, "filter/sort by brand"): grouped by brand, items without one last (pantry/brand.ts). */
+export const PantrySortWords = { label: 'Sort the pantry', category: 'By category', az: 'A–Z', brand: 'Brand' } as const;
 
 /** The A-Z key of a product name: case and accents ignored, and a leading "the" ("The Spice Hunter" sorts under S). */
 export function pantrySortKey(name: string): string {
@@ -91,8 +93,8 @@ export function pantrySortKey(name: string): string {
 
 /** Every item (that matches the search) in one A-Z list by product name; equal keys keep the name's own order. */
 export function pantryAZ(pantry: readonly PantryItem[], query: string): PantryItem[] {
-  const needle = kotlinLowercase(kotlinTrim(query));
-  const visible = needle === '' ? pantry : pantry.filter((p) => kotlinLowercase(p.name).includes(needle));
+  // Search matches the brand too (2026-12-01).
+  const visible = pantry.filter((p) => pantryMatches(p, query));
   return visible
     .map((p) => [pantrySortKey(p.name), p] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1].name < b[1].name ? -1 : a[1].name > b[1].name ? 1 : 0))
@@ -101,8 +103,8 @@ export function pantryAZ(pantry: readonly PantryItem[], query: string): PantryIt
 
 /** PantryController._emitList without the stream plumbing. */
 export function pantryView(pantry: readonly PantryItem[], query: string): PantryView {
-  const needle = kotlinLowercase(kotlinTrim(query));
-  const visible = needle === '' ? pantry : pantry.filter((p) => kotlinLowercase(p.name).includes(needle));
+  // Search matches the brand too (2026-12-01).
+  const visible = pantry.filter((p) => pantryMatches(p, query));
   const groups: [PantryCategory, PantryItem[]][] = [];
   for (const [c] of PANTRY_CATEGORY_LABELS) {
     const list = visible.filter((p) => p.category === c);
@@ -115,9 +117,9 @@ export function pantryView(pantry: readonly PantryItem[], query: string): Pantry
   return { isEmpty: pantry.length === 0, groups, probablyLow: PantryDraw.probablyLow(pantry) };
 }
 
-/** A pantry item for the grocery list (manual, so "you have this at home" never hides it). */
+/** A pantry item for the grocery list (manual, so "you have this at home" never hides it), with its brand (2026-12-01). */
 export const pantryGroceryItem = (item: PantryItem): GroceryItem =>
-  groceryItem(newId(), GroceryMerger.keyOf(item.name), item.name, { category: AisleCategorizer.categorize(item.name), manual: true });
+  groceryItem(newId(), GroceryMerger.keyOf(item.name), item.name, { category: AisleCategorizer.categorize(item.name), manual: true, brand: item.brand });
 
 /** "Add to the pantry": null when the name is blank. The package size goes first in the note, as a scan writes it. */
 export function newPantryItem(name: string, category: PantryCategory, bars: number, pack: PantryPackage | null): PantryItem | null {
@@ -130,13 +132,15 @@ export function newPantryItem(name: string, category: PantryCategory, bars: numb
 export const samePackage = (a: PantryPackage | null, b: PantryPackage | null): boolean =>
   a === null || b === null ? a === b : a.amount === b.amount && a.unit === b.unit;
 
-/** Rename and / or move current (the stored row). Level and use count stay. Null when nothing would change. */
-export function editedPantryItem(current: PantryItem, name: string, category: PantryCategory, pack: PantryPackage | null): PantryItem | null {
+/** Rename and / or move current (the stored row), and its brand (2026-12-01; undefined = leave it, "" clears). Level and
+ * use count stay. Null when nothing would change. */
+export function editedPantryItem(current: PantryItem, name: string, category: PantryCategory, pack: PantryPackage | null, brand?: string): PantryItem | null {
   const clean = kotlinTrim(name);
   const packSame = samePackage(pack, PantryPackage.inNote(current.note));
-  if (clean === '' || (clean === current.name && category === current.category && packSame)) return null;
+  const b = brand === undefined ? current.brand : brand.replace(/\s+/g, ' ').trim() === '' ? null : brand.replace(/\s+/g, ' ').trim();
+  if (clean === '' || (clean === current.name && category === current.category && packSame && b === current.brand)) return null;
   const note = packSame ? current.note : pack === null ? PantryPackage.noteWithout(current.note) : pack.noteWith(current.note);
-  return { ...current, name: clean, category, note };
+  return { ...current, name: clean, category, note, brand: b };
 }
 
 /** "Need cumin and lime" / "Need cumin" (names lower-cased). Kept for the recipe box's "have everything" filter. */

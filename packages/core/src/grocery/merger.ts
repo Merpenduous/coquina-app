@@ -257,8 +257,11 @@ const freeUnitOf = (unitText: string | null): string | null =>
   unitText !== null && !kotlinIsBlank(unitText) ? FreeUnits.singular(unitText) : null;
 
 function combine(a: GroceryItem, b: GroceryItem): GroceryItem | null {
+  // Two different brands of one thing (2026-12-01, the brand field) stay two lines: each is its own purchase.
+  if (a.brand !== null && b.brand !== null && a.brand.toLowerCase() !== b.brand.toLowerCase()) return null;
   const base: GroceryItem = {
     ...a,
+    brand: a.brand ?? b.brand,
     fromRecipes: distinct([...a.fromRecipes, ...b.fromRecipes]),
     pantryNote: a.pantryNote ?? b.pantryNote,
     manual: a.manual || b.manual,

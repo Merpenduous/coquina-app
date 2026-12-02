@@ -146,6 +146,13 @@ export interface PantryItem {
    * table, pantry_containers. Never set by hand: see withContainers.
    */
   readonly containers: readonly number[] | null;
+  /**
+   * Todd (2026-12-01): "do you have the brand name as a field being tracked?" -> "Store it properly". The brand
+   * ("Lawry's"), or null when unknown. Before 2026-12-01 the scanner folded it into the note ("8 oz pack · Lawry's");
+   * pantry/brand.ts moves it out once per phone. Synced as an optional `brand` field that older phones ignore; on the
+   * phone it lives in its own table, pantry_brands (as pantry_counts). Never part of "is it the same thing": names only.
+   */
+  readonly brand: string | null;
 }
 
 export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem, 'id' | 'name'>> = {}): PantryItem {
@@ -160,6 +167,7 @@ export function pantryItem(id: string, name: string, f: Partial<Omit<PantryItem,
     fraction: f.fraction ?? topFraction(level),
     count: f.count ?? null,
     containers: f.containers ?? null,
+    brand: f.brand ?? null,
   };
 }
 
@@ -212,6 +220,9 @@ export interface GroceryItem {
   readonly sources: readonly string[];
   /** Todd's change (1.0.8): the store the item shows under; absent = master list only. */
   readonly store: string | null;
+  /** Todd (2026-12-01, "Store it properly"): the brand to buy ("Lawry's"), or null. Shown under the name and put in
+   * front of the product in shopping searches; never part of the key (merging and pantry matching go by name). */
+  readonly brand: string | null;
 }
 
 export function groceryItem(id: string, key: string, name: string, f: Partial<Omit<GroceryItem, 'id' | 'key' | 'name'>> = {}): GroceryItem {
@@ -227,6 +238,7 @@ export function groceryItem(id: string, key: string, name: string, f: Partial<Om
     pantryNote: f.pantryNote ?? null,
     sources: f.sources ?? [],
     store: f.store ?? null,
+    brand: f.brand ?? null,
   };
 }
 
@@ -396,7 +408,16 @@ export function groceryItemFromJson(v: unknown): GroceryItem {
     pantryNote: nul(j, 'pantryNote', str),
     sources: opt(j, 'sources', list(str), () => []),
     store: nul(j, 'store', str),
+    brand: brandOf(j['brand']),
   });
+}
+
+/** The synced `brand` (2026-12-01), read leniently: a non-blank string, trimmed; anything else is no brand, so a bad
+ * value never makes the whole item unreadable. */
+export function brandOf(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const b = v.replace(/\s+/g, ' ').trim();
+  return b === '' ? null : b;
 }
 
 export function groceryItemToJson(g: GroceryItem, encodeDefaults = false): Json {
@@ -412,6 +433,8 @@ export function groceryItemToJson(g: GroceryItem, encodeDefaults = false): Json 
   if (d || g.pantryNote !== null) out['pantryNote'] = g.pantryNote;
   if (d || g.sources.length > 0) out['sources'] = [...g.sources];
   if (g.store !== null) out['store'] = g.store;
+  // Only when set, even with defaults (as store): an item with no brand stays as it was.
+  if (g.brand !== null) out['brand'] = g.brand;
   return out;
 }
 
@@ -434,6 +457,7 @@ export function pantryItemFromJson(v: unknown): PantryItem {
     fraction: opt(j, 'fraction', dbl, () => topFraction(level)),
     count: nul(j, 'count', int),
     containers: containersOf(j['containers']),
+    brand: brandOf(j['brand']),
   });
 }
 
@@ -464,6 +488,8 @@ export function pantryItemToJson(p: PantryItem, encodeDefaults = false): Json {
   if (p.count !== null) out['count'] = p.count;
   // Only with two or more containers (2026-12-01), as count: a one-container item's document stays as it was.
   if (p.containers !== null) out['containers'] = p.containers.map((f) => new KDouble(f));
+  // Only when set (2026-12-01), as count: an item with no brand's document stays as it was.
+  if (p.brand !== null) out['brand'] = p.brand;
   return out;
 }
 

@@ -571,12 +571,18 @@ export class RecipeRepository {
 
 // ---------------------------------------------------------------------------------------------- pantry
 
-const toPantryItem = (e: PantryEntity, counts: ReadonlyMap<string, number>, containers: ReadonlyMap<string, number[]>): PantryItem =>
+const toPantryItem = (
+  e: PantryEntity,
+  counts: ReadonlyMap<string, number>,
+  containers: ReadonlyMap<string, number[]>,
+  brands: ReadonlyMap<string, string>,
+): PantryItem =>
   reconciled(
     pantryItem(e.id, e.name, {
       category: e.category, level: e.level, note: e.note, usesSinceRestock: e.usesSinceRestock, updatedAt: e.updatedAt, fraction: e.fraction,
       count: counts.get(e.id) ?? null,
       containers: containers.get(e.id) ?? null,
+      brand: brands.get(e.id) ?? null,
     }),
   );
 
@@ -598,14 +604,16 @@ export class PantryRepository {
     return this.db.pantry.observe((rows) => {
       const counts = this.db.pantry.counts();
       const containers = this.db.pantry.containers();
-      emit(rows.map((r) => toPantryItem(r, counts, containers)));
+      const brands = this.db.pantry.brands();
+      emit(rows.map((r) => toPantryItem(r, counts, containers, brands)));
     });
   }
 
   all(): PantryItem[] {
     const counts = this.db.pantry.counts();
     const containers = this.db.pantry.containers();
-    return this.db.pantry.all().map((r) => toPantryItem(r, counts, containers));
+    const brands = this.db.pantry.brands();
+    return this.db.pantry.all().map((r) => toPantryItem(r, counts, containers, brands));
   }
 
   /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
@@ -628,6 +636,7 @@ export class PantryRepository {
     this.db.pantry.upsertAll(stored.map(toPantryEntity));
     this.db.pantry.setCounts(stored.map((it) => [it.id, it.count] as const));
     this.db.pantry.setContainers(stored.map((it) => [it.id, it.containers] as const));
+    this.db.pantry.setBrands(stored.map((it) => [it.id, it.brand] as const));
     for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
   }
 

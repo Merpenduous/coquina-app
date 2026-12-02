@@ -15,6 +15,7 @@
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { GroceryItem } from '../model/models';
 import { KrogerMatch, KrogerProducts, type KrogerProduct } from './krogerMatch';
+import { brandedQuery } from './brandQuery';
 
 /** Kroger can't be reached or says no; needsSignIn = the customer must connect Kroger (again). */
 export class KrogerProblem extends Error {
@@ -474,7 +475,7 @@ export class KrogerCartController {
   private async guess(id: string): Promise<void> {
     const l = this._state.value.lines.find((x) => x.item.id === id);
     if (l === undefined) return;
-    const term = KrogerMatch.searchTerm(l.item.name);
+    const term = this.searchTermOf(l.item);
     let found: KrogerProduct[];
     try {
       found = await this.api.search(term);
@@ -494,8 +495,9 @@ export class KrogerCartController {
     this.line(id, { product, removed: false });
   }
 
+  /** The search words; with the item's brand in front when it has one (Todd 2026-12-01, the brand field). */
   searchTermOf(item: GroceryItem): string {
-    return KrogerMatch.searchTerm(item.name);
+    return brandedQuery(item.brand ?? null, KrogerMatch.searchTerm(item.name));
   }
 
   async connect(): Promise<boolean> {

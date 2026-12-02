@@ -54,6 +54,9 @@ function merge(group: readonly PantryItem[]): PantryItem {
     category: withKeep.map((it) => it.category).find((c) => c !== 'OTHER') ?? keep.category,
     note: notes.length === 0 ? null : notes.join(' · '),
     usesSinceRestock: fullest.usesSinceRestock,
+    // The brand field (2026-12-01): the kept row's, or when it has none the first other row's, so a lone brand is never
+    // dropped. Other brands are not kept; the preview names them (pantryMergeSummary).
+    brand: withKeep.map((it) => it.brand).find((b) => b !== null) ?? null,
   };
   // Counted (2026-11-30): two rows of beans, 2 cans and 1, are 3 cans; a bars row with some left counts as one.
   if (group.some((it) => it.count !== null)) {
@@ -66,13 +69,28 @@ function merge(group: readonly PantryItem[]): PantryItem {
   return withContainers(base, group.map(reconciled).flatMap(amountsOf));
 }
 
-/** The Tidy preview's line for a merge: "Black pepper ×2 → one item with 2 containers". */
+/** The distinct brands of a merge's rows, as first written (case ignored), the kept one first. */
+export function pantryMergeBrands(m: PantryMerge): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const b of [m.merged.brand, ...m.items.map((it) => it.brand)]) {
+    if (b === null || b.trim() === '' || seen.has(kotlinLowercase(b.trim()))) continue;
+    seen.add(kotlinLowercase(b.trim()));
+    out.push(b.trim());
+  }
+  return out;
+}
+
+/** The Tidy preview's line for a merge: "Black pepper ×2 → one item with 2 containers", and when the rows had different
+ * brands, which ones (only the first is kept): "Seasoned salt ×2 → one item with 2 containers · brands: Lawry's, Great Value". */
 export function pantryMergeSummary(m: PantryMerge): string {
+  const brands = pantryMergeBrands(m);
+  const tail = brands.length >= 2 ? ` · brands: ${brands.join(', ')}` : '';
   const head = `${m.merged.name} ×${m.items.length} → one item`;
-  if (m.merged.count !== null) return `${head}, ×${m.merged.count} (cans / boxes)`;
+  if (m.merged.count !== null) return `${head}, ×${m.merged.count} (cans / boxes)${tail}`;
   const n = amountsOf(m.merged).length;
-  if (n >= 2) return `${head} with ${n} containers`;
-  return n === 1 ? `${head} with 1 container` : `${head} (out)`;
+  if (n >= 2) return `${head} with ${n} containers${tail}`;
+  return (n === 1 ? `${head} with 1 container` : `${head} (out)`) + tail;
 }
 
 /** "Tidy pantry": only plurals, capitals, accents, punctuation and word order are ignored ("Paprika (smoked)" =

@@ -103,6 +103,7 @@ export const SettingsKeys = {
   photoBackupTold: 'photo_backup_told',
   librarySort: 'library_sort',
   pantrySort: 'pantry_sort',
+  brandsMoved: 'pantry_brands_moved',
   fillFavoritePercent: 'fill_favorite_percent',
   fillSlots: 'fill_slots',
   fillMixed: 'fill_mixed',
@@ -281,8 +282,16 @@ export class SettingsStore {
 
   /** Todd (2026-12-01): "add a 'sort alphabetically' ... (for help putting everything away)". The Pantry tab's order on
    * this phone: by category (the default) or A-Z. */
-  readonly pantrySort = this.view<PantrySort>((p) => (PrefRead.string(p, SettingsKeys.pantrySort) === 'az' ? 'az' : 'category'));
+  readonly pantrySort = this.view<PantrySort>((p) => {
+    const v = PrefRead.string(p, SettingsKeys.pantrySort);
+    // 'brand' (2026-12-01): an older build reads it as by category.
+    return v === 'az' || v === 'brand' ? v : 'category';
+  });
   setPantrySort = (sort: PantrySort): void => this.put(SettingsKeys.pantrySort, pref.string(sort));
+
+  /** The one-time move of brands out of pantry notes into the brand field ran on this phone (pantry/brand.ts). */
+  readonly brandsMoved = this.view((p) => PrefRead.boolean(p, SettingsKeys.brandsMoved) ?? false);
+  setBrandsMoved = (done: boolean): void => this.put(SettingsKeys.brandsMoved, pref.boolean(done));
 
   /** Todd's change (1.0.7): the Fill my week slider, 0 (all new) .. 100 (all favorites). Default 50. */
   readonly fillFavoritePercent = this.view((p) => clamp(PrefRead.integer(p, SettingsKeys.fillFavoritePercent) ?? 50, 0, 100));
