@@ -414,6 +414,8 @@ export class RecipeDatabase {
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_counts');
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_containers');
       if (tables.includes('pantry')) this.write(['pantry'], 'DELETE FROM pantry_details');
+      // The family pantry's copy on this phone (pantry/familyPantry.ts); the family keeps it in the cloud.
+      if (tables.includes('pantry')) this.write(['family_pantry'], 'DELETE FROM family_pantry');
       if (tables.includes('cook_log')) this.write(['cook_lab'], 'DELETE FROM cook_lab');
       if (tables.includes('recipes')) this.write(['recipe_tidy'], 'DELETE FROM recipe_tidy');
     });
@@ -571,6 +573,10 @@ export const PANTRY_CONTAINERS_TABLE =
  * table keeps its version-6 shape, so recipe.db stays at user_version 6 and an older build still opens it; it ignores a
  * table it doesn't know). One table for both: they are read and written together, and more per-item text can join.
  */
+/** Same text as pantry/familyPantry.ts FAMILY_PANTRY_TABLE (kept here so this file needs no import from pantry/). */
+export const FAMILY_PANTRY_TABLE_SQL =
+  'CREATE TABLE IF NOT EXISTS `family_pantry` (`familyId` TEXT NOT NULL, `id` TEXT NOT NULL, `fields` TEXT NOT NULL, `ts` TEXT NOT NULL, `pending` INTEGER NOT NULL, PRIMARY KEY(`familyId`, `id`))';
+
 export const PANTRY_DETAILS_TABLE =
   'CREATE TABLE IF NOT EXISTS `pantry_details` (`id` TEXT NOT NULL, `brand` TEXT, `quantity` TEXT, PRIMARY KEY(`id`))';
 
@@ -598,6 +604,8 @@ export class PantryDao {
     db.sql.exec(PANTRY_COUNTS_TABLE);
     db.sql.exec(PANTRY_CONTAINERS_TABLE);
     db.sql.exec(PANTRY_DETAILS_TABLE);
+    // Family pantry (2026-12-01): made here too, so it is there whenever the pantry is (clearAllTables empties it).
+    db.sql.exec(FAMILY_PANTRY_TABLE_SQL);
   }
 
   /** id -> brand and package size, for the items that have either. */

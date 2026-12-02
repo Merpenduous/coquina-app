@@ -596,7 +596,9 @@ export class PantryRepository {
   private readonly outbox: SyncOutboxWriter;
   private lastStamp = 0;
 
-  constructor(private readonly db: RecipeDatabase, private readonly clock: Clock, outbox?: SyncOutboxWriter) {
+  // Family pantry (Todd 2026-12-01: "family should share a pantry"): FamilyPantryRepository (pantry/familyPantry.ts)
+  // keeps every action below and stores its rows elsewhere, by overriding observe, all, write and delete.
+  constructor(protected readonly db: RecipeDatabase, protected readonly clock: Clock, outbox?: SyncOutboxWriter) {
     this.outbox = outbox ?? SyncOutboxWriter.none(db);
   }
 
@@ -618,7 +620,7 @@ export class PantryRepository {
   }
 
   /** Two changes in the same millisecond get different stamps (sync breaks an exact tie by value, not by order). */
-  private stamp(): number {
+  protected stamp(): number {
     const now = this.clock();
     const next = now <= this.lastStamp && this.lastStamp - now < 1000 ? this.lastStamp + 1 : now;
     this.lastStamp = next;
@@ -629,7 +631,7 @@ export class PantryRepository {
     this.db.transaction(() => this.write(items));
   }
 
-  private write(items: readonly PantryItem[]): void {
+  protected write(items: readonly PantryItem[]): void {
     const now = this.stamp();
     const before = this.outbox.active ? new Map(this.all().map((p) => [p.id, p] as const)) : new Map<string, PantryItem>();
     // reconciled(): a copy with a new level keeps a stale fraction; the level name wins.

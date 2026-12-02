@@ -5,12 +5,15 @@
 // Kept in files/family_state.json, the Flutter app's own file, so after the takeover the tables are still known to hold
 // the family's rows (read without it, sync would take the family's plan and list for the person's own). Tests keep it in
 // memory.
+import { GroceryLists } from '../grocery/merger';
 import { kx } from '../kotlin/jsonElement';
+import type { GroceryItem } from '../model/models';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { FileText, type FilePort } from './filePort';
 import { LocalSyncStore } from './localSyncStore';
 import type { RecipeDatabase } from './recipeDatabase';
-import type { SyncCollection } from './syncOutboxWriter';
+import { groceryItemEquals } from './repositories';
+import { SyncMappers, type SyncCollection } from './syncOutboxWriter';
 
 /** One saved row of the person's own plan or list. */
 export interface StashedRow {
@@ -105,6 +108,36 @@ export class FamilyRoute {
 
   stashOf(uid: string): FamilyStash | null {
     return this.stashes.get(uid) ?? null;
+  }
+
+  /** Family pantry (Todd 2026-12-01): items from the person's OWN pantry go on their OWN list even while the tables
+   * hold the family's. That list waits in the stash, so they are merged into it there (GroceryLists.merge, as the List
+   * tab merges), marked pending; leaving the family (or "Me" on the List tab) puts them in the table and sync sends
+   * them. Returns false when nothing is stashed for uid (the tables are the person's own: add there instead). */
+  addToOwnList(uid: string, items: readonly GroceryItem[], now: number): boolean {
+    const stash = this.stashes.get(uid);
+    if (stash === undefined || this.routedUid !== uid || this.activeFlow.value === null) return false;
+    const live: [GroceryItem, number][] = [];
+    for (const r of stash.grocery) {
+      if (r.deleted) continue;
+      const f = LocalSyncStore.parseFields(r.fieldsJson);
+      const g = SyncMappers.decodeGrocery(r.id, f);
+      if (g !== null) live.push([g, SyncMappers.intOrNull(f.get(SyncMappers.SORT_ORDER)) ?? 0]);
+    }
+    const before = new Map(live.map(([g, o]) => [g.id, [g, o] as const]));
+    let next = live.reduce((m, [, o]) => Math.max(m, o + 1), 0);
+    const changed = new Map<string, StashedRow>();
+    for (const g of GroceryLists.merge(live.map(([g]) => g), items)) {
+      const was = before.get(g.id);
+      if (was !== undefined && groceryItemEquals(was[0], g)) continue;
+      const order = was?.[1] ?? next++;
+      changed.set(g.id, { id: g.id, fieldsJson: kx.toString(kx.obj(SyncMappers.groceryFields(g, order))), deleted: false, pending: true, updatedAt: now });
+    }
+    if (changed.size === 0) return true;
+    const grocery = [...stash.grocery.filter((r) => !changed.has(r.id)), ...changed.values()];
+    this.stashes.set(uid, { ...stash, grocery });
+    this.save();
+    return true;
   }
 
   route(uid: string | null, familyId: string | null, o: { stash?: FamilyStash; dropStash?: boolean } = {}): void {

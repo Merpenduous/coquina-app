@@ -15,6 +15,7 @@ import { SampleRecipes } from './sampleRecipes';
 import type { SqlPort } from './sqlPort';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
 import { FamilyRoute } from './familyRoute';
+import { FamilyPantryRepository, PantryPlaces } from '../pantry/familyPantry';
 import { TidyRepository } from './tidyRepository';
 import { TidyStore } from './tidyStore';
 import { RecipeTidyMarks } from './recipeTidyMarks';
@@ -41,6 +42,10 @@ export class DataContainer {
   readonly mealTrains: MealTrainRepository;
   /** Tidy up's synced per-recipe flags (Todd, 2026-12-01: "tidy up needs to have a flag on every recipe"). */
   readonly tidyMarks: RecipeTidyMarks;
+  /** Family pantry (Todd 2026-12-01: "family should share a pantry"): the family's, on this phone (family_pantry). */
+  readonly familyPantry: FamilyPantryRepository;
+  /** The Pantry tab's Me | Family switch: which pantry is in use on this phone (pantry/familyPantry.ts). */
+  readonly pantryPlaces: PantryPlaces;
 
   constructor(
     readonly db: RecipeDatabase,
@@ -65,6 +70,8 @@ export class DataContainer {
     this.syncOutbox = new SyncOutboxWriter(db, () => this.auth.signedInUser.value?.uid ?? null, this.clock, () => this.familyRoute.active.value);
     this.recipes = new RecipeRepository(db, this.clock, this.syncOutbox);
     this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
+    this.familyPantry = new FamilyPantryRepository(db, this.clock, () => this.pantryPlaces.familyId.value);
+    this.pantryPlaces = new PantryPlaces(this.pantry, this.familyPantry, settings);
     this.plan = new PlanRepository(db, this.clock, this.syncOutbox);
     this.grocery = new GroceryRepository(db, this.clock, this.syncOutbox);
     this.mealTrains = new MealTrainRepository(db, this.clock, this.auth);
