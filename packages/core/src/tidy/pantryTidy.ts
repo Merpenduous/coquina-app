@@ -7,7 +7,7 @@ import { kotlinDoubleCompare } from '../kotlin/numbers';
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { pantryItemToString, withCount, type PantryCategory, type PantryItem } from '../model/models';
 import { amountsOf, withContainers } from '../pantry/containers';
-import { reconciled, withFraction } from '../pantry/draw';
+import { reconciled } from '../pantry/draw';
 import { STARTER_ID_PREFIX } from '../pantry/logic';
 import { compareStrings, sortedNatural } from './duplicates';
 
@@ -36,10 +36,19 @@ function merge(group: readonly PantryItem[]): PantryItem {
   // The starter's fixed id wins, so two phones end up on the same synced row.
   const keep = group.find((it) => it.id.startsWith(STARTER_ID_PREFIX)) ?? fullest;
   const withKeep = [keep, ...group];
-  const notes = [...new Set(withKeep.flatMap((it) => {
-    const n = it.note === null ? null : kotlinTrim(it.note);
-    return n === null || n === '' ? [] : [n];
-  }))];
+  // The kept row's note first, then the other rows' parts it doesn't have yet, joined as the scanner joins the package
+  // size and the brand ("8 oz pack · Lawry's"), so the same brand or size isn't there twice (2026-12-01).
+  const notes: string[] = [];
+  const seen = new Set<string>();
+  for (const it of withKeep) {
+    const n = it.note === null ? '' : kotlinTrim(it.note);
+    if (n === '' || seen.has(kotlinLowercase(n))) continue;
+    const parts = n.split('·').map((x) => kotlinTrim(x)).filter((x) => x !== '');
+    const fresh = notes.length === 0 ? [n] : parts.filter((x) => !seen.has(kotlinLowercase(x)));
+    seen.add(kotlinLowercase(n));
+    for (const x of parts) seen.add(kotlinLowercase(x));
+    notes.push(...fresh);
+  }
   const base = {
     ...keep,
     category: withKeep.map((it) => it.category).find((c) => c !== 'OTHER') ?? keep.category,
@@ -51,9 +60,19 @@ function merge(group: readonly PantryItem[]): PantryItem {
     const total = group.map(reconciled).reduce((n, it) => n + (it.count ?? (it.level === 'OUT' ? 0 : 1)), 0);
     return withCount(base, total);
   }
-  // Several containers (2026-12-01): when any row has them, the merged item keeps every container of every row.
-  if (group.some((it) => it.containers !== null)) return withContainers(base, group.map(reconciled).flatMap(amountsOf));
-  return withFraction(base, fullest.fraction);
+  // Todd (2026-12-01): "on the tidy pantry, do not merge duplicate items, because we added something to measure them".
+  // Rows on bars become one item with a container per row, each keeping its own amount (and every container a row
+  // already had); a row that is out adds none. Deviation from Kotlin/Flutter, which kept only the fullest row's level.
+  return withContainers(base, group.map(reconciled).flatMap(amountsOf));
+}
+
+/** The Tidy preview's line for a merge: "Black pepper ×2 → one item with 2 containers". */
+export function pantryMergeSummary(m: PantryMerge): string {
+  const head = `${m.merged.name} ×${m.items.length} → one item`;
+  if (m.merged.count !== null) return `${head}, ×${m.merged.count} (cans / boxes)`;
+  const n = amountsOf(m.merged).length;
+  if (n >= 2) return `${head} with ${n} containers`;
+  return n === 1 ? `${head} with 1 container` : `${head} (out)`;
 }
 
 /** "Tidy pantry": only plurals, capitals, accents, punctuation and word order are ignored ("Paprika (smoked)" =

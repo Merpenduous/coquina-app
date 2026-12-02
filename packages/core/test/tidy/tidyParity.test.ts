@@ -249,8 +249,12 @@ test('PantryTidy.merges', () => {
     } catch {
       merges = [];
     }
-    const got = run(() => list(PantryTidy.merges(items).map(pantryMergeToString)));
-    if (!same(o['merges'], got)) problems.push(`merges(${show(o['items'])}):\n  Kotlin ${o['merges']}\n  TS     ${got}`);
+    // Todd (2026-12-01): bars duplicates now become one item with a container per row (pantry/containers.ts), so the
+    // merged level and fraction are no longer Kotlin's (the fullest row's); everything else is still checked.
+    const noAmount = (v: unknown): unknown =>
+      typeof v === 'string' ? v.replace(/merged=PantryItem\((.*?)level=\w+, (.*?), fraction=[^)]*\)/g, 'merged=PantryItem($1$2)') : Array.isArray(v) ? v.map(noAmount) : v;
+    const got = run(() => list(PantryTidy.merges(items).map((m) => noAmount(pantryMergeToString(m)) as string)));
+    if (!same(noAmount(o['merges']), got)) problems.push(`merges(${show(o['items'])}):\n  Kotlin ${o['merges']}\n  TS     ${got}`);
     const extra = run(() => list(merges.map((m) => list([pantryMergeKey(m), list(pantryMergeRemoved(m).map((it) => it.id))]))));
     if (!same(o['extra'], extra)) problems.push(`key/removed: Kotlin ${o['extra']}, TS ${extra}`);
   }

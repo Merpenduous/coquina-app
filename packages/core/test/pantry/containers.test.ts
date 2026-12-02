@@ -25,7 +25,7 @@ import {
   withContainers,
 } from '../../src/pantry/containers';
 import { PantryDraw, reconciled, withFraction } from '../../src/pantry/draw';
-import { PantryTidy } from '../../src/tidy/pantryTidy';
+import { PantryTidy, pantryMergeSummary } from '../../src/tidy/pantryTidy';
 import { recipe } from '../../src/model/models';
 import { IngredientParser } from '../../src/parse/parsing';
 
@@ -207,6 +207,40 @@ describe('Tidy pantry', () => {
     const b = pantryItem('b', 'paprika', { category: 'SPICES', level: 'HALF', fraction: 0.6 });
     const m = PantryTidy.merges([a, b])[0]!;
     expect(amountsOf(m.merged)).toEqual([1, 0.4, 0.6]);
+  });
+
+  // Todd (2026-12-01): "on the tidy pantry, do not merge duplicate items, because we added something to measure them".
+  test('two bar rows at 5 and 2 bars: one item with containers [5, 2]', () => {
+    const m = PantryTidy.merges([
+      pantryItem('a', 'Black pepper', { category: 'SPICES', note: "8 oz pack · Lawry's" }),
+      pantryItem('b', 'black pepper', { category: 'SPICES', level: 'HALF', fraction: 0.4, note: "Lawry's · use by May" }),
+    ])[0]!;
+    expect(m.merged).toMatchObject({ id: 'a', containers: [1, 0.4], level: 'FULL', fraction: 1, note: "8 oz pack · Lawry's · use by May" });
+    expect(amountsOf(m.merged).map(containerBars)).toEqual([5, 2]);
+    expect(pantryMergeSummary(m)).toBe('Black pepper ×2 → one item with 2 containers');
+  });
+
+  test('a row with containers [5, 3] and a row at 1 bar: [5, 3, 1]', () => {
+    const m = PantryTidy.merges([
+      withContainers(pepper({ id: 'a' }), [1, 0.6]),
+      pepper({ id: 'b', level: 'LOW', fraction: 0.2 }),
+    ])[0]!;
+    expect(amountsOf(m.merged).map(containerBars)).toEqual([5, 3, 1]);
+  });
+
+  test('a row that is out adds no container; all out stays out', () => {
+    const m = PantryTidy.merges([pepper({ id: 'a', level: 'HALF', fraction: 0.6 }), pepper({ id: 'b', level: 'OUT', fraction: 0 })])[0]!;
+    expect(m.merged).toMatchObject({ containers: null, fraction: 0.6 });
+    expect(pantryMergeSummary(m)).toBe('Black pepper ×2 → one item with 1 container');
+    const out = PantryTidy.merges([pepper({ id: 'a', level: 'OUT', fraction: 0 }), pepper({ id: 'b', level: 'OUT', fraction: 0 })])[0]!;
+    expect(out.merged).toMatchObject({ containers: null, level: 'OUT' });
+  });
+
+  test('counted 2 + 3 = 5; a bars row with some left beside a count is one more (as before)', () => {
+    const m = PantryTidy.merges([withCount(pepper({ id: 'a' }), 2), withCount(pepper({ id: 'b' }), 3)])[0]!;
+    expect(m.merged).toMatchObject({ count: 5, containers: null });
+    expect(pantryMergeSummary(m)).toBe('Black pepper ×2 → one item, ×5 (cans / boxes)');
+    expect(PantryTidy.merges([withCount(pepper({ id: 'a' }), 2), pepper({ id: 'b', level: 'LOW', fraction: 0.2 })])[0]!.merged.count).toBe(3);
   });
 });
 
