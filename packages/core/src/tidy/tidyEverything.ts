@@ -28,6 +28,9 @@ import { OrganizeLogic, type OrganizeSuggestion } from './organize';
 import { TidyFilters } from './tidyFilters';
 import { tidyConfirmText, type TidyFlagTool } from './tidyMarks';
 import { AiQuotas } from '../cloud/cloudContracts';
+import { usesLeft } from '../ai/tidyAi';
+import { BackgroundLoop, TidyBatchWords, TidyJobRequests, backgroundActions, type BackgroundView, type TidyBackground, type TidyBatchCollected, type TidyBatchTool, type TidyJobStatus, type TidyWay } from './tidyBatch';
+import type { BackgroundReady } from './aiTidyRun';
 
 /**
  * The Simplify strengths, the same three as the recipe page's Simplify menu (Todd, 2026-11-30: "Simplify should match
@@ -54,7 +57,8 @@ export const SIMPLIFY_LEVELS: readonly { readonly level: SimplifyLevel; readonly
   ...SIMPLIFY_STRENGTHS.map((x) => ({ level: x.strength, label: x.label, note: `${x.note} 1 use per recipe.` })),
 ];
 
-export type EverythingStage = 'PICK' | 'RUNNING' | 'REVIEW' | 'DONE';
+/** WAITING: Tidy in the background (2026-12-02, tidyBatch.ts), for TIDY_BATCH_MIN_RECIPES or more recipes. */
+export type EverythingStage = 'PICK' | 'RUNNING' | 'WAITING' | 'REVIEW' | 'DONE';
 export type EverythingPhase = 'cleanUp' | 'organize' | 'simplify';
 export const PHASE_VERBS: Readonly<Record<EverythingPhase, string>> = { cleanUp: 'Cleaning up', organize: 'Organizing', simplify: 'Simplifying' };
 
@@ -120,6 +124,14 @@ export interface EverythingState {
   readonly redo: boolean;
   /** How many more recipes the run would take with Redo on (the ones already tidied). */
   readonly redoExtra: number;
+  /** Tidy in the background: the waiting screen's view (stage WAITING), else null. */
+  readonly background: BackgroundView | null;
+  /** The review came from a background tidy (its ready note), else null. */
+  readonly ready: BackgroundReady | null;
+  /** Another tool's background tidy is on in this box, else null. */
+  readonly otherTool: TidyBatchTool | null;
+  /** A one-off note on the first screen (a background tidy that couldn't start, or was cleared), else null. */
+  readonly notice: { readonly title: string | null; readonly text: string } | null;
 }
 
 const initialState = (o: Partial<EverythingState> = {}): EverythingState => ({
@@ -143,6 +155,10 @@ const initialState = (o: Partial<EverythingState> = {}): EverythingState => ({
   error: null,
   redo: false,
   redoExtra: 0,
+  background: null,
+  ready: null,
+  otherTool: null,
+  notice: null,
   ...o,
 });
 
@@ -180,6 +196,8 @@ export interface TidyEverythingDeps {
   /** Called after recipes were marked done (the single tools re-count their "new" numbers). */
   readonly onMarked?: () => void;
   readonly clock?: () => number;
+  /** Tidy in the background (2026-12-02): this box's jobs. Without it every run is the instant way. */
+  readonly background?: TidyBackground | null;
 }
 
 export class TidyEverythingController {
@@ -200,6 +218,8 @@ export class TidyEverythingController {
   private userSub: Closeable | null = null;
   private checks = 0;
   private runStarted: number | null = null;
+  /** Tidy in the background: null = instant only. */
+  readonly loop: BackgroundLoop | null;
 
   // What the run has so far (also what is saved after each answer).
   private cleaned: (readonly [Recipe, CleanedText])[] = [];
@@ -223,6 +243,7 @@ export class TidyEverythingController {
     this.busyElsewhere = deps.busyElsewhere ?? null;
     this.onMarked = deps.onMarked ?? null;
     this.clock = deps.clock ?? (() => Date.now());
+    this.loop = deps.background ? new BackgroundLoop(deps.background, this.host()) : null;
     this.replan();
     this.restore();
     if (deps.auth !== undefined) {
@@ -234,10 +255,115 @@ export class TidyEverythingController {
       });
     }
     this.check();
+    // A background Tidy everything (started here, on another device, or before a reinstall) comes back.
+    if (this.loop !== null && this.loop.bg.autoResume && this.flow.value.stage === 'PICK') void this.loop.resume();
+  }
+
+  /** Looks for this tool's background tidy now (a shared box calls it once its recipes are in). */
+  resumeBackground(): Promise<void> {
+    return this.loop !== null && this.flow.value.stage === 'PICK' ? this.loop.resume() : Promise.resolve();
   }
 
   get state(): StateFlow<EverythingState> {
     return this.flow;
+  }
+
+  private host() {
+    return {
+      tool: 'everything' as const,
+      stage: (): 'pick' | 'waiting' | 'other' => {
+        const st = this.flow.value.stage;
+        return st === 'PICK' ? 'pick' : st === 'WAITING' ? 'waiting' : 'other';
+      },
+      show: (view: BackgroundView) => this.update((s) => ({ ...s, stage: 'WAITING', background: view, notice: null })),
+      ready: (c: TidyBatchCollected, st: TidyJobStatus) => this.backgroundReady(c, st),
+      ended: (why: 'expired' | 'gone') =>
+        this.update((s) => ({ ...s, stage: 'PICK', background: null,
+          notice: why === 'expired' ? { title: TidyBatchWords.expiredTitle, text: TidyBatchWords.expired } : s.notice })),
+      otherTool: (tool: TidyBatchTool | null) => this.update((s) => (s.otherTool === tool ? s : { ...s, otherTool: tool })),
+      getRecipe: (id: string) => this.data.recipes.get(id),
+    };
+  }
+
+  /** Which way this run goes (shown before it starts). */
+  wayFor(plan: EverythingPlan = this.flow.value.plan): TidyWay {
+    return this.loop === null ? 'instant' : this.loop.bg.wayFor(EverythingPlans.recipes(plan));
+  }
+
+  /** A background run sets everything aside up front: the shortfall when the person can't cover it (pack actions only). */
+  backgroundShort(): { needed: number; left: number } | null {
+    const s = this.flow.value;
+    if (this.wayFor(s.plan) !== 'background') return null;
+    const r = s.readiness;
+    if (r === null || r.kind !== 'Ready' || AiQuotas.family(r.quota)) return null;
+    const needed = this.backgroundActions(s.plan);
+    const left = usesLeft(r.quota);
+    return needed > left ? { needed, left } : null;
+  }
+
+  /** The actions a background run of [plan] sets aside (tidyBatch.ts backgroundActions). */
+  backgroundActions(plan: EverythingPlan = this.flow.value.plan): number {
+    return backgroundActions(EverythingPlans.cleanUpUses(plan), plan.organize.length, EverythingPlans.simplifyUses(plan));
+  }
+
+  /** "Check now". */
+  checkBackground(): Promise<void> {
+    return this.loop === null ? Promise.resolve() : this.loop.refresh();
+  }
+
+  /** "Cancel this tidy". */
+  cancelBackground(): Promise<void> {
+    return this.loop === null ? Promise.resolve() : this.loop.cancel();
+  }
+
+  dismissNotice(): void {
+    this.update((s) => ({ ...s, notice: null }));
+  }
+
+  /** Everything a background run sends: Clean up, Organize and Simplify at once. Simplify reads each recipe's own
+   *  (original) steps, since the parts run together; the review applies them as the instant run's. */
+  private async runBackground(plan: EverythingPlan): Promise<void> {
+    const loop = this.loop!;
+    this.update((s) => ({ ...s, stage: 'WAITING', notice: null, error: null }));
+    const requests = [
+      ...TidyJobRequests.cleanUp(this.fresh(plan.cleanUp)),
+      ...TidyJobRequests.organize(this.fresh(plan.organize)),
+      ...(plan.level === 'off' ? [] : TidyJobRequests.simplify(this.fresh([...plan.simplifyNew, ...plan.simplifyHave]), passFor(plan.level))),
+    ];
+    let r;
+    try {
+      r = await loop.start(requests, { level: plan.level });
+    } catch {
+      r = { kind: 'refused' as const, message: TidyBatchWords.couldNotStart, status: null };
+    }
+    if (r.kind === 'started') return;
+    if (r.kind === 'instant') {
+      this.update((s) => ({ ...s, stage: 'PICK', background: null }));
+      return this.run(true, true);
+    }
+    const text = r.kind === 'notAllowed' ? FunctionsAiGateway.notAllowedMessage : r.message;
+    this.update((s) => ({ ...s, stage: 'PICK', background: null, notice: { title: null, text } }));
+    this.check();
+  }
+
+  private backgroundReady(c: TidyBatchCollected, st: TidyJobStatus): void {
+    const level: SimplifyLevel = st.level === 'off' ? 'off' : strengthOf(st.level) ?? this.flow.value.level;
+    this.cleaned = [...c.cleaned];
+    this.organized = [...c.organized];
+    this.simplified.clear();
+    for (const [r, steps] of c.simplified) this.simplified.set(r.id, [r, steps]);
+    this.skippedSoFar.length = 0;
+    this.skippedSoFar.push(...c.skipped);
+    this.usedSoFar = st.charged;
+    // As the instant run marks each answer in: a recipe a tool answered is done for that tool.
+    this.mark(this.cleanUpDone, c.cleaned.map((x) => x[0]));
+    this.mark(this.organizeDone, c.organized.map((x) => x[0]));
+    if (level !== 'off') this.markSimplified(level, c.simplified.map((x) => x[0]));
+    const ready: BackgroundReady = { jobId: st.jobId, givenBack: st.givenBack, unit: st.unit, canceled: st.canceled };
+    const stopped = c.stub ? FunctionsAiGateway.notOnYetMessage : null;
+    this.save(level, true, st.charged, stopped, ready);
+    this.update((s) => ({ ...s, level, background: null, ready }));
+    this.toReview(this.cleaned, this.organized, [...this.simplified.values()], [...this.skippedSoFar], st.charged, stopped);
   }
 
   /** Recipes per Clean up call (6 when batched): the running screen counts recipes, not calls (Todd, 2026-12-01:
@@ -281,6 +407,8 @@ export class TidyEverythingController {
   confirmText(): string | null {
     const s = this.flow.value;
     const family = s.readiness !== null && s.readiness.kind === 'Ready' && AiQuotas.family(s.readiness.quota);
+    // A background tidy always asks (it sets actions aside), and says it runs in the background.
+    if (this.wayFor(s.plan) === 'background') return TidyBatchWords.confirm(EverythingPlans.recipes(s.plan), this.backgroundActions(s.plan), family);
     return tidyConfirmText(EverythingPlans.recipes(s.plan), EverythingPlans.uses(s.plan), family);
   }
 
@@ -359,9 +487,11 @@ export class TidyEverythingController {
 
   /** Starts the run; the promise ends with the review (a screen need not wait for it). A run over TIDY_CONFIRM_OVER
    * recipes needs confirmed (the person said yes to confirmText). */
-  run(confirmed = false): Promise<void> {
+  run(confirmed = false, instant = false): Promise<void> {
     if (!this.canStart || (!confirmed && this.confirmText() !== null)) return Promise.resolve();
     const plan = this.flow.value.plan;
+    // Tidy in the background (2026-12-02): TIDY_BATCH_MIN_RECIPES or more recipes go to the server as one job.
+    if (!instant && this.wayFor(plan) === 'background') return this.runBackground(plan);
     this.runStarted = this.clock();
     this.update((s) => ({
       ...s,
@@ -493,8 +623,9 @@ export class TidyEverythingController {
     }
   }
 
-  private save(level: SimplifyLevel, finished: boolean, used: number, stopped: string | null = null): void {
+  private save(level: SimplifyLevel, finished: boolean, used: number, stopped: string | null = null, background: BackgroundReady | null = null): void {
     this.runFile.write({
+      ...(background === null ? {} : { background: { ...background } }),
       finished,
       level,
       used,
@@ -533,7 +664,15 @@ export class TidyEverythingController {
       if (Array.isArray(it) && it.length === 2 && typeof it[0] === 'string' && typeof it[1] === 'string') skipped.push([it[0], it[1]]);
     }
     const stopped = saved['stopped'];
-    this.update((s) => ({ ...s, level }));
+    const bg = saved['background'];
+    const ready: BackgroundReady | null = bg !== null && typeof bg === 'object' && !Array.isArray(bg)
+      ? (() => {
+          const b = bg as Record<string, unknown>;
+          return { jobId: typeof b['jobId'] === 'string' ? b['jobId'] : null, givenBack: typeof b['givenBack'] === 'number' ? b['givenBack'] : 0,
+            unit: b['unit'] === 'uses' ? 'uses' as const : 'actions' as const, canceled: b['canceled'] === true };
+        })()
+      : null;
+    this.update((s) => ({ ...s, level, ready }));
     this.toReview(
       read('cleanUp', cleanedFromJson),
       read('organize', organizeFromJson),
@@ -575,7 +714,12 @@ export class TidyEverythingController {
       used,
       stopping: false,
     }));
-    if (cleanRows.length === 0 && organizeRows.length === 0 && simplifyRows.length === 0) this.runFile.clear();
+    if (cleanRows.length === 0 && organizeRows.length === 0 && simplifyRows.length === 0) {
+      this.runFile.clear();
+      // A background tidy with nothing to apply is over: the server's copy goes.
+      const ready = this.flow.value.ready;
+      if (ready !== null && this.loop !== null) void this.loop.bg.done(ready.jobId);
+    }
   }
 
   setClean(id: string, on: boolean): void {
@@ -640,6 +784,7 @@ export class TidyEverythingController {
         if (a.batchId !== null) batches.push(a.batchId);
       }
       this.runFile.clear();
+      if (s.ready !== null && this.loop !== null) void this.loop.bg.done(s.ready.jobId);
       // Everything reviewed is done now, so the next run skips it until it is edited.
       const ids = new Set([...s.cleanRows, ...s.organizeRows, ...s.simplifyRows].map((r) => r.recipe.id));
       const reviewed = this.fresh([...ids].map((id) => ({ id }) as Recipe));
@@ -649,7 +794,7 @@ export class TidyEverythingController {
         const simpReviewed = reviewed.filter((r) => s.simplifyRows.some((it) => it.recipe.id === r.id));
         this.markSimplified(s.level, simpReviewed);
       }
-      this.update((it) => ({ ...it, busy: false, stage: 'DONE', applied: { cleaned, organized, simplified, stale: [...new Set(stale)], batchIds: batches } }));
+      this.update((it) => ({ ...it, busy: false, stage: 'DONE', ready: null, applied: { cleaned, organized, simplified, stale: [...new Set(stale)], batchIds: batches } }));
     } catch {
       this.update((it) => ({ ...it, busy: false, error: "Couldn't save all of that. Check Recent changes in Tidy up." }));
     }
@@ -676,9 +821,11 @@ export class TidyEverythingController {
   /** Back to the start (a run that is going on is left alone). Throws away a review that was not applied. */
   reset(): void {
     const s = this.flow.value;
-    if (s.stage === 'RUNNING' || s.busy) return;
+    if (s.stage === 'RUNNING' || s.stage === 'WAITING' || s.busy) return;
     this.runFile.clear();
-    this.update((it) => initialState({ readiness: it.readiness, level: it.level }));
+    // A background tidy's review that was let go (or already applied): the server's copy goes too.
+    if (s.ready !== null && this.loop !== null) void this.loop.bg.done(s.ready.jobId);
+    this.update((it) => initialState({ readiness: it.readiness, level: it.level, otherTool: it.otherTool }));
     this.replan();
   }
 
@@ -686,5 +833,6 @@ export class TidyEverythingController {
     this.closed = true;
     this.userSub?.close();
     this.userSub = null;
+    this.loop?.close();
   }
 }

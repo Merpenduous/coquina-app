@@ -48,6 +48,8 @@ import {
   type TidyRecord,
   TidyRecords,
   TidyRunFile,
+  TidyBackground,
+  TidyBatchClient,
   FunctionsAiGateway,
   type AgreementsRemote,
   type AiCallable,
@@ -104,7 +106,7 @@ export interface BoxTidyRuns {
   readonly runs: TidyRuns;
   readonly opening: number;
 }
-const busy = (r: TidyRuns): boolean => [r.organize.state.value.stage, r.cleanUp.state.value.stage, r.everything.state.value.stage].some((s) => s === 'RUNNING' || s === 'REVIEW');
+const busy = (r: TidyRuns): boolean => [r.organize.state.value.stage, r.cleanUp.state.value.stage, r.everything.state.value.stage].some((s) => s === 'RUNNING' || s === 'WAITING' || s === 'REVIEW');
 
 export interface Cloud {
   readonly sync: FirestoreSyncService;
@@ -239,39 +241,54 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // out every recipe's fingerprint for its "new or edited" count and asked the server for the actions left: with 951
   // recipes about a second of the app's start (JIT off), and three server calls, for screens most starts never open.
   let tidy: Cloud['tidyRuns'] | null = null;
-  const makeTidyRuns = (): Cloud['tidyRuns'] => makeTidyRunsOn(data, files);
+  const makeTidyRuns = (): Cloud['tidyRuns'] => makeTidyRunsOn(data, files, TidyBatchClient.boxKey('mine'));
   /** The three runs over [on]'s recipes; [dir] null = no files (a shared box's Tidy up). Which recipes each tool already
    * did is [on]'s own flags (Todd, 2026-12-01: "tidy up needs to have a flag on every recipe for what's been done"):
    * synced with the person's recipes, or saved back to the shared box (BoxTidy). The old done files only seed them. */
-  const makeTidyRunsOn = (on: typeof data, dir: string | null): TidyRuns => {
+  const makeTidyRunsOn = (on: typeof data, dir: string | null, box: string): TidyRuns => {
     const fp = dir === null ? null : expoFiles;
     const done = (name: TidyFlagTool, withTags = true): TidyDoneStore =>
       new TidyDoneStore(fp, dir === null ? null : TidyDoneStore.fileIn(dir, name), withTags, { marks: on.tidyMarks, tool: name, clock: on.clock });
     const runFile = (name: string): TidyRunFile => new TidyRunFile(fp, dir === null ? null : TidyRunFile.fileIn(dir, name));
+    // Tidy in the background (Todd 2026-12-02): 50 or more recipes go to the server as one job for [box] (core
+    // tidy/tidyBatch.ts). Each tool keeps a small note of its job (files/tidy-run-job-<tool>.json, not recipe.db); the
+    // same consent sheet as every advanced feature; a shared box looks for its job once its recipes are in.
+    const background = (tool: string): TidyBackground =>
+      new TidyBackground({
+        client: new TidyBatchClient(callable, () => uid() !== null, box),
+        file: runFile(`job-${tool}`),
+        consent: () => everythingGate.consentGiven(),
+        onCharged: () => {
+          ai.forget();
+          everythingGate.forget();
+        },
+        autoResume: dir !== null,
+      });
     // The done lists are shared: a recipe Tidy everything looked at is done for the single tools too (Flutter TidyRuns).
     const organizeDone = done('organize');
     const cleanUpDone = done('cleanup', false);
-    const organize = new OrganizeController({ data: on, auth, tidyAi, runFile: runFile('organize'), done: organizeDone });
-    const cleanUp = new CleanUpController({ data: on, auth, tidyAi, runFile: runFile('cleanup'), done: cleanUpDone });
+    const organize = new OrganizeController({ data: on, auth, tidyAi, runFile: runFile('organize'), done: organizeDone, background: background('organize') });
+    const cleanUp = new CleanUpController({ data: on, auth, tidyAi, runFile: runFile('cleanup'), done: cleanUpDone, background: background('cleanup') });
     const everything = new TidyEverythingController({
       data: on,
       tidyAi: everythingAi,
       auth,
+      background: background('everything'),
       runFile: runFile('everything'),
       cleanUpDone,
       organizeDone,
       simplifyDone: done('simplify', false),
       aggressiveDone: done('simplify_aggressive', false),
       furtherDone: done('simplify_further', false),
-      busyElsewhere: () => cleanUp.state.value.stage === 'RUNNING' || organize.state.value.stage === 'RUNNING',
+      busyElsewhere: () => ['RUNNING', 'WAITING'].includes(cleanUp.state.value.stage) || ['RUNNING', 'WAITING'].includes(organize.state.value.stage),
       onMarked: () => {
         cleanUp.recount();
         organize.recount();
       },
     });
     // A single tool may not start while Tidy everything is sending.
-    organize.blockedBy = () => everything.state.value.stage === 'RUNNING';
-    cleanUp.blockedBy = () => everything.state.value.stage === 'RUNNING';
+    organize.blockedBy = () => everything.state.value.stage === 'RUNNING' || everything.state.value.stage === 'WAITING';
+    cleanUp.blockedBy = () => everything.state.value.stage === 'RUNNING' || everything.state.value.stage === 'WAITING';
     return { organize, cleanUp, everything };
   };
   const groupsRemote = firestoreGroupsRemote();
@@ -476,7 +493,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     }
     const boxData = BoxTidy.container(expoSql(openDatabaseSync(':memory:')), openScratch(), data.settings, data.clock);
     const box = new BoxTidy(boxData, target.kind === 'family' ? familySource(famBox) : groupSource(target.id, target.name));
-    const runs = makeTidyRunsOn(boxData, null);
+    const runs = makeTidyRunsOn(boxData, null, target.kind === 'family' ? TidyBatchClient.boxKey('family', famBox.familyId ?? '') : TidyBatchClient.boxKey('group', target.id));
     const made = { box, runs, opening };
     boxTidies.set(key, made);
     void box.start().then(() => {
@@ -486,6 +503,10 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       runs.organize.recount();
       runs.cleanUp.recount();
       runs.everything.replan();
+      // Now a background tidy of this box can be matched to its recipes.
+      void runs.everything.resumeBackground();
+      void runs.cleanUp.resumeBackground();
+      void runs.organize.resumeBackground();
     });
     return made;
   };

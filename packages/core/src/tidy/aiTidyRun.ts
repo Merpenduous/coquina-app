@@ -20,6 +20,7 @@ import { OrganizeLogic, organizeSuggestion, type OrganizeSuggestion } from './or
 import { TidyFilters } from './tidyFilters';
 import { MemoryTidyMarks, TidyRecords, tidyConfirmText, type TidyMarks, type TidyFlagTool } from './tidyMarks';
 import { AiQuotas } from '../cloud/cloudContracts';
+import { BackgroundLoop, TidyBatchWords, TidyJobRequests, backgroundActions, type BackgroundView, type TidyBackground, type TidyBatchCollected, type TidyBatchTool, type TidyJobRequest, type TidyJobStatus, type TidyWay } from './tidyBatch';
 
 // ------------------------------------------------------------------------------------------------ TidyDoneStore
 
@@ -251,7 +252,17 @@ export class TidyRunFile {
 /** A run can start. */
 export const canRun = (readiness: AiReadiness | null, needed: number): boolean => readiness !== null && readiness.kind === 'Ready' && usesLeft(readiness.quota) > 0 && needed > 0;
 
-export type AiStage = 'PICK' | 'RUNNING' | 'REVIEW' | 'DONE';
+/** WAITING (Tidy in the background, 2026-12-02): a run of TIDY_BATCH_MIN_RECIPES or more is the server's job now;
+ * `background` says what the screen shows (tidyBatch.ts). */
+export type AiStage = 'PICK' | 'RUNNING' | 'WAITING' | 'REVIEW' | 'DONE';
+
+/** A review that came from a background tidy: what the ready screen says on top of it. */
+export interface BackgroundReady {
+  readonly jobId: string | null;
+  readonly givenBack: number;
+  readonly unit: 'actions' | 'uses';
+  readonly canceled: boolean;
+}
 
 /** accepted: null = not decided yet (Clean up); Organize rows start ticked. */
 export interface AiRow<T> {
@@ -282,6 +293,14 @@ export interface AiTidyState<T> {
   readonly redo: boolean;
   /** The recipes this tool already did (shown as such in the pick list). */
   readonly doneIds: ReadonlySet<string>;
+  /** Tidy in the background: the waiting screen's view (stage WAITING), else null. */
+  readonly background: BackgroundView | null;
+  /** The review came from a background tidy (its ready note), else null. */
+  readonly ready: BackgroundReady | null;
+  /** Another tool's background tidy is on in this box (the pick screen says so), else null. */
+  readonly otherTool: TidyBatchTool | null;
+  /** A one-off note on the pick screen (a background tidy that couldn't start, or was cleared), else null. */
+  readonly notice: { readonly title: string | null; readonly text: string } | null;
 }
 
 const initial = <T>(readiness: AiReadiness | null = null): AiTidyState<T> => ({
@@ -303,6 +322,10 @@ const initial = <T>(readiness: AiReadiness | null = null): AiTidyState<T> => ({
   error: null,
   redo: false,
   doneIds: new Set(),
+  background: null,
+  ready: null,
+  otherTool: null,
+  notice: null,
 });
 
 export interface AiTidyDeps {
@@ -312,6 +335,8 @@ export interface AiTidyDeps {
   readonly runFile?: TidyRunFile;
   readonly done?: TidyDoneStore;
   readonly clock?: () => number;
+  /** Tidy in the background (2026-12-02): this box's jobs. Without it every run is the instant way. */
+  readonly background?: TidyBackground | null;
 }
 
 export abstract class AiTidyController<T> {
@@ -333,6 +358,8 @@ export abstract class AiTidyController<T> {
   private readonly explicit = new Set<string>();
   /** 1.0.39: true while Tidy everything is sending (the same recipes would go twice). */
   blockedBy: (() => boolean) | null = null;
+  /** Tidy in the background: null = instant only. */
+  readonly loop: BackgroundLoop | null;
 
   constructor(deps: AiTidyDeps) {
     this.data = deps.data;
@@ -340,6 +367,7 @@ export abstract class AiTidyController<T> {
     this.runFile = deps.runFile ?? new TidyRunFile();
     this.done = deps.done ?? new TidyDoneStore();
     this.clock = deps.clock ?? (() => Date.now());
+    this.loop = deps.background ? new BackgroundLoop(deps.background, this.host()) : null;
     this.load();
     // Signing in or out re-checks by itself.
     let uid = deps.auth.signedInUser.value?.uid ?? null;
@@ -349,10 +377,108 @@ export abstract class AiTidyController<T> {
       this.check();
     });
     this.check();
+    // A background tidy of this tool's (started here, on another device, or before a reinstall) comes back.
+    if (this.loop !== null && this.loop.bg.autoResume && this.flow.value.stage === 'PICK') void this.loop.resume();
+  }
+
+  /** Looks for this tool's background tidy now (a shared box calls it once its recipes are in). */
+  resumeBackground(): Promise<void> {
+    return this.loop !== null && this.flow.value.stage === 'PICK' ? this.loop.resume() : Promise.resolve();
   }
 
   get state(): StateFlow<AiTidyState<T>> {
     return this.flow;
+  }
+
+  /** Which tool this is, to the server's background jobs. */
+  abstract readonly batchTool: TidyBatchTool;
+  /** The requests a background run of [recipes] sends (the instant run's payloads). */
+  protected abstract backgroundRequests(recipes: readonly Recipe[]): TidyJobRequest[];
+  /** This tool's answers out of a finished background job. */
+  protected abstract backgroundResults(c: TidyBatchCollected): (readonly [Recipe, T])[];
+
+  private host() {
+    const toolNow = (): TidyBatchTool => this.batchTool;
+    return {
+      // A getter: the subclass's batchTool is set after this base constructor has made the loop.
+      get tool(): TidyBatchTool {
+        return toolNow();
+      },
+      stage: (): 'pick' | 'waiting' | 'other' => {
+        const st = this.flow.value.stage;
+        return st === 'PICK' ? 'pick' : st === 'WAITING' ? 'waiting' : 'other';
+      },
+      show: (view: BackgroundView) => this.update((s) => ({ ...s, stage: 'WAITING', background: view, notice: null })),
+      ready: (c: TidyBatchCollected, st: TidyJobStatus) => this.backgroundReady(c, st),
+      ended: (why: 'expired' | 'gone') =>
+        this.update((s) => ({ ...s, stage: 'PICK', background: null,
+          notice: why === 'expired' ? { title: TidyBatchWords.expiredTitle, text: TidyBatchWords.expired } : s.notice })),
+      otherTool: (tool: TidyBatchTool | null) => this.update((s) => (s.otherTool === tool ? s : { ...s, otherTool: tool })),
+      getRecipe: (id: string) => this.data.recipes.get(id),
+    };
+  }
+
+  /** Which way a run of these recipes goes (shown before it starts). */
+  wayFor(recipes: readonly Recipe[]): TidyWay {
+    return this.loop === null ? 'instant' : this.loop.bg.wayFor(recipes.length);
+  }
+
+  /** The actions a background run of [recipes] sets aside (tidyBatch.ts backgroundActions). */
+  abstract backgroundActions(recipes: readonly Recipe[]): number;
+
+  /** A background run sets everything aside up front: true when the person can't cover it (pack actions only; a family
+   *  account's uses are checked by the server). */
+  backgroundShort(s: AiTidyState<T> = this.flow.value): { needed: number; left: number } | null {
+    const picked = this.picked(s);
+    if (this.wayFor(picked) !== 'background') return null;
+    const r = s.readiness;
+    if (r === null || r.kind !== 'Ready' || AiQuotas.family(r.quota)) return null;
+    const needed = this.backgroundActions(picked);
+    const left = usesLeft(r.quota);
+    return needed > left ? { needed, left } : null;
+  }
+
+  /** "Check now". */
+  checkBackground(): Promise<void> {
+    return this.loop === null ? Promise.resolve() : this.loop.refresh();
+  }
+
+  /** "Cancel this tidy". */
+  cancelBackground(): Promise<void> {
+    return this.loop === null ? Promise.resolve() : this.loop.cancel();
+  }
+
+  dismissNotice(): void {
+    this.update((s) => ({ ...s, notice: null }));
+  }
+
+  private backgroundReady(c: TidyBatchCollected, st: TidyJobStatus): void {
+    const results = this.backgroundResults(c);
+    const run: AiRun<T> = { results, skipped: c.skipped, used: st.charged, stopped: c.stub ? FunctionsAiGateway.notOnYetMessage : null };
+    this.done.markDone(results.map((r) => r[0]));
+    const ready: BackgroundReady = { jobId: st.jobId, givenBack: st.givenBack, unit: st.unit, canceled: st.canceled };
+    this.runFile.write({ ...this.saved(run, true, st.replace), background: { ...ready } });
+    this.update((s) => ({ ...s, background: null, ready }));
+    this.toReview(run, st.replace);
+  }
+
+  private async runBackground(picked: readonly Recipe[], replace: boolean): Promise<void> {
+    const loop = this.loop!;
+    this.update((it) => ({ ...it, stage: 'WAITING', notice: null, error: null }));
+    let r;
+    try {
+      r = await loop.start(this.backgroundRequests(picked), { replace });
+    } catch {
+      r = { kind: 'refused' as const, message: TidyBatchWords.couldNotStart, status: null };
+    }
+    if (r.kind === 'started') return;
+    if (r.kind === 'instant') {
+      this.update((it) => ({ ...it, stage: 'PICK', background: null }));
+      return this.run(true, true);
+    }
+    const text = r.kind === 'notAllowed' ? FunctionsAiGateway.notAllowedMessage : r.message;
+    this.update((it) => ({ ...it, stage: 'PICK', background: null, notice: { title: null, text } }));
+    this.check();
   }
 
   /** [not done by this tool yet, already done] for the one-tap button. */
@@ -445,6 +571,13 @@ export abstract class AiTidyController<T> {
     const finished = saved['finished'] === true;
     const used = saved['used'];
     const stopped = saved['stopped'];
+    const bg = saved['background'];
+    if (bg !== null && typeof bg === 'object' && !Array.isArray(bg)) {
+      const b = bg as Record<string, unknown>;
+      const ready: BackgroundReady = { jobId: typeof b['jobId'] === 'string' ? b['jobId'] : null, givenBack: typeof b['givenBack'] === 'number' ? b['givenBack'] : 0,
+        unit: b['unit'] === 'uses' ? 'uses' : 'actions', canceled: b['canceled'] === true };
+      this.update((it) => ({ ...it, ready }));
+    }
     this.toReview(
       { results, skipped, used: typeof used === 'number' && Number.isInteger(used) ? used : 0, stopped: finished ? (typeof stopped === 'string' ? stopped : null) : AiTidyController.interrupted },
       saved['replace'] === true,
@@ -465,9 +598,11 @@ export abstract class AiTidyController<T> {
   /** Back to the start (a run that is going on is left alone). Throws away a review that was not applied. */
   reset(): void {
     const s = this.flow.value;
-    if (s.stage === 'RUNNING' || s.busy) return;
+    if (s.stage === 'RUNNING' || s.stage === 'WAITING' || s.busy) return;
     this.runFile.clear();
-    this.update((it) => initial<T>(it.readiness));
+    // A background tidy's review that was let go (or already applied): the server's copy goes too.
+    if (s.ready !== null && this.loop !== null) void this.loop.bg.done(s.ready.jobId);
+    this.update((it) => ({ ...initial<T>(it.readiness), otherTool: it.otherTool }));
     this.load();
   }
 
@@ -541,6 +676,8 @@ export abstract class AiTidyController<T> {
 
   /** The question to ask before a run of these recipes (over TIDY_CONFIRM_OVER), or null to go straight on. */
   confirmText(recipes: readonly Recipe[]): string | null {
+    // A background tidy always asks (it sets actions aside), and says it runs in the background.
+    if (this.wayFor(recipes) === 'background') return TidyBatchWords.confirm(recipes.length, this.backgroundActions(recipes), this.family);
     return tidyConfirmText(recipes.length, this.usesFor(recipes), this.family);
   }
 
@@ -600,10 +737,15 @@ export abstract class AiTidyController<T> {
 
   /** Resolves when the run it starts has reached its review (at once when it cannot start). A run over
    * TIDY_CONFIRM_OVER recipes needs confirmed (the person said yes to confirmText). */
-  run(confirmed = false): Promise<void> {
+  run(confirmed = false, instant = false): Promise<void> {
     const s = this.flow.value;
     if (s.stage !== 'PICK' || !canRun(s.readiness, this.needed(s)) || (this.blockedBy?.() ?? false)) return Promise.resolve();
     if (!confirmed && this.confirmText(this.picked(s)) !== null) return Promise.resolve();
+    // Tidy in the background (2026-12-02): TIDY_BATCH_MIN_RECIPES or more go to the server as one job.
+    if (!instant && this.wayFor(this.picked(s)) === 'background') {
+      const picked = this.picked(s).map((r) => this.data.recipes.get(r.id)).filter((r): r is Recipe => r !== null);
+      return this.runBackground(picked, s.replace);
+    }
     this.runStarted = this.clock();
     this.update((it) => ({ ...it, stage: 'RUNNING', progress: [0, 0], stopping: false, error: null }));
     return (async () => {
@@ -653,6 +795,9 @@ export abstract class AiTidyController<T> {
     }));
     // Todd's change (1.0.25): a review with nothing to apply is not kept for later.
     if (changed.length === 0) this.runFile.clear();
+    // A background tidy with nothing to apply is over: the server's copy goes (Done then only resets the screen).
+    const ready = this.flow.value.ready;
+    if (changed.length === 0 && ready !== null && this.loop !== null) void this.loop.bg.done(ready.jobId);
     // Todd's change (1.0.34): nothing to change = done (until edited).
     this.done.markDone(same.map((r) => r[0]));
     this.countDone();
@@ -669,10 +814,11 @@ export abstract class AiTidyController<T> {
         s.replace,
       );
       this.runFile.clear();
+      if (s.ready !== null && this.loop !== null) void this.loop.bg.done(s.ready.jobId);
       // Todd's change (1.0.34): every reviewed recipe is done now (as it is after applying, or as it was).
       this.done.markDone(s.rows.map((r) => this.data.recipes.get(r.recipe.id)).filter((r): r is Recipe => r !== null));
       this.countDone();
-      this.update((it) => ({ ...it, busy: false, stage: 'DONE', result }));
+      this.update((it) => ({ ...it, busy: false, stage: 'DONE', result, ready: null }));
     } catch {
       this.update((it) => ({ ...it, busy: false, error: "Couldn't save all of that. Check Recent changes in Tidy up." }));
     }
@@ -693,11 +839,22 @@ export abstract class AiTidyController<T> {
   close(): void {
     this.closed = true;
     this.userSub.close();
+    this.loop?.close();
   }
 }
 
 export class OrganizeController extends AiTidyController<OrganizeSuggestion> {
   readonly startAccepted = true;
+  readonly batchTool = 'organize' as const;
+  protected backgroundRequests(recipes: readonly Recipe[]): TidyJobRequest[] {
+    return TidyJobRequests.organize(recipes);
+  }
+  protected backgroundResults(c: TidyBatchCollected): (readonly [Recipe, OrganizeSuggestion])[] {
+    return c.organized;
+  }
+  backgroundActions(recipes: readonly Recipe[]): number {
+    return backgroundActions(0, recipes.length, 0);
+  }
   startSelected(recipe: Recipe): boolean {
     return OrganizeLogic.needsOrganizing(recipe);
   }
@@ -729,6 +886,16 @@ export class OrganizeController extends AiTidyController<OrganizeSuggestion> {
 
 export class CleanUpController extends AiTidyController<CleanedText> {
   readonly startAccepted = null;
+  readonly batchTool = 'cleanup' as const;
+  protected backgroundRequests(recipes: readonly Recipe[]): TidyJobRequest[] {
+    return TidyJobRequests.cleanUp(recipes);
+  }
+  protected backgroundResults(c: TidyBatchCollected): (readonly [Recipe, CleanedText])[] {
+    return c.cleaned;
+  }
+  backgroundActions(recipes: readonly Recipe[]): number {
+    return backgroundActions(this.usesFor(recipes), 0, 0);
+  }
   startSelected(): boolean {
     return false;
   }
