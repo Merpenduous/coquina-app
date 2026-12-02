@@ -28,8 +28,14 @@ import {
   pantryAZ,
   pantryByBrand,
   pantryDetailLine,
-  PantrySortWords,
   pantryView,
+  filterPantryByCategory,
+  pantryCategoriesOffered,
+  pantrySortLabel,
+  togglePantryCategory,
+  ControlWords,
+  PANTRY_SORTS,
+  PantryControlWords,
   applyPantryCleanUpOn,
   PantryCleanUpWords,
   type DataContainer,
@@ -51,6 +57,7 @@ import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 import { RowList } from '../rowList';
 import { useHidden } from './ExperienceScreen';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
+import { ChoiceMenu, CountLine, FilterChips, FiltersButton, FilterSection, FilterSheet, ListControls, useFolds } from '../listControls';
 import type { FriendGroupsService } from '../../services/friendGroups';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
@@ -238,6 +245,13 @@ export function PantryScreen({
   const starterHidden = useHidden(data).has('starter');
   const sort = useStateFlow(data.settings.pantrySort);
   const [query, setQuery] = useState('');
+  // Todd (2026-12-02): "recipes, plan, and pantry should all behave identically": the sort pills went into the Sort
+  // menu on the count line and the categories into a Filters sheet, the control Recipes has (listControls.tsx). The
+  // category filter lasts the visit, as Recipes' filters do; the sort stays the saved setting (pantrySort).
+  const [cats, setCats] = useState<ReadonlySet<PantryCategory>>(new Set());
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortMenu, setSortMenu] = useState(false);
+  const folds = useFolds();
   const [open, setOpen] = useState<ReadonlySet<PantryCategory>>(new Set());
   const seenIn = useRef<Map<string, PantryCategory> | null>(null);
   const [snack, setSnack] = useState<Snack | null>(null);
@@ -255,14 +269,18 @@ export function PantryScreen({
     }
   };
 
-  const view = useMemo(() => pantryView(items ?? [], query), [items, query]);
-  const searchingNow = query.trim() !== '';
+  const filtered = useMemo(() => filterPantryByCategory(items ?? [], cats), [items, cats]);
+  const view = useMemo(() => pantryView(filtered, query), [filtered, query]);
+  const shownCount = view.groups.reduce((n, [, list]) => n + list.length, 0);
+  // A search or a category filter shows every matching section open, as a search always has.
+  const searchingNow = query.trim() !== '' || cats.size > 0;
   // Another place picked: a fresh search and folds, as the old Me | Family toggle did.
   const shownSide = useRef(place.side);
   useEffect(() => {
     if (shownSide.current === place.side) return;
     shownSide.current = place.side;
     setQuery('');
+    setCats(new Set());
     setOpen(new Set());
     seenIn.current = null;
   }, [place.side]);
@@ -469,18 +487,12 @@ export function PantryScreen({
         Each time you make a meal, the pantry empties a bit of what it used. Tap an item as you use it up: each tap empties a bar. Hold it for more options.
       </Text>,
     );
-    // Todd (2026-12-01): "sort alphabetically ... (for help putting everything away)": one A-Z list, no headings.
-    rows.push(
-      <View key="sort" style={{ flexDirection: 'row', gap: space.xs, marginBottom: space.sm }} accessibilityRole="radiogroup" accessibilityLabel={PantrySortWords.label}>
-        <Chip label={PantrySortWords.category} selected={sort === 'category'} onPress={() => act(() => data.settings.setPantrySort('category'))} />
-        <Chip label={PantrySortWords.az} selected={sort === 'az'} onPress={() => act(() => data.settings.setPantrySort('az'))} />
-        <Chip label={PantrySortWords.brand} selected={sort === 'brand'} onPress={() => act(() => data.settings.setPantrySort('brand'))} />
-      </View>,
-    );
+    // Todd (2026-12-01): "sort alphabetically ... (for help putting everything away)": one A-Z list, no headings. The
+    // choice is the Sort button on the count line (2026-12-02; it was a row of pills here).
     // Todd (2026-12-01, "filter/sort by brand"): grouped by brand, items without one last under "No brand".
     if (sort === 'brand') {
-      const groups = pantryByBrand(items, query);
-      if (groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
+      const groups = pantryByBrand(filtered, query);
+      if (groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{PantryControlWords.noMatch(query)}</Text>);
       for (const [brand, list] of groups) {
         rows.push(
           <View key={`b-${brand}`} style={styles.sectionRow} accessibilityRole="header">
@@ -492,12 +504,12 @@ export function PantryScreen({
       return rows;
     }
     if (sort === 'az') {
-      const az = pantryAZ(items, query);
-      if (az.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
+      const az = pantryAZ(filtered, query);
+      if (az.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{PantryControlWords.noMatch(query)}</Text>);
       for (const item of az) rows.push(itemRow(item));
       return rows;
     }
-    if (view.groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
+    if (view.groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{PantryControlWords.noMatch(query)}</Text>);
     for (const [category, list] of view.groups) {
       const isOpen = searchingNow || open.has(category);
       const label = pantryCategoryLabel(category);
@@ -564,8 +576,25 @@ export function PantryScreen({
         }
       />
       <PlaceNote note={placed.shown.note} />
-      {/* The search sits in the body under the header, as on Recipes (same place, look and behaviour; Todd 2026-12-02). */}
-      <SearchField value={query} onChange={setQuery} placeholder="Search the pantry" />
+      {/* The control Recipes has, in the same place under the header (Todd 2026-12-02): Filters (categories), the
+          search, and the count line with the Sort button. */}
+      <ListControls
+        lead={<FiltersButton count={cats.size} onPress={() => setFiltersOpen(true)} />}
+        field={{ value: query, onChange: setQuery, placeholder: PantryControlWords.search }}
+        trailing={
+          query !== '' ? (
+            <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={8} style={{ padding: 4 }}>
+              <Icon name="close_rounded" size={24} color={t.onSurfaceVariant} />
+            </Pressable>
+          ) : null
+        }
+      />
+      {items !== null && items.length > 0 && (
+        <CountLine
+          text={PantryControlWords.count(shownCount, items.length)}
+          sort={{ short: pantrySortLabel(sort), label: pantrySortLabel(sort), onPress: () => setSortMenu(true) }}
+        />
+      )}
       {/* Only the rows near the screen are built (rowList.tsx): a big pantry no longer lays out every item at once. */}
       <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: 96, gap: 2 }}>{body()}</RowList>
       {onScan !== undefined && (
@@ -574,6 +603,32 @@ export function PantryScreen({
         </Pressable>
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />
+      <ChoiceMenu
+        visible={sortMenu}
+        title={ControlWords.sortBy}
+        options={PANTRY_SORTS}
+        selected={sort}
+        onPick={(s) => act(() => data.settings.setPantrySort(s))}
+        onClose={() => setSortMenu(false)}
+      />
+      <FilterSheet
+        visible={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        // As on Recipes: Clear all also empties the search box and closes the sheet.
+        onClearAll={() => {
+          setCats(new Set());
+          setQuery('');
+          setFiltersOpen(false);
+        }}
+        showLabel={PantryControlWords.show(shownCount)}
+      >
+        <FilterSection title={PantryControlWords.category} on={cats.size} open={folds.isOpen(PantryControlWords.category)} onToggle={() => folds.toggle(PantryControlWords.category)}>
+          <FilterChips
+            chips={pantryCategoriesOffered(items ?? [], cats).map((c) => ({ key: c, label: pantryCategoryLabel(c), selected: cats.has(c), onPress: () => setCats(togglePantryCategory(cats, c)) }))}
+            empty={PantryControlWords.noCategories}
+          />
+        </FilterSection>
+      </FilterSheet>
       {menu !== null && <MenuSheet title={menu.title} subtitle={menu.subtitle} options={menu.options} onClose={() => setMenu(null)} />}
       {cleaning !== null && (
         <PantryCleanUpSheet
@@ -617,35 +672,6 @@ export function PantryScreen({
             })
           }
         />
-      )}
-    </View>
-  );
-}
-
-/** The Recipes tab's search box (LibraryScreen SearchControls): a round box with the magnifier, under the header,
- * always there; typing narrows the list at once. */
-export function SearchField({ value, onChange, placeholder }: { value: string; onChange: (text: string) => void; placeholder: string }) {
-  const t = useTheme();
-  return (
-    <View style={styles.searchRow}>
-      <View style={{ flex: 1, justifyContent: 'center' }}>
-        <View style={styles.searchIcon} pointerEvents="none">
-          <Icon name="search_rounded" size={22} color={t.onSurfaceVariant} />
-        </View>
-        <TextInput
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={t.onSurfaceVariant}
-          accessibilityLabel={placeholder}
-          style={[styles.search, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
-          returnKeyType="search"
-        />
-      </View>
-      {value !== '' && (
-        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={8} style={{ padding: 4 }}>
-          <Icon name="close_rounded" size={24} color={t.onSurfaceVariant} />
-        </Pressable>
       )}
     </View>
   );
@@ -784,10 +810,6 @@ const styles = StyleSheet.create({
   containerBarHit: { paddingVertical: 6, paddingHorizontal: 3 },
   containerBar: { width: 13, height: 14, borderRadius: 2 },
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
-  // The Recipes tab's search row and box (LibraryScreen styles.searchRow, searchIcon, search).
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
-  searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
-  search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
   snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
