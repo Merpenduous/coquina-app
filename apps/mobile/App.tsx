@@ -668,7 +668,7 @@ export default function App() {
       case 'Recipes':
         return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
-        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} />;
+        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} onOpenBoxRecipe={openFamilyBoxItem} />;
       case 'Pantry':
         return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} />;
       case 'List':

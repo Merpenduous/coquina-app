@@ -5,6 +5,7 @@
 import { reportCallFailure, startCrashReports } from './crashReports';
 import { diagnosticVersion } from './runningVersion';
 import {
+  PlanFollow,
   SharedMarks,
   FoodCourt,
   BoxTidy,
@@ -293,6 +294,16 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const familyPhotoEncoder = jpegPhotoEncoder(expoFiles);
   const familyBoxRemote = firestoreFamilyBoxRemote();
   const pendingMoves = new PendingMoves(expoFiles, PendingMoves.fileIn(paths.filesDir));
+  // Plan entries follow a recipe moved into a box (Todd, 2026-12-02: "plan entries moved to family box should point at
+  // family box"), and come back to the copies when the person leaves a box with Copy all.
+  const planFollow = new PlanFollow({
+    plan: data.plan,
+    route: data.familyRoute,
+    uid: () => signedInUid.value,
+    now: data.clock,
+    recipes: data.recipes,
+    shareSnapshot: (fid, r, id) => void family.shareSnapshotAs(fid, r, id),
+  });
   const boxOver = (over: StateFlow<Family | null>): FamilyBox =>
     new FamilyBox({
       remote: familyBoxRemote,
@@ -309,6 +320,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       adoptTidy: (id, t) => data.tidyMarks.adopt(id, t, data.clock()),
       // Moving into the box (Todd, 2026-12-02: "move everything"): this phone's cooks of the recipe follow it.
       moveCooks: (from, to) => data.recipes.moveAllCooks(from, to),
+      plan: planFollow,
     });
   const familyBox = boxOver(family.family);
   familyBox.start();

@@ -375,6 +375,21 @@ export class FamilyService {
     }
   }
 
+  /** A recipe moved into the family box keeps its place on the family's plan under its box id (plan/planFollow.ts): it
+   * goes up as the family's snapshot under that id, so every member, older apps and the website included, still opens
+   * it from the plan. Nothing when [familyId] isn't the current family. */
+  async shareSnapshotAs(familyId: string, recipe: Recipe, id: string): Promise<void> {
+    const f = this.familyFlow.value;
+    const uid = this.uid ?? null;
+    if (f === null || uid === null || f.id !== familyId) return;
+    this.shared.add(id);
+    try {
+      await this.remote.putRecipe(f.id, FamilyRecipes.of({ ...recipe, id }, uid, this.now(), this.o.tidy?.get(recipe.id) ?? null));
+    } catch {
+      // Firestore keeps it queued offline; a refusal (left meanwhile) has nowhere to go.
+    }
+  }
+
   /** The recipe for a plan entry or wish: the person's own copy, else the family's snapshot. */
   recipeFor(recipeId: string): Recipe | null {
     const own = this.recipes.get(recipeId);

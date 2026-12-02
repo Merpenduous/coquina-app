@@ -873,6 +873,18 @@ export class PlanRepository {
     this.upsertAll(src.map((it) => ({ ...it, id: newId(), epochDay: it.epochDay - fromDay + toDay })));
   }
 
+  /** Every entry on recipe [from] names [to] instead (Todd, 2026-12-02: "plan entries moved to family box should point at
+   * family box"): a recipe moved into a family or Friend Group box, or copied back out of one when leaving it
+   * (plan/planFollow.ts). The same per-field change sync sends for any edit. Returns the entries changed. */
+  repointRecipe(from: string, to: string): PlanEntry[] {
+    if (from === to) return [];
+    return this.db.transaction(() => {
+      const hit = this.range(LONG_MIN, LONG_MAX).filter((it) => it.recipeId === from);
+      if (hit.length > 0) this.upsertAll(hit.map((it) => ({ ...it, recipeId: to })));
+      return hit;
+    });
+  }
+
   /** Moves an entry to another meal slot (same day). */
   setCourse(entry: PlanEntry, slot: MealSlot): void {
     this.upsert({ ...entry, course: slot });
