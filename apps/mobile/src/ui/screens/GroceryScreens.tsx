@@ -1181,7 +1181,7 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
         return;
       }
       const scan = lastRef.current;
-      const renamed = scan === null ? null : nameFromLabel(data, names, code, scan, r.text, stores, r.brand ?? '');
+      const renamed = scan === null ? null : nameFromLabel(data, names, code, scan, r.text, stores, r.brand ?? '', r.category ?? '');
       if (scan !== null && renamed !== null) {
         showRenamed(scan, renamed);
         note = '';

@@ -167,6 +167,61 @@ const AISLE_TO_PANTRY: Record<AisleCategory, PantryCategory> = {
   BAKERY: 'PANTRY', OTHER: 'OTHER',
 };
 
+
+/** The exact starter-list matches (Herbs, Spices, Basics, Blends, staples, fridge basics); null when not one. */
+function starterCategory(lower: string): PantryCategory | null {
+  const rack = RACK.find((r) => inList(r.common, lower)) ?? RACK.find((r) => inList(rackExtras(r), lower));
+  if (rack !== undefined) return rack.category;
+  if (inList(STAPLES, lower)) return BAKING_STAPLES.has(lower) ? 'BAKING' : 'PANTRY';
+  if (inList(FRIDGE, lower)) return PRODUCE_FRIDGE.has(lower) ? 'PRODUCE' : 'FRIDGE';
+  return null;
+}
+
+// Seasoning-type words. A name with one of these is a seasoning whatever food it names ("Chicken bouillon powder").
+const SEASONING_WORDS = new Set(['seasoning', 'seasonings', 'rub', 'spice', 'spices', 'blend', 'powder', 'bouillon', 'granules', 'salt']);
+// A name with no seasoning word that is still one: "McCormick Grill Mates Montreal Chicken" is a jar of seasoning, not
+// chicken. Montreal (the steak / chicken blend) and the seasoning brands that sell little else.
+const SEASONING_NAMES = new Set(['montreal', 'mccormick', 'lawry\'s', 'lawrys', 'badia']);
+// Only with the right company: "flakes" and "dried" need a herb or spice named too ("dried basil", not "dried mango"
+// or "corn flakes"); "ground" is a spice unless it is meat or coffee; "pepper" is one unless it is the fresh vegetable.
+const WITH_A_SPICE_WORDS = new Set(['dried', 'flakes']);
+const NOT_GROUND_SPICE = new Set(['beef', 'turkey', 'pork', 'chicken', 'meat', 'lamb', 'veal', 'bison', 'sausage', 'coffee', 'almonds', 'almond']);
+const FRESH_PEPPER_BEFORE = new Set([
+  'bell', 'sweet', 'green', 'red', 'yellow', 'orange', 'banana', 'jalapeno', 'jalapeño', 'serrano', 'poblano', 'habanero',
+  'anaheim', 'chile', 'chili', 'hot', 'mini', 'stuffed',
+]);
+// "Roasted red peppers", "pepper sauce": a pepper that is not the fresh vegetable.
+const NOT_FRESH_PEPPER = new Set(['roasted', 'jarred', 'crushed', 'flakes', 'dried', 'ground', 'powder', 'sauce', 'jelly', 'jack', 'pickled', 'stuffed']);
+// Foods that carry a seasoning word without being one ("baking powder", "salt & vinegar chips", "coffee blend").
+const NOT_A_SEASONING = new Set([
+  'dr', 'chips', 'crackers', 'pretzels', 'popcorn', 'nuts', 'peanuts', 'almonds', 'cashews', 'butter', 'cheese', 'cocoa',
+  'protein', 'baking', 'milk', 'pudding', 'gelatin', 'coffee', 'tea', 'juice', 'smoothie', 'oil', 'cake', 'cookies', 'bread',
+]);
+const wordsOf = (lower: string): string[] => lower.split(/[^\p{L}\p{N}']+/u).filter((w) => w !== '');
+/** The rack section whose name appears whole inside words ("dried basil" -> herbs); null when none does. */
+const rackNamed = (words: readonly string[]): RackSection | null => {
+  const text = ` ${words.join(' ')} `;
+  return RACK.find((r) => rackAllNames(r).some((n) => text.includes(` ${wordsOf(kotlinLowercase(n)).join(' ')} `))) ?? null;
+};
+
+/** Spices, herbs or (extracts) Basics when the name carries a seasoning-type word as a whole word; else null. */
+function seasoningCategory(lower: string): PantryCategory | null {
+  const words = wordsOf(lower);
+  if (words.some((w) => NOT_A_SEASONING.has(w))) return null;
+  if (words.includes('extract')) return 'BASICS'; // the starter's Basics hold Vanilla and Almond extract
+  // Fresh peppers are produce ("bell peppers", "jalapeño peppers"), whatever the aisle guess says.
+  if (words.some((w, i) => (w === 'pepper' || w === 'peppers') && FRESH_PEPPER_BEFORE.has(words[i - 1] ?? '')) && !words.some((w) => NOT_FRESH_PEPPER.has(w))) return 'PRODUCE';
+  const named = rackNamed(words);
+  if (words.some((w) => SEASONING_NAMES.has(w))) return named?.category === 'HERBS' ? 'HERBS' : 'SPICES';
+  const at = (i: number): string => words[i] ?? '';
+  if (words.some((w) => SEASONING_WORDS.has(w))) return named?.category === 'HERBS' ? 'HERBS' : 'SPICES';
+  if (words.some((w) => WITH_A_SPICE_WORDS.has(w)) && named !== null) return named.category;
+  if (words.some((w, i) => w === 'ground' && !NOT_GROUND_SPICE.has(at(i + 1)))) return named?.category ?? 'SPICES';
+  // "black pepper", "lemon pepper", "cayenne pepper"; not "bell pepper", "pepper jack" ("peppers" is not "pepper").
+  if (words.some((w, i) => w === 'pepper' && !FRESH_PEPPER_BEFORE.has(at(i - 1)) && at(i + 1) !== 'jack')) return 'SPICES';
+  return null;
+}
+
 export const STARTER_ID_PREFIX = 'starter-';
 
 export const SpiceStarter = {
@@ -181,13 +236,23 @@ export const SpiceStarter = {
   /** Every name the starter can offer, common and extra, on all three steps. */
   allNames: (): string[] => [...new Set([...RACK.flatMap(rackAllNames), ...STAPLES, ...FRIDGE])],
 
+  /**
+   * Which pantry shelf a name goes on. Todd (2026-12-01): "McCormick Montreal Chicken seasoning got put in Fridge but
+   * should be a spice". The starter lists decide first; then a seasoning-type word ("seasoning", "powder", "bouillon",
+   * "extract", ...) beats the food word beside it; only then the grocery aisle guess.
+   */
   categoryOf(name: string): PantryCategory {
     const lower = kotlinLowercase(kotlinTrim(name));
-    const rack = RACK.find((r) => inList(r.common, lower)) ?? RACK.find((r) => inList(rackExtras(r), lower));
-    if (rack !== undefined) return rack.category;
-    if (inList(STAPLES, lower)) return BAKING_STAPLES.has(lower) ? 'BAKING' : 'PANTRY';
-    if (inList(FRIDGE, lower)) return PRODUCE_FRIDGE.has(lower) ? 'PRODUCE' : 'FRIDGE';
-    return AISLE_TO_PANTRY[AisleCategorizer.categorize(name)];
+    return starterCategory(lower) ?? seasoningCategory(lower) ?? AISLE_TO_PANTRY[AisleCategorizer.categorize(name)];
+  },
+
+  /**
+   * The answer categoryOf gave before 2026-12-01 (starter lists, then the aisle guess alone). "Fix categories" proposes
+   * a move only for an item still where this put it, so a shelf the person chose by hand is never touched.
+   */
+  legacyCategoryOf(name: string): PantryCategory {
+    const lower = kotlinLowercase(kotlinTrim(name));
+    return starterCategory(lower) ?? AISLE_TO_PANTRY[AisleCategorizer.categorize(name)];
   },
 
   /** `starter-` + the normalised name, so two phones picking the same starter write the same document. */

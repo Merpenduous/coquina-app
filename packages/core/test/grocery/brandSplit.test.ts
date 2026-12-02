@@ -94,6 +94,39 @@ describe('brand and product apart', () => {
     expect(data2.pantry.all()[0]!.note).toBeNull();
   });
 
+  test('a label read with a category: a new item takes it, a bad or empty one leaves the guesser, a hand-placed item keeps its shelf', async () => {
+    const read = async (answer: string, category: string) => {
+      const data = fresh();
+      const names = new BarcodeNames();
+      const scan = await scanItem(data, new Fixed(null), names, 'pantry', CODE);
+      nameFromLabel(data, names, CODE, scan, answer, null, '', category);
+      return data.pantry.all()[0]!.category;
+    };
+    expect(await read('Montreal Chicken Seasoning', 'SPICES')).toBe('SPICES');
+    expect(await read('Mystery Jar', 'herbs')).toBe('HERBS');
+    expect(await read('Montreal Chicken Seasoning', '')).toBe('SPICES'); // the improved guesser
+    expect(await read('Montreal Chicken Seasoning', 'SNACKS')).toBe('SPICES'); // not a pantry category: ignored
+    expect(await read('Chicken Breasts', '')).toBe('FRIDGE');
+  });
+
+  test('a label read does not move an item the person placed by hand', async () => {
+    const data = fresh();
+    const names = new BarcodeNames();
+    const first = await scanItem(data, new Fixed(null), names, 'pantry', CODE);
+    const id = 'pantry' in first ? first.pantry.id : '';
+    // the person moved the unnamed "Item ..." to Freezer by hand, then scans it again
+    data.pantry.upsert([{ ...data.pantry.all().find((p) => p.id === id)!, category: 'FREEZER' }]);
+    const again = await scanItem(data, new Fixed(null), names, 'pantry', CODE);
+    nameFromLabel(data, names, CODE, again, 'Montreal Chicken Seasoning', null, '', 'SPICES');
+    expect(data.pantry.all().find((p) => p.id === id)!.category).toBe('FREEZER');
+  });
+
+  test('the gateway passes the label category on, and leaves it out when the server sends none', () => {
+    expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt', category: ' SPICES ' })).toMatchObject({ kind: 'Ok', category: 'SPICES' });
+    expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt', category: '' })).not.toHaveProperty('category');
+    expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt' })).not.toHaveProperty('category');
+  });
+
   test('the gateway passes the label brand on, and leaves it out when the server sends none', () => {
     expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt', brand: " Lawry's " })).toMatchObject({ kind: 'Ok', text: 'Seasoned Salt', brand: "Lawry's" });
     expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt' })).not.toHaveProperty('brand');

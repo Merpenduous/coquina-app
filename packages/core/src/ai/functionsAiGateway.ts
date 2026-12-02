@@ -277,6 +277,7 @@ export const AiResponses = {
           counted: d['counted'] !== false,
           givenBack: Math.max(int(d['givenBack']) ?? 0, 0),
           ...(typeof d['brand'] === 'string' ? { brand: d['brand'].trim() } : {}),
+          ...(typeof d['category'] === 'string' ? { category: d['category'].trim() } : {}),
         });
       }
       case false:
