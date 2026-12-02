@@ -30,8 +30,7 @@ import {
   pantryDetailLine,
   PantrySortWords,
   pantryView,
-  applyPantryCleanUp,
-  undoPantryCleanUp,
+  applyPantryCleanUpOn,
   PantryCleanUpWords,
   type DataContainer,
   type PantryCategory,
@@ -551,22 +550,15 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
             setCleaning(null);
             // The pantry's own upsert / delete, so every change syncs as any edit does. Your own pantry goes through
             // Tidy (one batch: Undo here or in Tidy up's Recent changes); the family's has its own Undo.
+            // The same apply as Tidy up > Tidy pantry and Tidy everything's pantry step (core tidy/tidyPantry.ts).
             act(() => {
-              const r = onFamily ? { ...applyPantryCleanUp(pantry, plan, off), batchId: null } : data.tidy.cleanUpPantry(plan, off);
+              const r = applyPantryCleanUpOn(data, place.side, plan, off);
               if (r.stale) {
                 setCleaning({ note: PantryCleanUpWords.stale });
                 return;
               }
               if (r.changes.length === 0) return;
-              const batchId = r.batchId;
-              say(PantryCleanUpWords.applied(r.edited + r.merged), {
-                label: PantryCleanUpWords.undo,
-                run: () =>
-                  act(() => {
-                    if (batchId !== null) data.tidy.undo(batchId);
-                    else undoPantryCleanUp(pantry, r.changes);
-                  }),
-              });
+              say(PantryCleanUpWords.applied(r.edited + r.merged), { label: PantryCleanUpWords.undo, run: () => act(() => void r.undo()) });
             });
           }}
         />
