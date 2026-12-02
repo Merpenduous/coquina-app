@@ -216,6 +216,22 @@ export const FamilyBoxLists = {
     };
   },
 
+  /** Every entry in the index docs' data (families/{fid}/familyBoxIndex), one per id. Reads both layouts: the old
+   * numbered parts and the v 4 buckets by id prefix (server lib/boxIndex.js; a split bucket's marker has no entries), and
+   * an id in both during the one-time switch counts once. Twin of the server's entriesOfDocs and the web's familyBoxItems. */
+  entriesOfDocs(docs: readonly unknown[]): BoxEntry[] {
+    const out = new Map<string, BoxEntry>();
+    for (const d of docs) {
+      const es = d !== null && typeof d === 'object' ? (d as Record<string, unknown>)['entries'] : null;
+      if (!Array.isArray(es)) continue;
+      for (const e of es) {
+        const x = FamilyBoxLists.entryFrom(e);
+        if (x !== null && !out.has(x.i)) out.set(x.i, x);
+      }
+    }
+    return [...out.values()];
+  },
+
   /** Everything in the family box, newest added first (the Recipes tab's Recent sort keeps this order), then by
    * title, with who added it. */
   items(entries: readonly BoxEntry[], family: Family): FamilyBoxItem[] {

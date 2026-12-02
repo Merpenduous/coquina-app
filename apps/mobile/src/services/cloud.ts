@@ -10,6 +10,7 @@ import {
   type BoxTidySource,
   type FamilyBoxItem,
   FamilyBox,
+  FamilyDeltaCursors,
   type Family,
   type StateFlow,
   FamilyPhotos,
@@ -274,7 +275,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   };
   const groupsRemote = firestoreGroupsRemote();
   const groups = new GroupsRepository(auth, () => groupsRemote, new FileGroupsCache(expoFiles, files), data.syncOutbox, data.clock);
-  const family = new FamilyService(firestoreFamilyRemote(), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
+  const family = new FamilyService(firestoreFamilyRemote(undefined, new FamilyDeltaCursors(data.settings)), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
     // A family that syncs opens sync for a member without a pack of their own (only the family's plan and list).
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
     // The plan's recipe snapshots carry the whole recipe and its Tidy up flags, so Save a copy keeps them (2026-12-02).

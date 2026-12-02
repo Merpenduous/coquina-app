@@ -78,6 +78,7 @@ export * from './family/family';
 export * from './family/familyService';
 export * from './family/familyBox';
 export * from './family/pendingTiles';
+export * from './family/familyDelta';
 export * from './family/sharedMarks';
 export * from './foodcourt/foodCourt';
 export * from './family/familyPhotos';
