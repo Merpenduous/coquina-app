@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -46,6 +48,8 @@ import java.util.zip.ZipInputStream
  *   stopListening, speak(text) (resolves when said), stopSpeaking
  *   packDownload(url, to) with onPackProgress {received, total}; packUnzip(zip, dir); deleteTree(path)
  *   play(path) (resolves at the end or on stopPlaying), stopPlaying
+ *   record(path, maxMs) -> ms recorded (AAC in .m4a; resolves at maxMs or on stopRecording; asks for the mic itself,
+ *     rejects "mic" when it is refused), stopRecording. The scanner's own-beep easter egg (Todd 2026-12-01).
  *
  * The recognizer: the phone's own, on the device where the phone really offers that (Android 12+), otherwise the
  * default one asked to prefer offline. isOnDeviceRecognitionAvailable only reads the system's config string, so it says
@@ -77,6 +81,12 @@ class CoquinaVoiceModule : Module() {
   private var player: MediaPlayer? = null
   private var playing: Promise? = null
 
+  private var recorder: MediaRecorder? = null
+  private var recording: Promise? = null
+  private var recordStarted = 0L // elapsedRealtime at start; 0 = not started
+  private var recordMax = 0L
+  private var recordFile: File? = null
+
   private val context: Context get() = appContext.reactContext ?: throw IllegalStateException("no context")
 
   override fun definition() = ModuleDefinition {
@@ -93,6 +103,7 @@ class CoquinaVoiceModule : Module() {
         tts = null
         ttsReady = false
         stopPlayingNow()
+        stopRecordingNow()
       }
       val model = voskModel
       voskModel = null
@@ -153,6 +164,24 @@ class CoquinaVoiceModule : Module() {
     AsyncFunction("play") { path: String, promise: Promise -> play(path, promise) }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("stopPlaying") { stopPlayingNow() }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("record") { path: String, maxMs: Int, promise: Promise ->
+      val c = appContext.reactContext
+      val permissions = appContext.permissions
+      when {
+        c == null -> promise.reject("unavailable", "no context", null)
+        hasMic(c) -> record(c, path, maxMs, promise)
+        permissions == null -> promise.reject("mic", "no microphone permission", null)
+        else -> permissions.askForPermissions(
+          PermissionsResponseListener {
+            main.post { if (hasMic(c)) record(c, path, maxMs, promise) else promise.reject("mic", "no microphone permission", null) }
+          },
+          Manifest.permission.RECORD_AUDIO,
+        )
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("stopRecording") { stopRecordingNow() }.runOnQueue(Queues.MAIN)
   }
 
   // ---------------------------------------------------------------------------------------------- listening
@@ -488,5 +517,71 @@ class CoquinaVoiceModule : Module() {
     val p = player ?: return
     runCatching { p.stop() }
     endPlay(p, null)
+  }
+
+  // ---------------------------------------------------------------------------------------------- recording
+
+  /** Records the mic to path (AAC in MPEG-4, 44.1 kHz mono) for at most maxMs; the promise gets the ms recorded. */
+  private fun record(c: Context, path: String, maxMs: Int, promise: Promise) {
+    stopRecordingNow()
+    stopListeningNow() // one user of the mic at a time
+    stopPlayingNow()
+    val file = File(path)
+    file.parentFile?.mkdirs()
+    file.delete()
+    val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(c) else @Suppress("DEPRECATION") MediaRecorder()
+    recorder = r
+    recording = promise
+    recordFile = file
+    recordStarted = 0L
+    recordMax = maxMs.coerceIn(100, 60000).toLong()
+    try {
+      r.setAudioSource(MediaRecorder.AudioSource.MIC)
+      r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+      r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+      r.setAudioSamplingRate(44100)
+      r.setAudioChannels(1)
+      r.setAudioEncodingBitRate(96000)
+      r.setMaxDuration(recordMax.toInt())
+      r.setOutputFile(file.absolutePath)
+      r.setOnInfoListener { mr, what, _ ->
+        if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) main.post { endRecording(mr, null) }
+      }
+      r.setOnErrorListener { mr, what, _ -> main.post { endRecording(mr, "error $what") } }
+      r.prepare()
+      r.start()
+      recordStarted = SystemClock.elapsedRealtime()
+    } catch (e: Exception) {
+      endRecording(r, e.message ?: "can't record")
+    }
+  }
+
+  /** Stops and releases r (nothing is left holding the mic) and answers the waiting record call. */
+  private fun endRecording(r: MediaRecorder, error: String?) {
+    if (recorder !== r) return
+    recorder = null
+    var problem = error
+    val ms = if (recordStarted == 0L) 0L else (SystemClock.elapsedRealtime() - recordStarted).coerceAtMost(recordMax)
+    if (recordStarted != 0L) {
+      // stop() throws when nothing usable was recorded (a stop straight after start); after the max duration the
+      // recorder may already have stopped itself, which is fine.
+      runCatching { r.stop() }.onFailure { if (problem == null && ms < recordMax) problem = "too short" }
+    }
+    recordStarted = 0L
+    runCatching { r.reset() }
+    runCatching { r.release() }
+    val p = recording
+    recording = null
+    if (problem == null) {
+      p?.resolve(ms.toInt())
+    } else {
+      runCatching { recordFile?.delete() }
+      p?.reject("record", problem, null)
+    }
+  }
+
+  private fun stopRecordingNow() {
+    val r = recorder ?: return
+    endRecording(r, null)
   }
 }

@@ -230,6 +230,8 @@ describe('stores', () => {
       a.setContinuousScan(true);
       expect(a.scanBeep.value).toBe(true);
       a.setScanBeep(false);
+      expect(a.scanBeepCustom.value).toBe(false);
+      a.setScanBeepCustom(true);
       const b = new StoreBookFile(nodeFiles, path);
       b.load();
       expect(b.book.value.stores).toEqual(['Aldi']);
@@ -237,6 +239,7 @@ describe('stores', () => {
       expect(b.scansToMaster.value).toBe(true);
       expect(b.continuousScan.value).toBe(true);
       expect(b.scanBeep.value).toBe(false);
+      expect(b.scanBeepCustom.value).toBe(true);
       nodeFiles.write(path, new TextEncoder().encode('{broken'));
       const c = new StoreBookFile(nodeFiles, path);
       c.load();
