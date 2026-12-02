@@ -267,3 +267,15 @@ test('plan side Me before the family arrives: the tables stay her own', async ()
   expect(family.routed.value).toBeNull();
   expect(data.plan.range(0, 1000).map((e) => e.id)).toEqual(['mine']);
 });
+
+test('picking a family (start, join, switch) tells the place switcher; a friend group does not', async () => {
+  const chosen: (string | null)[] = [];
+  family.close();
+  family = new FamilyService(remote, auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, { onChosen: (id) => chosen.push(id) });
+  family.start();
+  remote.seed('f1', 'Clarks', { bob: 'Bob' }, true);
+  remote.invites.set('AAAA2345', 'f1');
+  await family.join('AAAA2345');
+  await family.switchTo(null);
+  expect(chosen).toEqual(['Clarks', null]);
+});
