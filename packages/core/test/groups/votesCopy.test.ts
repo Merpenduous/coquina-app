@@ -13,3 +13,16 @@ test('parseVotesCopy: null until the copy is built; then recipeId -> {uid: stars
   expect(Object.fromEntries(m!)).toEqual({ r1: { ann: 4, cat: 2 }, r2: { ann: 5 }, r9: { bob: 1 } });
   expect(GroupDocs.votesCopyPath('g1')).toBe('groups/g1/recipeVotes');
 });
+
+// Todd (2026-12-02): "sounds good filter by people in family or group". The same bucket docs carry who said Sounds good.
+test('parseSoundsGoodCopy: recipeId -> {uid: at} from every bucket, built or not; junk left out', () => {
+  const b1 = { id: 'b1', data: { votes: { r1: { ann: 4 } }, soundsGood: { r1: { ann: 100, bob: 'x' }, r2: { cat: 5 }, r3: null, r4: { dan: null } } } };
+  const b2 = { id: 'b2', data: { soundsGood: { r9: { bob: 7 } } } };
+  const m = GroupDocs.parseSoundsGoodCopy([{ id: 'meta', data: { built: true, v: 1, soundsGood: { x: { y: 1 } } } }, b1, b2]);
+  expect(Object.fromEntries(m)).toEqual({ r1: { ann: 100 }, r2: { cat: 5 }, r9: { bob: 7 } });
+  expect(GroupDocs.parseSoundsGoodCopy([])).toEqual(new Map());
+  // and a recipe parsed with them carries them (none = no field)
+  const fields = GroupDocs.jsonFields({ title: 'Pie', ownerUid: 'ann', sharedAt: 1 });
+  expect(GroupDocs.parseRecipe('g1', 'r1', fields, {}, { ann: 100 })?.soundsGood).toEqual({ ann: 100 });
+  expect(GroupDocs.parseRecipe('g1', 'r1', fields, {})?.soundsGood).toBeUndefined();
+});
