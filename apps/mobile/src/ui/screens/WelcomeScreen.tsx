@@ -123,7 +123,8 @@ function ExperienceStep({ data, onNext }: { data: DataContainer; onNext: (skipSt
   const [picked, setPicked] = useState<ExperiencePreset>('homeCook');
   const next = (): void => {
     if (stored === null || picked !== 'homeCook') choosePreset(data, picked);
-    onNext(Experience.parseHidden(data.settings.experienceHidden.value).has('pantry'));
+    const hidden = Experience.parseHidden(data.settings.experienceHidden.value);
+    onNext(hidden.has('pantry') || hidden.has('starter')); // a hidden starter is skipped at first start too
   };
   return (
     <StepFrame headline={EXPERIENCE_QUESTION} intro="Pick one and the app shows only what fits. You can change it any time in Settings > Experience." bottom={<Button label="Next" onPress={next} />}>
