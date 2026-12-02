@@ -113,7 +113,8 @@ export interface FetchedFamilyRecipe {
 export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
   /** fromBox (2026-12-01): a copy from another family or friend group box the person is in; its photo comes along. */
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string } }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  /** tidy (2026-12-01): Tidy up's flags on the person's own copy go along, so the family box knows it is done. */
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string }; tidy?: Record<string, number> }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
@@ -304,6 +305,9 @@ export interface FamilyBoxDeps {
   };
   /** One database transaction (many deletes wake the recipe watchers once, not once per recipe). */
   readonly transaction?: <R>(block: () => R) => R;
+  /** Tidy up's flags on the person's own recipes (Todd, 2026-12-01: a recipe tidied in My box isn't tidied, and paid
+   * for, again in the family box). */
+  readonly tidyOf?: (id: string) => TidyRecord | null;
   readonly now?: () => number;
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
@@ -525,7 +529,10 @@ export class FamilyBox {
       try {
         results = await this.d.remote.add(
           fid,
-          batch.map(({ r, photo }) => ({ fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}) })),
+          batch.map(({ r, photo }) => {
+            const tidy = this.d.tidyOf?.(r.id) ?? null;
+            return { fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}), ...(tidy !== null ? { tidy: TidyRecords.toJson(tidy) } : {}) };
+          }),
         );
       } catch (e) {
         failed += mine.length - (at - batch.length);

@@ -10,7 +10,7 @@ import { DataContainer } from '../../src/data/dataContainer';
 import { kx, type JsonElement } from '../../src/kotlin/jsonElement';
 import { FakeGroupsRemote } from '../../src/groups/fakeGroupsRemote';
 import { FileGroupsCache, GroupDocs, GroupRemovalWrites, GroupsSnapshots, InMemoryGroupsCache } from '../../src/groups/groupDocs';
-import { group, groupMember, groupRecipe, GroupRecipes, GroupResults, Groups, InviteCodes, type Group, type GroupResult, type GroupsRemote } from '../../src/groups/groups';
+import { group, groupMember, groupRecipe, groupRecipeFromJson, groupRecipeToJson, GroupRecipes, GroupResults, Groups, InviteCodes, type Group, type GroupResult, type GroupsRemote } from '../../src/groups/groups';
 import { GroupsRepository } from '../../src/groups/groupsRepository';
 import { copyRecipe, MY_BOX, recipe } from '../../src/model/models';
 import { IngredientParser } from '../../src/parse/parsing';
@@ -364,4 +364,26 @@ test('recipesFresh reads a group nobody has open (Copy to duplicate check)', asy
   expect(groups.recipesNow(g.id)).toEqual([]);
   const fresh = await groups.recipesFresh(g.id);
   expect(fresh.map((it) => it.recipe.title)).toEqual(['Pie']);
+});
+
+// Todd (2026-12-01): "tidy up needs to have a flag on every recipe for what's been done". A Cooking Class's shared copy
+// carries the sharer's Tidy up flags as its `tidy` field (the sharer may write their copy; firestore.rules unchanged).
+test("Tidy up flags on a group's copy: only the sharer's own, only the tidy field, and read back from the doc", async () => {
+  auth.setUser(ann);
+  const g = ok(await groups.create('Family'));
+  const mine = data.recipes.save(recipe('', 'Pie'));
+  await groups.shareRecipe(g.id, mine);
+  remote.putRecipe(groupRecipe(g.id, copyRecipe(recipe('theirs', 'Stew'), { boxId: g.id }), 'bob', { ownerName: 'Bob', sharedAt: 1 }));
+  const before = data.db.syncOutbox.count();
+  expect(groups.markTidy(g.id, [[mine.id, { cleanup: 5 }], ['theirs', { cleanup: 5 }]]).kind).toBe('Ok');
+  const rows = data.db.syncOutbox.next(100).slice(before);
+  expect(rows.map((r) => [r.collection, r.docId, [...fieldsOf(r.fieldsJson).keys()]])).toEqual([[`groups/${g.id}/recipes`, mine.id, ['tidy']]]);
+  expect(kx.toString(fieldsOf(rows[0]!.fieldsJson).get('tidy')!)).toBe('{"cleanup":5}');
+  // A copy's doc with flags: parsed, kept over a pending re-share, and through the cache's JSON.
+  const doc = new Map(GroupDocs.shareFields(groupRecipe(g.id, mine, 'ann', { sharedAt: 9 })));
+  doc.set('tidy', kx.obj({ organize: kx.long(7) }));
+  const parsed = GroupDocs.parseRecipe(g.id, mine.id, doc, {})!;
+  expect(parsed.tidy).toEqual({ organize: 7 });
+  expect(GroupDocs.shareFields(parsed).has('tidy')).toBe(false); // a re-share never overwrites the flags
+  expect(groupRecipeFromJson(groupRecipeToJson(parsed)).tidy).toEqual({ organize: 7 });
 });

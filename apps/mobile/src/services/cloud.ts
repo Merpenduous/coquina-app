@@ -288,6 +288,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
       encodePhoto: (photo) => familyPhotoEncoder(photo),
       savePhoto: saveRecipePhotoBytes,
+      tidyOf: (id) => data.tidyMarks.get(id),
     });
   const familyBox = boxOver(family.family);
   familyBox.start();
