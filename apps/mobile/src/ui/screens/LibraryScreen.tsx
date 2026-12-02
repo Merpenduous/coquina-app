@@ -409,8 +409,8 @@ export function LibraryScreen({
             {SORT_SHORT[sort]}
           </Text>
         </Pressable>
-        {/* Todd (2026-12-01): "drop the icon, and put it in line with recent and just call it 'Rate'": swipe through
-            recipes from your family and groups, 15 votes a day. */}
+        {/* Todd (2026-12-01): "drop the icon, and put it in line with recent and just call it 'Rate'": thumbs up or
+            down on recipes from your box, family and groups, about 15 a round (Todd, same day: thumbs only, no swipes). */}
         {onFoodCourt !== undefined && !selecting && (
           <Pressable onPress={openRate} accessibilityRole="button" accessibilityLabel={`Rate recipes in ${rateBoxName} that have no stars yet`} hitSlop={8} style={styles.sortButton}>
             <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>Rate</Text>

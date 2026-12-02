@@ -620,7 +620,6 @@ export default function App() {
             boxName={foodCourt.boxName}
             familyBox={cloud.familyBox}
             family={cloud.family}
-            myUid={user?.uid ?? null}
             onBack={() => setFoodCourt(null)}
             onOpenOwn={setRecipeId}
             onOpenFamily={openFamilyBoxItem}
