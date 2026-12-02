@@ -303,6 +303,25 @@ export function PantryScreen({
       { text: 'Copy', onPress: () => act(() => say(FamilyPantryWords.copied(PantryMoves.copyAll(data.pantry, data.familyPantry)))) },
     ]);
   };
+  // Todd (2026-12-02): "Move my pantry to the family pantry": the whole pantry, after a confirm that says how many;
+  // what the family pantry already has is combined with it as Tidy pantry combines duplicates (core PantryMoves.moveAll);
+  // Undo puts everything back.
+  const moveMine = (): void => {
+    const mine = data.pantry.all();
+    if (mine.length === 0) return;
+    const plan = PantryMoves.planMoveAll(mine, data.familyPantry.all());
+    Alert.alert(FamilyPantryWords.moveAllTitle, FamilyPantryWords.moveAllConfirm(mine.length, plan.combined.length), [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: FamilyPantryWords.moveAllButton,
+        onPress: () =>
+          act(() => {
+            const m = PantryMoves.moveAll(data.pantry, data.familyPantry);
+            say(FamilyPantryWords.movedAll(m.moved.length), { label: 'Undo', run: () => act(() => PantryMoves.undoAll(data.pantry, data.familyPantry, m)) });
+          }),
+      },
+    ]);
+  };
   const cycle = (item: PantryItem): void =>
     act(() => {
       if (pantry.tap(item) === 'OUT') outSay(item);
@@ -523,7 +542,15 @@ export function PantryScreen({
               <Icon name="add_rounded" size={30} color={ON_BRAND} />
             </Pressable>
             <Pressable
-              onPress={() => setMenu({ title: 'Pantry', options: [{ label: PantryCleanUpWords.menu, onPick: () => setCleaning({}) }] })}
+              onPress={() =>
+                setMenu({
+                  title: 'Pantry',
+                  options: [
+                    { label: PantryCleanUpWords.menu, onPick: () => setCleaning({}) },
+                    ...(place.familyId !== null && mineCount > 0 ? [{ label: FamilyPantryWords.moveAllMenu, onPick: moveMine }] : []),
+                  ],
+                })
+              }
               accessibilityRole="button"
               accessibilityLabel="More pantry options"
               style={styles.barIcon}

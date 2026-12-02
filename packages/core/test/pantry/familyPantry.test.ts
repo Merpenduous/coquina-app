@@ -347,6 +347,56 @@ describe('moving between the pantries', () => {
   });
 });
 
+describe('Move my pantry to the family pantry (Todd, 2026-12-02)', () => {
+  test('everything moves; duplicates are combined as Tidy pantry combines them; nothing is lost; Undo puts it all back', () => {
+    const d = inFamily();
+    d.familyPantry.upsert([withCount(pantryItem('f-beans', 'Black beans', { category: 'PANTRY' }), 2), pantryItem('f-pap', 'Paprika', { category: 'SPICES', level: 'LOW', note: 'smoked' })]);
+    d.pantry.upsert([
+      withCount(pantryItem('m-beans', 'black bean', { category: 'PANTRY' }), 3),
+      { ...pantryItem('m-pap', 'paprika', { category: 'SPICES' }), brand: 'McCormick' },
+      pantryItem('m-cumin', 'Cumin', { category: 'SPICES' }),
+      pantryItem('m-cumin2', 'cumin', { category: 'SPICES', level: 'HALF' }),
+    ]);
+    const beforeFamily = d.familyPantry.all();
+    const plan = PantryMoves.planMoveAll(d.pantry.all(), d.familyPantry.all());
+    expect(plan.moved.length).toBe(4);
+    expect(plan.combined.map((c) => c.before.id).sort()).toEqual(['f-beans', 'f-pap']);
+    expect(plan.placed.length).toBe(1); // the two cumins become one new family item
+    const m = PantryMoves.moveAll(d.pantry, d.familyPantry);
+    expect(d.pantry.all()).toEqual([]);
+    const fam = new Map(d.familyPantry.all().map((p) => [p.name.toLowerCase(), p]));
+    expect(fam.size).toBe(3);
+    // Counts add up; the family's own id stays (one edit there); a lone brand is kept.
+    expect(fam.get('black beans')!.count).toBe(5);
+    expect(fam.get('black beans')!.id).toBe('f-beans');
+    expect(fam.get('paprika')!.id).toBe('f-pap');
+    expect(fam.get('paprika')!.brand).toBe('McCormick');
+    expect(fam.get('paprika')!.note).toBe('smoked');
+    // Two containers of cumin, each with its own amount.
+    expect(fam.get('cumin')!.containers?.length).toBe(2);
+    PantryMoves.undoAll(d.pantry, d.familyPantry, m);
+    expect(d.pantry.all().map((p) => p.id).sort()).toEqual(['m-beans', 'm-cumin', 'm-cumin2', 'm-pap']);
+    expect(d.familyPantry.all().map((p) => [p.id, p.count, p.brand]).sort()).toEqual(beforeFamily.map((p) => [p.id, p.count, p.brand]).sort());
+  });
+
+  test('only the picked items, when some are picked', () => {
+    const d = inFamily();
+    d.pantry.upsert([pantryItem('a', 'Salt'), pantryItem('b', 'Pepper', { category: 'SPICES' })]);
+    PantryMoves.moveAll(d.pantry, d.familyPantry, [d.pantry.all().find((p) => p.id === 'b')!]);
+    expect(d.pantry.all().map((p) => p.id)).toEqual(['a']);
+    expect(d.familyPantry.all().map((p) => p.name)).toEqual(['Pepper']);
+  });
+
+  test('the confirm says how many, and how many are combined', () => {
+    expect(FamilyPantryWords.moveAllConfirm(12, 0)).toBe(
+      'All 12 items in your pantry go into the family pantry, where everyone in the family sees them. Nothing is lost, and your own pantry is left empty.',
+    );
+    expect(FamilyPantryWords.moveAllConfirm(1, 1)).toContain('The 1 item in your pantry goes');
+    expect(FamilyPantryWords.moveAllConfirm(5, 2)).toContain('2 the family pantry already has are combined with its own.');
+    expect(FamilyPantryWords.movedAll(5)).toBe('Moved 5 items to the family pantry.');
+  });
+});
+
 test('FieldMerge sanity: a tombstone older than an edit does not hide it', () => {
   const doc = FieldMerge.merge(StampedDocs.deleted(5), StampedDocs.stamped({ name: kx.str('Salt') }, 6));
   expect(StampedDocs.isDeleted(doc)).toBe(false);
