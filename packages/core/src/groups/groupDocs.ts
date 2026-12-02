@@ -47,6 +47,8 @@ export const GroupDocs = {
 
   recipesPath: (groupId: string): string => `groups/${groupId}/recipes`,
   ratingsPath: (groupId: string, recipeId: string): string => `groups/${groupId}/recipes/${recipeId}/ratings`,
+  /** The server's copy of every vote in a group (db review CP-3, functions/groupVotes.js): read with one listener. */
+  votesCopyPath: (groupId: string): string => `groups/${groupId}/recipeVotes`,
 
   /** Kotlin `millis(v)`: Timestamp / Date -> epoch millis, a number -> toLong (a double truncates), anything else 0. */
   millis(v: unknown): number {
@@ -173,6 +175,32 @@ export const GroupDocs = {
   jsonFields: (data: Readonly<Record<string, unknown>>): Map<string, JsonElement> => new Map(fromFirestore(data).fields),
 
   /** Kotlin `(data[STARS] as? Number)?.toInt()?.takeIf { it in 1..5 }`. */
+  /**
+   * The vote copy's docs (recipeVotes/meta {built: true, v: 1} and recipeVotes/b0..bf {votes: {recipeId: {uid: stars}}})
+   * as recipeId -> {uid: stars}; null until the server has built the copy for this group (then the per-recipe ratings
+   * are read instead). Unusable stars are left out, as parseVote does.
+   */
+  parseVotesCopy(docs: readonly { readonly id: string; readonly data: Readonly<Record<string, unknown>> }[]): Map<string, Record<string, number>> | null {
+    const meta = docs.find((d) => d.id === 'meta');
+    if (meta === undefined || meta.data['built'] !== true || meta.data['v'] !== 1) return null;
+    const out = new Map<string, Record<string, number>>();
+    for (const d of docs) {
+      if (d.id === 'meta') continue;
+      const votes = d.data['votes'];
+      if (votes === null || typeof votes !== 'object') continue;
+      for (const [rid, byUid] of Object.entries(votes as Record<string, unknown>)) {
+        if (byUid === null || typeof byUid !== 'object') continue;
+        const v: Record<string, number> = { ...(out.get(rid) ?? {}) };
+        for (const [uid, stars] of Object.entries(byUid as Record<string, unknown>)) {
+          const n = GroupDocs.parseVote({ [GroupDocs.stars]: stars });
+          if (n !== null) v[uid] = n;
+        }
+        out.set(rid, v);
+      }
+    }
+    return out;
+  },
+
   parseVote(data: Readonly<Record<string, unknown>>): number | null {
     const s = data[GroupDocs.stars];
     const n = typeof s === 'number' ? (Number.isInteger(s) ? s | 0 : Math.trunc(s)) : null;

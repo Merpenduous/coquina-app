@@ -4,7 +4,14 @@
 // fetched once and a later start downloads nothing it has. Only tiles on screen ask (the grid is virtualized), asks
 // made close together share one call, and a photo that failed waits before it is asked for again, so scrolling past
 // it never loops.
+//
+// Sizes (2026-12-02, photos ready for scale; photo/photoSizes.ts): a tile asks for 'small', the recipe page for
+// 'medium' (the server's WebP thumbnails, kept as <id>_384.webp / <id>_768.webp), the cookbook for the original
+// (familyBox photosOf, not this class). The size asked for or any larger one already here is shown without a call. A
+// server from before thumbnails, or a thumbnail not made yet, sends the original, kept as <id>.jpg and then shown for
+// every size. The default is the original, so every caller from before is unchanged.
 import type { FilePort } from '../data/filePort';
+import { isPhotoImage, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from '../photo/photoSizes';
 import { FAMILY_PHOTOS_BATCH, type FamilyBoxRemote, type FamilyPhoto } from './familyBox';
 
 const GATHER_MS = 60;
@@ -16,6 +23,7 @@ const FID = /^[A-Za-z0-9_-]{1,128}$/;
 interface Ask {
   readonly fid: string;
   readonly id: string;
+  readonly size: PhotoSize;
   readonly resolve: (v: string | null) => void;
 }
 
@@ -39,19 +47,24 @@ export class FamilyPhotos {
     return (this.o.clock ?? (() => Date.now()))();
   }
 
-  private where(id: string): { fid: string; jpg: string; url: string } | null {
+  private where(id: string): { fid: string; jpg: string; url: string; file: (s: PhotoSize) => string } | null {
     const fid = this.familyId();
     if (this.dir === null || fid === null || !FID.test(fid) || !ID.test(id)) return null;
     const folder = `${this.dir}/${fid}`;
-    return { fid, jpg: `${folder}/${id}.jpg`, url: `${folder}/${id}.url` };
+    const file = (s: PhotoSize): string => (s === 'original' ? `${folder}/${id}.jpg` : `${folder}/${id}_${PHOTO_THUMB_PX[s]}.webp`);
+    return { fid, jpg: file('original'), url: `${folder}/${id}.url`, file };
   }
 
-  /** What to show if it is already here: a file path, or a website photo's https address; else null. */
-  cached(id: string): string | null {
+  /** What to show if it is already here: a file path ([size] or larger; default the original), or a website photo's
+   * https address; else null. */
+  cached(id: string, size: PhotoSize = 'original'): string | null {
     const w = this.where(id);
     if (w === null) return null;
     try {
-      if (this.files.exists(w.jpg) && (this.files.size?.(w.jpg) ?? 1) > 0) return w.jpg;
+      for (const s of photoSizesFrom(size)) {
+        const f = w.file(s);
+        if (this.files.exists(f) && (this.files.size?.(f) ?? 1) > 0) return f;
+      }
       const k = `${w.fid}/${id}`;
       if (this.urls.has(k)) return this.urls.get(k) ?? null;
       let url: string | null = null;
@@ -67,22 +80,23 @@ export class FamilyPhotos {
     }
   }
 
-  /** The photo, fetched if need be (once); null = show the letter tile. */
-  fetch(id: string): Promise<string | null> {
-    const here = this.cached(id);
+  /** The photo at [size] (default: the original), fetched if need be (once); null = show the letter tile. */
+  fetch(id: string, size: PhotoSize = 'original'): Promise<string | null> {
+    const here = this.cached(id, size);
     if (here !== null) return Promise.resolve(here);
     const w = this.where(id);
     if (w === null || this.remote()?.fetchPhotos === undefined) return Promise.resolve(null);
     const k = `${w.fid}/${id}`;
     if (this.now() < (this.notBefore.get(k) ?? 0)) return Promise.resolve(null);
-    const going = this.running.get(k);
+    const rk = `${k}|${size}`;
+    const going = this.running.get(rk);
     if (going !== undefined) return going;
     const p = new Promise<string | null>((resolve) => {
-      this.waiting.push({ fid: w.fid, id, resolve });
+      this.waiting.push({ fid: w.fid, id, size, resolve });
       this.timer ??= setTimeout(() => void this.flush(), this.o.gatherMs ?? GATHER_MS);
     });
-    this.running.set(k, p);
-    void p.finally(() => this.running.delete(k));
+    this.running.set(rk, p);
+    void p.finally(() => this.running.delete(rk));
     return p;
   }
 
@@ -91,6 +105,13 @@ export class FamilyPhotos {
     const asks = this.waiting;
     this.waiting = [];
     const remote = this.remote();
+    // One call per size (a grid asks small, the recipe page medium), FAMILY_PHOTOS_BATCH at a time.
+    const bySize = new Map<PhotoSize, Ask[]>();
+    for (const a of asks) bySize.set(a.size, [...(bySize.get(a.size) ?? []), a]);
+    for (const [size, list] of bySize) await this.ask(remote, size, list);
+  }
+
+  private async ask(remote: FamilyBoxRemote | null, size: PhotoSize, asks: readonly Ask[]): Promise<void> {
     for (let at = 0; at < asks.length; at += FAMILY_PHOTOS_BATCH) {
       const part = asks.slice(at, at + FAMILY_PHOTOS_BATCH);
       const fid = part[0]!.fid;
@@ -98,7 +119,8 @@ export class FamilyPhotos {
       for (const a of part) if (a.fid !== fid) a.resolve(null); // the family changed meanwhile
       let got: Record<string, FamilyPhoto> | null = null;
       try {
-        got = remote?.fetchPhotos === undefined ? null : await remote.fetchPhotos(fid, same.map((a) => a.id));
+        const ids = same.map((a) => a.id);
+        got = remote?.fetchPhotos === undefined ? null : await (size === 'original' ? remote.fetchPhotos(fid, ids) : remote.fetchPhotos(fid, ids, size));
       } catch {
         got = null;
       }
@@ -132,14 +154,17 @@ export class FamilyPhotos {
       }
       return photo.url;
     }
+    // A thumbnail when the server says so (size), else the original JPEG (a server from before, or not made yet).
     const b = photo.jpeg;
-    if (!(b.length > 3 && b[0] === 0xff && b[1] === 0xd8)) return null;
-    const tmp = `${w.jpg}.tmp`;
+    const thumb = photo.size === 'small' || photo.size === 'medium' ? photo.size : null;
+    if (thumb === null ? !(b.length > 3 && b[0] === 0xff && b[1] === 0xd8) : !isPhotoImage(b)) return null;
+    const target = w.file(thumb ?? 'original');
+    const tmp = `${target}.tmp`;
     try {
       this.files.mkdirs(`${this.dir}/${fid}`);
       this.files.write(tmp, b);
-      this.files.rename(tmp, w.jpg);
-      return w.jpg;
+      this.files.rename(tmp, target);
+      return target;
     } catch {
       try {
         if (this.files.exists(tmp)) this.files.delete(tmp);

@@ -16,14 +16,20 @@ export interface RemoteDoc {
   readonly modifiedMicros: number | null;
 }
 
+export interface PushHooks {
+  readonly onWrite?: () => void;
+}
+
 export interface ListenHandle {
   close(): void;
 }
 
 /** Kotlin `interface SyncRemote`: the server side of sync (Firestore in the app, a fake in tests). */
 export interface SyncRemote {
-  /** Merges local into collectionPath/docId atomically with per-field last-write-wins and returns the merged doc. */
-  push(collectionPath: string, docId: string, local: StampedDoc): Promise<StampedDoc>;
+  /** Merges local into collectionPath/docId atomically with per-field last-write-wins and returns the merged doc.
+   * hooks.onWrite (optional, SY-1): called when the push decides to write (and so stamps `_m` with the server's time),
+   * before the commit; the sync clock then takes that write's echo as evidence of the server's time. */
+  push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc>;
   /** Every document in the collection, once (the local cache answers when offline). */
   fetch(collectionPath: string): Promise<RemoteDoc[]>;
   /** Like fetch but from the server only: throws when offline. */

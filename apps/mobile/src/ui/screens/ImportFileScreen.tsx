@@ -30,8 +30,7 @@ import {
   type PhotoRestorePlan,
   type Recipe,
   type SkippedRecipe,
-  MutableStateFlow,
-  type FamilyBox,
+  ImportDestinations,
 } from '@coquina/core';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -45,10 +44,10 @@ import { applyCoquinaExtras, fileImportsFor, importCopiesDir } from '../../servi
 import { learnedFormats } from '../../services/learnedFormats';
 import { useStateFlow } from '../hooks';
 import { BackBar, Button, Chip } from '../components';
-import { currentBox } from '../boxChoice';
+import { DestinationRow, type DestinationPick } from '../importDestination';
 import { radius, space, useTheme } from '../theme';
 
-import { Checkbox, PickMenu } from '../faces';
+import { Checkbox } from '../faces';
 
 const GONE = "We couldn't open that file. It may have been moved or deleted. Choose it again.";
 
@@ -248,17 +247,15 @@ function textOf(path: string): string | null {
   }
 }
 
-const NOT_IN_FAMILY = new MutableStateFlow(false);
-
-export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox = null }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null; ai?: AiGate | null; familyBox?: FamilyBox | null }) {
-  // Todd (2026-12-01): where the recipes go. The family box gets them through the same path as Move to family
-  // (duplicates checked, the owner approves a member's, photos go along), so no second copy stays in My box.
-  const familyActive = useStateFlow(familyBox?.active ?? NOT_IN_FAMILY);
-  const [dest, setDest] = useState<'me' | 'family'>(() => (currentBox.value === 'family' && familyBox?.active.value === true ? 'family' : 'me'));
+export function ImportFileScreen({ data, onClose, shared, ai = null, dest = null }: { data: DataContainer; onClose: () => void; shared?: SharedFile | null; ai?: AiGate | null; dest?: DestinationPick | null }) {
+  // Todd (2026-12-01): where the recipes go; 2026-12-02: the box the Recipes tab shows, any of them. A family or
+  // Friend Group box gets them through the same path as Move to family (duplicates checked, the owner approves a
+  // member's, photos go along), so no second copy stays in My box; a Cooking Class group gets them shared.
+  const target = dest?.target ?? ImportDestinations.ME;
+  const where = ImportDestinations.label(target);
   const sentBatch = useRef<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
   const [sentText, setSentText] = useState<string | null>(null);
-  const [boxMenu, setBoxMenu] = useState(false);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const canAsk = ai !== null && advancedOn;
   const t = useTheme();
@@ -571,33 +568,22 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
   };
   const [undone, setUndone] = useState<ImportUndo | null>(null);
 
-  // Imported into the family box: the batch goes there (a move), once, when the import has finished.
+  // Imported into a shared box: the batch goes there (a move, or a Cooking Class share), once, when the import has
+  // finished.
   useEffect(() => {
     const r = run?.result ?? null;
-    if (familyBox === null || dest !== 'family' || r === null || r.cancelled || r.error !== null || r.batchId === null) return;
+    if (dest === null || target.kind === 'me' || r === null || r.cancelled || r.error !== null || r.batchId === null) return;
     if (sentBatch.current === r.batchId) return;
     sentBatch.current = r.batchId;
     const batch = history.batches.find((b) => b.id === r.batchId);
     const ids = batch === undefined ? [] : batch.items.map((it) => it.id);
     if (ids.length === 0) return;
-    setSending(`Sending to the family box: 0 of ${ids.length}…`);
-    familyBox.add(ids, { move: true, onProgress: (d, n) => setSending(`Sending to the family box: ${d} of ${n}…`) }).then(
-      (sum) => {
-        setSending(null);
-        const bits: string[] = [];
-        if (sum.added + sum.updated > 0) bits.push(`${recipesText(sum.added + sum.updated)} added to the family box.`);
-        if (sum.pending > 0) bits.push(`${recipesText(sum.pending)} sent to the family's owner for approval; they stay in My box until then.`);
-        if (sum.duplicates.length > 0) bits.push(`${recipesText(sum.duplicates.length)} already in the family box, so they stayed in My box.`);
-        if (sum.photoKept.length > 0) bits.push(`${recipesText(sum.photoKept.length)} stayed in My box too: their photos couldn't be read.`);
-        if (sum.failed > 0) bits.push(`${recipesText(sum.failed)} didn't go; they're in My box. Use Select, Move to family to try again.`);
-        setSentText(bits.join(' ') || 'Done.');
-      },
-      (e: unknown) => {
-        setSending(null);
-        setSentText(`They're in My box: ${e instanceof Error ? e.message : "the family box couldn't be reached"}. Use Select, Move to family later.`);
-      },
-    );
-  }, [run, dest, familyBox, history]);
+    setSending(`Sending to ${where}: 0 of ${ids.length}…`);
+    void dest.deliver(ids, (d, n) => setSending(`Sending to ${where}: ${d} of ${n}…`)).then((d) => {
+      setSending(null);
+      setSentText(d.text);
+    });
+  }, [run, dest, target, where, history]);
 
   // An import that is going on (or just finished) is what this screen shows, whatever else it was doing.
   if (run !== null && (state.kind === 'HandedOver' || state.kind === 'Start')) {
@@ -606,7 +592,7 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
         <BackBar title="Import" onBack={onClose} />
         {(sending !== null || sentText !== null) && (
           <View style={[styles.pad, { paddingBottom: 0 }]}>
-            {sending !== null ? <Note bold="Family box" text={sending} /> : <Note bold="Family box" text={sentText ?? ''} />}
+            {sending !== null ? <Note bold={where} text={sending} /> : <Note bold={where} text={sentText ?? ''} />}
           </View>
         )}
         <RunView run={run} canUndo={run.result?.batchId != null && imports.undoable(history).some((b) => b.id === run.result?.batchId)} onCancel={() => imports.cancel()} onUndo={() => {
@@ -629,26 +615,9 @@ export function ImportFileScreen({ data, onClose, shared, ai = null, familyBox =
       body = (
         <ScrollView contentContainerStyle={styles.pad}>
           {state.kind === 'Start' && state.message !== null && <Note text={state.message} warn />}
-          {/* Todd (2026-12-01): "at the top of import, give a button for 'select recipe box'". */}
-          <Pressable
-            onPress={() => setBoxMenu(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Recipe box: ${dest === 'family' ? 'Family box' : 'My box'}. Tap to choose.`}
-            style={[styles.boxButton, { borderColor: t.primary }]}
-          >
-            <Text style={{ color: t.onSurfaceVariant }}>Import into</Text>
-            <Text style={{ color: t.primary, fontWeight: '800', flex: 1 }}>{dest === 'family' ? 'Family box' : 'My box'}</Text>
-            <Text style={{ color: t.primary, fontWeight: '700' }}>Select recipe box</Text>
-          </Pressable>
-          {dest === 'family' && <Small text="The recipes go into the family box (photos too), not into My box. If you're not the family's owner, they wait for the owner's approval." />}
-          <PickMenu
-            visible={boxMenu}
-            title="Select recipe box"
-            options={familyActive ? [{ value: 'me', label: 'My box' }, { value: 'family', label: 'Family box' }] : [{ value: 'me', label: 'My box' }]}
-            selected={dest}
-            onPick={(v) => setDest(v as 'me' | 'family')}
-            onClose={() => setBoxMenu(false)}
-          />
+          {/* Todd (2026-12-01): "at the top of import, give a button for 'select recipe box'"; 2026-12-02: it starts on
+              the box the Recipes tab shows. */}
+          {dest !== null && <DestinationRow pick={dest} verb="Import into" />}
           {history.interrupted !== null && (
             <Note bold="The last import didn't finish." text={`${history.interrupted}: Coquina was closed before it was saved, so nothing was added. You can import it again.`} warn />
           )}
@@ -986,7 +955,6 @@ function Note({ text, bold, warn }: { text: string; bold?: string; warn?: boolea
 }
 
 const styles = StyleSheet.create({
-  boxButton: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1.5, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 52 },
   thumb: { width: 56, height: 56, borderRadius: radius.sm },
   fill: { flex: 1 },
   pad: { padding: space.lg, gap: space.md },

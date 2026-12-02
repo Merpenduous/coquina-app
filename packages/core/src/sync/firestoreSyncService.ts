@@ -16,6 +16,9 @@
 // - Deletes keep no content (2026-12-02): a push that leaves a document deleted clears it (sync/tombstones.ts); a push
 //   that revives one sends this phone's whole row back; a collection unread for 90 days is re-read whole, dropping
 //   what the server purged, before anything is pushed to it (reconcile).
+// - Sync clock (SY-1, sync/syncClock.ts): every document read feeds the clock: its `_m` (the server's time) tells the
+//   clock how far off this phone's clock is, its latest `_ts` is remembered per document (sync_seen) so the next local
+//   edit of it is stamped after it, and nearby stamps move the clock forward (HLC receive).
 //
 // Differences from Dart: the database is synchronous here, so applying a remote document is one synchronous
 // transaction (Dart's apply lock is the JavaScript event loop); pushes and reads are the only awaits.
@@ -31,7 +34,9 @@ import { kx, KxNull, type JsonElement } from '../kotlin/jsonElement';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { SettingsStore } from '../settings/settingsStore';
 import { FieldMerge, StampedDocs, type StampedDoc } from './fieldMerge';
-import { LocalPhotoMemory, NoSyncScheduler, SyncCursors, type ListenHandle, type RemoteDoc, type SyncRemote, type SyncScheduler } from './syncSupport';
+import { LocalPhotoMemory, NoSyncScheduler, SyncCursors, type ListenHandle, type PushHooks, type RemoteDoc, type SyncRemote, type SyncScheduler } from './syncSupport';
+import { SyncSeen } from '../data/syncSeen';
+import { SyncClockLimits, type SyncClock } from './syncClock';
 
 export type SyncProblemSource = 'push' | 'pull' | 'listen';
 export interface SyncProblem {
@@ -92,6 +97,11 @@ export class FirestoreSyncService implements SyncService {
   private readonly clock: Clock;
   private readonly scheduler: SyncScheduler;
   private readonly photoMemory: LocalPhotoMemory;
+  private readonly syncClock: SyncClock | null;
+  private readonly seen: SyncSeen;
+  /** "path/doc" -> this phone's own write in flight: the wall time it was sent and the stamps it carried, until its
+   * echo (a copy with those stamps or newer) is read back, which bounds the clock's offset from above. */
+  private readonly ownWrites = new Map<string, { sent: number; ts: ReadonlyMap<string, number> }>();
 
   constructor(
     private readonly db: RecipeDatabase,
@@ -109,9 +119,13 @@ export class FirestoreSyncService implements SyncService {
       family?: StateFlow<string | null>;
       /** Whether the person's OWN collections sync (their pack). */
       personal?: StateFlow<boolean>;
+      /** SY-1: the app's sync clock (DataContainer.syncClock), fed with what the server says. */
+      syncClock?: SyncClock;
     } = {},
   ) {
     this.clock = o.clock ?? (() => Date.now());
+    this.syncClock = o.syncClock ?? null;
+    this.seen = new SyncSeen(db);
     this.scheduler = o.scheduler ?? NoSyncScheduler;
     this.photoMemory = o.photoMemory ?? new LocalPhotoMemory(null, null);
     this.store = new LocalSyncStore(db);
@@ -447,13 +461,29 @@ export class FirestoreSyncService implements SyncService {
             const table = SyncCollections.fromPath(collection);
             const rowBefore = table === null ? null : this.store.row(table, docId);
             let merged: StampedDoc;
+            const flight = `${collection}/${docId}`;
+            const sent = this.syncClock?.wallNow() ?? null;
             try {
-              merged = await r.push(collection, docId, local);
+              const hooks = (pushed: StampedDoc): PushHooks => ({
+                onWrite: () => {
+                  if (sent === null) return;
+                  // An echo later than the clock's window is not used anyway: forget writes never read back.
+                  for (const [k, w] of this.ownWrites) if (sent - w.sent > SyncClockLimits.ECHO_WINDOW_MS) this.ownWrites.delete(k);
+                  this.ownWrites.set(flight, { sent, ts: pushed.ts });
+                },
+              });
+              merged = await r.push(collection, docId, local, hooks(local));
               // The push revived a document someone deleted (an edit newer than the delete). The delete cleared its
-              // content on the server, so the rest of it comes from this phone's row (privacy, 2026-12-02).
+              // content on the server, so the rest of it comes from this phone's row (privacy, 2026-12-02). It goes at
+              // the revive's own stamp (the edit's, already made by the sync clock): no new stamp is needed, and equal
+              // stamps carry equal values for the fields the edit touched.
               const at = rowBefore !== null && !rowBefore.deleted ? FirestoreSyncService.revivedAt(local, merged) : null;
-              if (at !== null) merged = await r.push(collection, docId, StampedDocs.stamped(SyncMappers.withoutLocalPhoto(collection, fieldsWithout(rowBefore!.fields, SyncMappers.PHOTO_REF)), at));
+              if (at !== null) {
+                const whole = StampedDocs.stamped(SyncMappers.withoutLocalPhoto(collection, fieldsWithout(rowBefore!.fields, SyncMappers.PHOTO_REF)), at);
+                merged = await r.push(collection, docId, whole, hooks(whole));
+              }
             } catch (e) {
+              this.ownWrites.delete(flight);
               this.problem = this.problemFor(r, e, 'push');
               if (!r.isNonTransient(e)) return false; // will retry
               parked.add(key);
@@ -568,6 +598,7 @@ export class FirestoreSyncService implements SyncService {
   /** applyRemote for a whole snapshot, APPLY_BATCH documents to a transaction. A batch that fails is applied one
    * document at a time; the first failure is returned. */
   private applyAll(collectionPath: string, docs: readonly RemoteDoc[]): unknown {
+    this.feedClock(collectionPath, docs);
     let failed: unknown = null;
     for (let i = 0; i < docs.length; i += APPLY_BATCH) {
       const batch = docs.slice(i, i + APPLY_BATCH);
@@ -588,6 +619,27 @@ export class FirestoreSyncService implements SyncService {
     return failed;
   }
 
+  /** SY-1: each document's `_m` is the server's time at its last write. Read now, it says this phone's clock is at least
+   * that far on; this phone's own write read back also says at most how far (see SyncClock). */
+  private feedClock(collectionPath: string, docs: readonly RemoteDoc[]): void {
+    const clock = this.syncClock;
+    if (clock === null) return;
+    const received = clock.wallNow();
+    for (const d of docs) {
+      if (d.modifiedMicros === null) continue;
+      const m = d.modifiedMicros / 1000;
+      const key = `${collectionPath}/${d.id}`;
+      const own = this.ownWrites.get(key);
+      // Only a copy holding this phone's stamps (or newer) is that write's echo: an older copy (a cache) is not.
+      if (own !== undefined && [...own.ts].every(([f, t]) => StampedDocs.tsOf(d.doc, f) >= t)) {
+        this.ownWrites.delete(key);
+        clock.sawOwnWrite(m, own.sent, received);
+      } else {
+        clock.sawServerTime(m, received);
+      }
+    }
+  }
+
   /** Read, merge and write as one step: a local edit can't land between the read and the write. */
   private applyInTransaction(collectionPath: string, docId: string, remoteDoc: StampedDoc): void {
     const c = SyncCollections.fromPath(collectionPath);
@@ -604,6 +656,9 @@ export class FirestoreSyncService implements SyncService {
     if (owner === null) return;
     // A copy read earlier can come up after a newer one: a document's latest change only ever moves forward.
     const change = StampedDocs.lastChange(remoteDoc);
+    // SY-1: the next local edit of this document is stamped after this (sync_seen), and the clock hears of it.
+    this.seen.note(collectionPath, docId, change);
+    this.syncClock?.observe(change);
     const key = `${collectionPath}/${docId}`;
     if (change < (this.newest.get(key) ?? 0)) return;
     this.newest.set(key, change);
@@ -791,6 +846,7 @@ export class FirestoreSyncService implements SyncService {
     this.cursors.forgetAll();
     return this.drainLock.withLock(() => {
       this.newest.clear();
+      this.ownWrites.clear();
       return block();
     });
   }

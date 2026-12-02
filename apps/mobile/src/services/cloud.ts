@@ -10,6 +10,7 @@ import {
   type BoxTidySource,
   type FamilyBoxItem,
   FamilyBox,
+  FamilyDeltaCursors,
   type Family,
   type StateFlow,
   FamilyPhotos,
@@ -207,6 +208,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     // family's sync for someone without a pack of their own.
     family: data.familyRoute.active,
     personal: gate.personalAllowed,
+    // SY-1: what the server says about time (`_m`, stamps) corrects the clock every local edit is stamped with.
+    syncClock: data.syncClock,
   });
   gate.start();
   const uid = (): string | null => auth.signedInUser.value?.uid ?? null;
@@ -272,7 +275,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   };
   const groupsRemote = firestoreGroupsRemote();
   const groups = new GroupsRepository(auth, () => groupsRemote, new FileGroupsCache(expoFiles, files), data.syncOutbox, data.clock);
-  const family = new FamilyService(firestoreFamilyRemote(), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
+  const family = new FamilyService(firestoreFamilyRemote(undefined, new FamilyDeltaCursors(data.settings)), auth, data.familyRoute, new FamilyTables(data.db), data.recipes, data.plan, data.grocery, {
     // A family that syncs opens sync for a member without a pack of their own (only the family's plan and list).
     onFamilySyncs: (on) => gate.setFamilySyncs(on),
     // The plan's recipe snapshots carry the whole recipe and its Tidy up flags, so Save a copy keeps them (2026-12-02).
@@ -325,7 +328,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
   startAdvancedAccountSync(auth, data.settings);
   // Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): the stores follow the account too.
-  startStoreBookSync(auth, storeBook());
+  startStoreBookSync(auth, storeBook(), data.syncClock.clock); // per-field stamps too (SY-1)
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
   familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.

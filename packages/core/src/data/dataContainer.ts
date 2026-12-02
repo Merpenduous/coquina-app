@@ -19,6 +19,8 @@ import { FamilyPantryRepository, PantryPlaces } from '../pantry/familyPantry';
 import { TidyRepository } from './tidyRepository';
 import { TidyStore } from './tidyStore';
 import { RecipeTidyMarks } from './recipeTidyMarks';
+import { SyncClock } from '../sync/syncClock';
+import { SyncSeen, syncStamper } from './syncSeen';
 
 /** Where the app's files are (AppPaths): the settings file is `<filesDir>/datastore/settings.preferences_pb`. */
 export interface DataPaths {
@@ -26,7 +28,12 @@ export interface DataPaths {
 }
 
 export class DataContainer {
+  /** The time every local write is stamped with: syncClock.tick unless a fixed clock was given (tests). */
   readonly clock: Clock;
+  /** SY-1: the hybrid logical clock behind sync stamps (sync/syncClock.ts). Sync feeds it what the server says. */
+  readonly syncClock: SyncClock;
+  /** SY-1: the newest stamp known per synced document, so an edit is stamped after it (data/syncSeen.ts). */
+  readonly syncSeen: SyncSeen;
   readonly auth: AuthService;
   readonly syncOutbox: SyncOutboxWriter;
   readonly recipes: RecipeRepository;
@@ -52,6 +59,8 @@ export class DataContainer {
     readonly settings: SettingsStore,
     o: {
       clock?: Clock;
+      /** The sync clock; made over the device clock (or over clock, when that is given) when left out. */
+      syncClock?: SyncClock;
       auth?: AuthService;
       /** Signed in, the account's own recipes are pulled before seeding; false = the server couldn't be asked, so
        * nothing is seeded yet. Null = true (no sync). */
@@ -64,10 +73,21 @@ export class DataContainer {
   ) {
     this.tidyStore = o.tidyStore ?? new TidyStore(null, null);
     this.familyRoute = o.familyRoute ?? new FamilyRoute();
-    this.clock = o.clock ?? (() => Date.now());
+    // SY-1: stamps were the bare device clock (Date.now), so a phone with a wrong clock silently lost or pinned edits.
+    // A fixed clock (tests) is kept as it is; the sync clock then only adds the per-document rule.
+    const fixed = o.clock;
+    this.syncClock = o.syncClock ?? (fixed !== undefined ? new SyncClock({ wall: fixed }) : SyncClock.device());
+    this.clock = fixed ?? this.syncClock.clock;
+    this.syncSeen = new SyncSeen(db);
     this.auth = o.auth ?? new FakeAuthService();
     this.accountPulledForSeeding = o.accountPulledForSeeding ?? null;
-    this.syncOutbox = new SyncOutboxWriter(db, () => this.auth.signedInUser.value?.uid ?? null, this.clock, () => this.familyRoute.active.value);
+    this.syncOutbox = new SyncOutboxWriter(
+      db,
+      () => this.auth.signedInUser.value?.uid ?? null,
+      this.clock,
+      () => this.familyRoute.active.value,
+      syncStamper(this.syncSeen, this.syncClock),
+    );
     this.recipes = new RecipeRepository(db, this.clock, this.syncOutbox);
     this.pantry = new PantryRepository(db, this.clock, this.syncOutbox);
     this.familyPantry = new FamilyPantryRepository(db, this.clock, () => this.pantryPlaces.familyId.value);
