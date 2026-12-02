@@ -10,6 +10,10 @@
 // A round is about 15 (FoodCourtRound: 15, or up to 18 to finish the last few), then "Rate a few more". No stars are
 // set and the recipe isn't changed. Summaries use only what the phone already has (no AI call). Opened from Rate,
 // beside the sort on the Recipes tab.
+// Todd (2026-12-02): "on rate - those aren't doing 'sounds good' to add to suggestions for the week, they are just
+// adding to 'sounds good' in general." Right: a thumbs up never puts anything on a day. It is a general "I'd be
+// interested" list (the vote, and in a family the family's Sounds good, which waits until someone puts it on a day).
+// Plan my meals can draw on it ("Include Sounds good recipes", core plan/soundsGood.ts). The words below say so.
 //
 // Todd (2026-12-02): "make sure rate fits everything on one page, and intermittently throws in recipes that don't have
 // photos, but rarely". So no scrolling: the card takes the room left between a one-line note at the top and the
@@ -127,7 +131,8 @@ export function FoodCourtScreen({
         // One screen, no scrolling (Todd, 2026-12-02): the card flexes to whatever is left over.
         <View style={[styles.body, { paddingBottom: BOTTOM_ROOM }]}>
           {/* Todd (2026-12-01): "put something that says you're only saying if you'd be interested for you, not doing
-              anything to the recipe". One line; the rest (what a thumbs up does in a family) is behind "Why?". */}
+              anything to the recipe". One line; the rest is behind the chevron. Todd (2026-12-02, #160): Sounds good is a general
+              list, not this week's plan, and Plan my meals can include them. */}
           <Pressable
             onPress={() => setWhy((w) => !w)}
             accessibilityRole="button"
@@ -144,10 +149,10 @@ export function FoodCourtScreen({
           </Pressable>
           {why && (
             <Text style={[styles.limit, { color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }]} maxFontSizeMultiplier={1.4}>
-              Pick the recipes that sound good to make.{' '}
+              Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe.{' '}
               {inFamily
-                ? 'Thumbs up adds it to your family’s Sounds good list on the Plan tab. Thumbs down stays private.'
-                : 'Nobody else sees your answers. Join or start a family (Groups) and your thumbs up goes on the family’s Sounds good list.'}
+                ? 'Your family sees your Sounds good on the Plan tab. Thumbs down stays private. Plan my meals can include Sounds good recipes when you plan a week or month.'
+                : 'Nobody else sees your answers. Plan my meals can include Sounds good recipes when you plan a week or month.'}
             </Text>
           )}
           {card === null ? (

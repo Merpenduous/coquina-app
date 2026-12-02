@@ -133,4 +133,10 @@ test('views emit once per change; clamps and slot lists', () => {
   expect(s.fillSlots.value).toEqual(['BREAKFAST', 'SNACK']);
   expect(fillSlotsOf(' LUNCH ,x')).toEqual(['LUNCH']);
   expect(fillSlotsOf('')).toEqual(['DINNER']);
+  // Todd (2026-12-02): Plan my meals' "Include Sounds good recipes" is on until turned off, and stays as set.
+  expect(s.fillSoundsGood.value).toBe(true);
+  s.setFillSoundsGood(false);
+  expect(s.fillSoundsGood.value).toBe(false);
+  s.setFillSoundsGood(true);
+  expect(s.fillSoundsGood.value).toBe(true);
 });

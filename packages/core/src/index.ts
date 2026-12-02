@@ -47,6 +47,7 @@ export * from './search/recipeSearch';
 export * from './kotlin/random';
 export * from './model/plan';
 export * from './plan/weekFill';
+export * from './plan/soundsGood';
 export * from './pantry/whatCanIMake';
 export * from './pantry/haveEverything';
 export * from './pantry/pantryScreen';
