@@ -16,6 +16,7 @@ import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
 import { FileText, type FilePort } from '../data/filePort';
 import type { Family } from './family';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
+import { SharedMarkKeys, type PersonalMarks } from './sharedMarks';
 
 /** One family recipe in the titles list. */
 export interface BoxEntry {
@@ -114,6 +115,8 @@ export interface FetchedFamilyRecipe {
   readonly fields: Readonly<Record<string, unknown>>;
   readonly photoJpeg: Uint8Array | null;
   readonly addedBy: string | null;
+  /** Tidy up's flags on it (familyBoxRecipe, 2026-12-02); absent from an older server. */
+  readonly tidy?: TidyRecord | null;
 }
 
 export interface FamilyBoxRemote {
@@ -255,7 +258,8 @@ export const FamilyBoxLists = {
     }
   },
 
-  /** The pulled copy: a new recipe of the person's own, none of anyone's marks. */
+  /** The pulled copy: a new recipe of the person's own, none of anyone's marks. Everything else is kept as it stands
+   * (Todd, 2026-12-02: "keep original, keep changes"): the original steps and the simplified ones, every edit. */
   pulledCopy(r: Recipe, photo: string | null): Recipe {
     return copyRecipe(r, {
       id: '',
@@ -325,6 +329,9 @@ export interface FamilyBoxDeps {
   readonly now?: () => number;
   /** Saves a pulled photo on this phone; returns the photo to set on the recipe (null = none). */
   readonly savePhoto?: (jpeg: Uint8Array) => Promise<string | null>;
+  /** Tidy up's flags given to a copy in the person's own box (Todd, 2026-12-02: "pulls into or from your own box should
+   * pull flags and everything as-is"): merged into the recipe's own and synced (RecipeTidyMarks.adopt). */
+  readonly adoptTidy?: (id: string, tidy: TidyRecord) => void;
   readonly pendingMoves?: PendingMoves;
   /** A photo that is only on this phone, as a JPEG small enough to send (null when it can't be read). */
   readonly encodePhoto?: (photo: string) => Promise<Uint8Array | null>;
@@ -588,10 +595,12 @@ export class FamilyBox {
   /** Copy to > Family box from somewhere that isn't the person's own box (a group's recipe): the same addToFamilyBox
    * call as Add, so the server's duplicate check and the owner's approval apply. Only a web photo comes along. */
   /** [from]: the box recipe it is copied from (another family or friend group box), so the server copies its photo. */
-  async addCopy(r: Recipe, from: { familyId: string; id: string } | null = null): Promise<AddOutcome> {
+  /** [tidy]: the flags it has where it is now (2026-12-02), so the copy is done for the same tools. */
+  async addCopy(r: Recipe, from: { familyId: string; id: string } | null = null, tidy: TidyRecord | null = null): Promise<AddOutcome> {
     const fid = this.fid();
     const clean = { ...FamilyBoxLists.pulledCopy(r, null), id: r.id };
-    const res = await this.d.remote.add(fid, [{ fields: FamilyBoxLists.fieldsOf(clean), photoRef: null, move: false, ...(from !== null && from.familyId !== fid ? { fromBox: from } : {}) }]);
+    const t = TidyRecords.clean(tidy);
+    const res = await this.d.remote.add(fid, [{ fields: FamilyBoxLists.fieldsOf(clean), photoRef: null, move: false, ...(from !== null && from.familyId !== fid ? { fromBox: from } : {}), ...(t !== null ? { tidy: TidyRecords.toJson(t) } : {}) }]);
     const out = res[0]?.outcome ?? 'invalid';
     if (out === 'pending') void this.refreshPending();
     return out;
@@ -680,14 +689,22 @@ export class FamilyBox {
 
   /** One family recipe, to look at before pulling it. */
   async open(item: FamilyBoxItem): Promise<Recipe> {
+    return (await this.openWithTidy(item)).recipe;
+  }
+
+  /** One family recipe with its Tidy up flags (so Copy to can carry them to another box). */
+  async openWithTidy(item: FamilyBoxItem): Promise<{ recipe: Recipe; tidy: TidyRecord | null }> {
     const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, false);
     const r = FamilyBoxLists.decode(item.entry.i, got.fields);
     if (r === null) throw new Error("That recipe couldn't be read.");
-    return r;
+    return { recipe: r, tidy: TidyRecords.clean(got.tidy ?? null) };
   }
 
-  /** Pull: a copy of a family recipe (and its photo) as a new recipe of the person's own. */
-  async pull(item: FamilyBoxItem): Promise<Recipe> {
+  /** Pull: a copy of a family recipe (and its photo) as a new recipe of the person's own, exactly as it stands (Todd,
+   * 2026-12-02: "pull flags and everything as-is (keep original, keep changes)"): every field, the original steps
+   * beside the simplified ones, and its Tidy up flags. [marks]: the person's own stars, face, heart and notes on the
+   * family's copy (SharedMarks), which become the copy's own, as a group recipe's do. Nobody else's marks come along. */
+  async pull(item: FamilyBoxItem, marks: PersonalMarks | null = null): Promise<Recipe> {
     const got = await this.d.remote.fetchRecipe(this.fid(), item.entry.i, item.entry.ph);
     const r = FamilyBoxLists.decode(item.entry.i, got.fields);
     if (r === null) throw new Error("That recipe couldn't be read.");
@@ -699,12 +716,17 @@ export class FamilyBox {
         photo = null;
       }
     }
-    return this.d.recipes.save(FamilyBoxLists.pulledCopy(r, photo));
+    const copy = FamilyBoxLists.pulledCopy(r, photo);
+    const saved = this.d.recipes.save(marks === null ? copy : SharedMarkKeys.apply(copy, marks));
+    const tidy = TidyRecords.clean(got.tidy ?? null);
+    if (tidy !== null) this.d.adoptTidy?.(saved.id, tidy);
+    return saved;
   }
 
   /** Leaving: every family recipe the person doesn't already have, copied into their box (no photos: a few hundred
-   * photo downloads at once would be slow and use the free download allowance). Returns how many were copied. */
-  async copyAll(onProgress?: (copied: number) => void): Promise<number> {
+   * photo downloads at once would be slow and use the free download allowance). Returns how many were copied. Each
+   * copy is the recipe as it stands, with its Tidy up flags and the person's own marks on it ([marksOf], by box id). */
+  async copyAll(onProgress?: (copied: number) => void, marksOf?: (boxId: string) => PersonalMarks | null): Promise<number> {
     const fid = this.fid();
     const have = new Set(this.d.recipes.all().map(FamilyBoxLists.fingerprint));
     let after: string | null = null;
@@ -712,16 +734,27 @@ export class FamilyBox {
     do {
       const page = await this.d.remote.exportPage(fid, after);
       const fresh: Recipe[] = [];
+      const flags: [string, TidyRecord][] = [];
       for (const x of page.recipes) {
         const r = FamilyBoxLists.decode(x.id, x.fields);
         if (r === null) continue;
         const fp = FamilyBoxLists.fingerprint(r);
         if (have.has(fp)) continue;
         have.add(fp);
-        fresh.push({ ...FamilyBoxLists.pulledCopy(r, null), id: newId() });
+        const marks = marksOf?.(x.id) ?? null;
+        const copy = { ...FamilyBoxLists.pulledCopy(r, null), id: newId() };
+        fresh.push(marks === null ? copy : SharedMarkKeys.apply(copy, marks));
+        const tidy = TidyRecords.clean(x.tidy ?? null);
+        if (tidy !== null) flags.push([copy.id, tidy]);
       }
       // One transaction a page: 951 recipes are 5 writes to the box, not 951.
-      if (fresh.length > 0) this.d.recipes.addNew(fresh, (this.d.now ?? Date.now)());
+      if (fresh.length > 0) {
+        const run = this.d.transaction ?? (<R>(b: () => R): R => b());
+        run(() => {
+          this.d.recipes.addNew(fresh, (this.d.now ?? Date.now)());
+          for (const [id, t] of flags) this.d.adoptTidy?.(id, t);
+        });
+      }
       copied += fresh.length;
       onProgress?.(copied);
       after = page.next;

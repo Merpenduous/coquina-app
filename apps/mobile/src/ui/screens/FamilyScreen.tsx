@@ -23,6 +23,8 @@ import {
   type FamilyService,
   type GroupsRepository,
   type SettingsStore,
+  SharedMarkKeys,
+  type SharedMarks,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
@@ -39,8 +41,10 @@ const firstName = (name: string): string => name.trim().split(/\s+/)[0] || name;
 
 const FAMILY_NEEDS_PACK ='Your family shares one plan and one grocery list once anyone in it has an Advanced features pack. Until then everyone keeps their own.';
 
-export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups, startAtFamily = false, onBack }: {
+export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, groups: _groups, startAtFamily = false, onBack }: {
   family: FamilyService; auth: AuthService; notify?: { devices: FamilyNotifyDevices; settings: SettingsStore }; familyBox?: FamilyBox;
+  /** Your own marks on family recipes: Copy, then leave keeps them on your copies (2026-12-02). */
+  sharedMarks?: SharedMarks;
   /** People in your groups can be invited to the family from inside the app (2026-12-01). */
   groups?: GroupsRepository;
   /** Todd (2026-12-01): opened by tapping the family on the Groups tab, so it starts at the family's name: no list of
@@ -279,7 +283,9 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
                               text: 'Copy, then leave',
                               onPress: () =>
                                 void act(async () => {
-                                  const n = await familyBox.copyAll((k) => setMessage(`Copying… ${k} so far`));
+                                  // Each copy as it stands, with its Tidy up flags and your own marks on it (2026-12-02).
+                                  const fid = familyBox.familyId ?? '';
+                                  const n = await familyBox.copyAll((k) => setMessage(`Copying… ${k} so far`), (id) => sharedMarks?.marks.value.get(SharedMarkKeys.family(fid, id)) ?? null);
                                   await family.leave(f.id);
                                   setMessage(`Copied ${n} ${n === 1 ? 'recipe' : 'recipes'} into your box, and left the family.`);
                                 }),

@@ -102,7 +102,8 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
           jpeg = null;
         }
       }
-      return { fields: r as Record<string, unknown>, photoJpeg: jpeg, addedBy: typeof d['addedBy'] === 'string' ? d['addedBy'] : null };
+      // Its Tidy up flags (2026-12-02), so a copy carries them; an older server sends none.
+      return { fields: r as Record<string, unknown>, photoJpeg: jpeg, addedBy: typeof d['addedBy'] === 'string' ? d['addedBy'] : null, tidy: TidyRecords.parse(d['tidy']) };
     },
 
     async exportPage(familyId, after) {

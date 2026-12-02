@@ -3,7 +3,10 @@
 // (the family box's own rule: same title and source address, else same title and ingredient names) is skipped, and
 // says so. The family box goes through the same addToFamilyBox call as Add, so the owner still approves what a member
 // sends. A group gets a copy shared by you, with only a web photo (as when you share your own recipe).
-import { FamilyBoxLists, MutableStateFlow, newId, type AddOutcome, type DataContainer, type FamilyBox, type Group, type GroupsRepository, type Recipe } from '@coquina/core';
+// Todd (2026-12-02): "pulls into or from your own box should pull flags and everything as-is (keep original, keep
+// changes)": every copy is the recipe as it stands (every field, the original steps beside the simplified ones) and
+// brings its Tidy up flags, in every direction. Anyone's own marks stay theirs.
+import { FamilyBoxLists, MutableStateFlow, newId, type AddOutcome, type DataContainer, type FamilyBox, type Group, type GroupsRepository, type Recipe, type TidyRecord } from '@coquina/core';
 import { useStateFlow } from '../hooks';
 import type { PickOption } from '../faces';
 import { friendGroupsNow, type FriendGroup } from '../../services/friendGroups';
@@ -74,11 +77,14 @@ export async function copyRecipeTo(
     own: boolean;
     /** A family or friend group box recipe being copied: where it is, so its photo comes along to another box. */
     from?: { familyId: string; id: string };
+    /** Its Tidy up flags where it is now (a shared box's or a group's copy); an own recipe's are read from this phone. */
+    tidy?: TidyRecord | null;
     toMine?: () => Promise<Recipe>;
     onOpenOwn?: (id: string) => void;
   },
 ): Promise<string> {
   const fp = FamilyBoxLists.fingerprint(o.recipe);
+  const tidy = o.own ? o.data.tidyMarks.get(o.recipe.id) : (o.tidy ?? null);
   try {
     if (key === MINE) {
       if (o.data.recipes.all().some((r) => FamilyBoxLists.fingerprint(r) === fp)) return 'My box already has this recipe, so it was skipped.';
@@ -97,7 +103,7 @@ export async function copyRecipeTo(
         const s = await box.add([o.recipe.id]);
         return familyOutcomeText(s.added > 0 ? 'added' : s.updated > 0 ? 'updated' : s.pending > 0 ? 'pending' : s.duplicates.length > 0 ? 'duplicate' : 'invalid', where);
       }
-      return familyOutcomeText(await box.addCopy(o.recipe, o.from ?? null), where);
+      return familyOutcomeText(await box.addCopy(o.recipe, o.from ?? null, tidy), where);
     }
     if (key.startsWith(GROUP) && o.groups !== null) {
       const gid = key.slice(GROUP.length);
@@ -106,7 +112,7 @@ export async function copyRecipeTo(
       // Your own recipe already shared there is shared again (an update), not a duplicate.
       if (there.some((g) => !(o.own && g.recipe.id === o.recipe.id) && FamilyBoxLists.fingerprint(g.recipe) === fp)) return `${name} already has this recipe, so it was skipped.`;
       const copy = o.own ? o.recipe : { ...FamilyBoxLists.pulledCopy(o.recipe, null), id: newId() };
-      const res = await o.groups.shareRecipe(gid, copy);
+      const res = await o.groups.shareRecipe(gid, copy, tidy);
       if (res.kind === 'Ok') return `Copied to ${name}.`;
       return res.kind === 'Failed' ? res.message : 'Sign in (Settings) to use groups.';
     }

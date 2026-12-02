@@ -9,6 +9,8 @@ import { kotlinIsBlank } from '../kotlin/strings';
 import { recipe, type Recipe } from '../model/models';
 import { step } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
+import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
+import { FamilyBoxLists } from './familyBox';
 
 /** The Family switch. On since 1.0.31. False hides every way in, and nothing family-related runs. */
 export const FAMILY_ENABLED = true;
@@ -159,6 +161,11 @@ export interface FamilyRecipe {
   readonly totalMinutes: number | null;
   readonly sharedBy: string | null;
   readonly sharedAt: number;
+  /** The whole recipe as it stood when shared (Todd, 2026-12-02: a copy carries "flags and everything as-is"), JSON
+   * text {at, fields, tidy?}: every recipe field but anyone's own marks, and its Tidy up flags. One string, so a
+   * merge write by an app that doesn't know it can't leave half of an old one behind; it counts only while its `at` is
+   * the snapshot's sharedAt (an older app or the website sharing again without it makes it stale). Null = none. */
+  readonly copy: string | null;
 }
 
 export const familyRecipe = (id: string, title: string, f: Partial<Omit<FamilyRecipe, 'id' | 'title'>> = {}): FamilyRecipe => ({
@@ -174,14 +181,16 @@ export const familyRecipe = (id: string, title: string, f: Partial<Omit<FamilyRe
   totalMinutes: f.totalMinutes ?? null,
   sharedBy: f.sharedBy ?? null,
   sharedAt: f.sharedAt ?? 0,
+  copy: f.copy ?? null,
 });
 
 const webPhoto = (photo: string | null): string | null =>
   photo !== null && (photo.startsWith('https://') || photo.startsWith('http://')) ? photo : null;
 
 export const FamilyRecipes = {
-  /** From the adder's own recipe. A photo goes along only when it is a web address (a phone's file can't be shared). */
-  of: (r: Recipe, sharedBy: string, at: number): FamilyRecipe =>
+  /** From the adder's own recipe. A photo goes along only when it is a web address (a phone's file can't be shared).
+   * [tidy]: the recipe's Tidy up flags, kept in the whole copy with it. */
+  of: (r: Recipe, sharedBy: string, at: number, tidy: TidyRecord | null = null): FamilyRecipe =>
     familyRecipe(r.id, r.title, {
       ingredients: r.ingredients.map((i) => i.raw),
       steps: r.steps.map((x) => x.text),
@@ -193,7 +202,27 @@ export const FamilyRecipes = {
       totalMinutes: r.totalMinutes,
       sharedBy,
       sharedAt: at,
+      copy: FamilyRecipes.copyOf(r, at, tidy),
     }),
+
+  /** The `copy` text for [r] shared at [at]: its fields without anyone's marks (FamilyBoxLists.pulledCopy), and flags. */
+  copyOf(r: Recipe, at: number, tidy: TidyRecord | null): string {
+    const t = TidyRecords.clean(tidy);
+    return JSON.stringify({ at, fields: FamilyBoxLists.fieldsOf(FamilyBoxLists.pulledCopy(r, null)), ...(t !== null ? { tidy: TidyRecords.toJson(t) } : {}) });
+  },
+
+  /** The whole recipe and its flags from a snapshot's `copy`, when it is there and current (else null). */
+  whole(r: FamilyRecipe): { recipe: Recipe; tidy: TidyRecord | null } | null {
+    if (r.copy === null) return null;
+    try {
+      const c = JSON.parse(r.copy) as { at?: unknown; fields?: unknown; tidy?: unknown };
+      if (c.at !== r.sharedAt || c.fields === null || typeof c.fields !== 'object' || Array.isArray(c.fields)) return null;
+      const got = FamilyBoxLists.decode(r.id, c.fields as Record<string, unknown>);
+      return got === null ? null : { recipe: got, tidy: TidyRecords.parse(c.tidy) };
+    } catch {
+      return null;
+    }
+  },
 
   /** The Firestore doc (absent fields left out). */
   toDoc(r: FamilyRecipe): Record<string, unknown> {
@@ -206,6 +235,7 @@ export const FamilyRecipes = {
     if (r.totalMinutes !== null) out['totalMinutes'] = r.totalMinutes;
     if (r.sharedBy !== null) out['sharedBy'] = r.sharedBy;
     out['sharedAt'] = r.sharedAt;
+    if (r.copy !== null) out['copy'] = r.copy;
     return out;
   },
 
@@ -224,11 +254,14 @@ export const FamilyRecipes = {
       totalMinutes: n(d['totalMinutes']),
       sharedBy: s(d['sharedBy']),
       sharedAt: n(d['sharedAt']) ?? 0,
+      copy: s(d['copy']),
     });
   },
 
-  /** A recipe to show or cook (id kept, so the plan entry still points at it). "Save to my box" gives it a new id. */
+  /** A recipe to show or cook (id kept, so the plan entry still points at it). "Save to my box" gives it a new id.
+   * The whole copy when the snapshot has a current one; else what the snapshot's own fields say. */
   toRecipe: (r: FamilyRecipe): Recipe =>
+    FamilyRecipes.whole(r)?.recipe ??
     recipe(r.id, r.title, {
       photo: r.photoUrl,
       servings: r.servings,
