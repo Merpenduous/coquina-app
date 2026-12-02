@@ -10,7 +10,7 @@ import type { Closeable } from '../cooktogether/cookTogether';
 import { SyncMappers } from '../data/syncOutboxWriter';
 import { newId } from '../grocery/merger';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
-import { copyRecipe, MY_BOX, recipe as makeRecipe, type Recipe } from '../model/models';
+import { copyRecipe, COURSES, type Course, MY_BOX, recipe as makeRecipe, type Recipe } from '../model/models';
 import { ingredient } from '../model/units';
 import { fromFirestore, jsonToFirestoreValue } from '../sync/firestoreValues';
 import { FileText, type FilePort } from '../data/filePort';
@@ -32,6 +32,12 @@ export interface BoxEntry {
   readonly g?: readonly string[];
   /** When it was added (ms), for the Recent sort; null in an old index. */
   readonly a?: number | null;
+  /** Courses (BREAKFAST, LUNCH, DINNER, SNACKS) the recipe is saved with, for the Course chips. Absent in an old index. */
+  readonly c?: readonly Course[];
+  /** Ease rating (1-5), for the Ease chips. Absent in an old index. */
+  readonly e?: number | null;
+  /** The cook's own protein pick, for the Protein chips. */
+  readonly p?: string | null;
 }
 
 export interface FamilyBoxItem {
@@ -186,6 +192,9 @@ export const FamilyBoxLists = {
       by: typeof e['by'] === 'string' ? e['by'] : null,
       g: Array.isArray(e['g']) ? (e['g'] as unknown[]).filter((x): x is string => typeof x === 'string') : [],
       a: n(e['a']),
+      c: Array.isArray(e['c']) ? (e['c'] as unknown[]).filter((x): x is Course => typeof x === 'string' && (COURSES as readonly string[]).includes(x)) : [],
+      e: n(e['e']),
+      p: typeof e['p'] === 'string' && e['p'] !== '' ? e['p'] : null,
     };
   },
 
@@ -210,6 +219,11 @@ export const FamilyBoxLists = {
     const at = item.entry.a ?? 0;
     return makeRecipe(item.key, item.entry.t, {
       tags: item.entry.tg,
+      // Todd (2026-12-01): "the filter sheet says Show 951 recipes, I pick Course > Lunch and it says No recipes match"
+      // on the family/group box: the tile used to carry no courses or ease, so those chips matched nothing.
+      courses: item.entry.c ?? [],
+      easeRating: item.entry.e ?? null,
+      protein: item.entry.p ?? null,
       totalMinutes: item.entry.m,
       servings: item.entry.s,
       photoRef: item.entry.ph ? FamilyBoxLists.photoRefOf(item.entry.i) : null,

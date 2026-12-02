@@ -5,6 +5,7 @@ import { family, familyMember, type Family } from '../../src/family/family';
 import { FAMILY_ADD_BATCH, FamilyBox, FamilyBoxLists, type AddOutcome, type BoxEntry, type FamilyBoxRemote, type FetchedFamilyRecipe, type PendingFamilyRecipe } from '../../src/family/familyBox';
 import { MutableStateFlow } from '../../src/kotlin/stateFlow';
 import { recipe, type Recipe } from '../../src/model/models';
+import { RecipeFilters, type RecipeFilter, RecipeFinder, RecipeSearchIndex, RecipeSearchQueries } from '../../src/search/recipeSearch';
 import { IngredientParser } from '../../src/parse/parsing';
 import type { TidyRecord } from '../../src/tidy/tidyMarks';
 
@@ -13,7 +14,7 @@ const fam = (...uids: string[]): Family => family('f1', 'Clarks', uids.map((u) =
 const entry = (i: string, t: string, by: string | null): BoxEntry => ({ i, t, tg: [], m: null, s: null, ph: false, by });
 
 test('entryFrom, items (by title, with who added it), members', () => {
-  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob', g: [], a: null });
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', tg: ['x', 3], m: 30, ph: true, by: 'bob' })).toEqual({ i: 'a', t: 'Soup', tg: ['x'], m: 30, s: null, ph: true, by: 'bob', g: [], a: null, c: [], e: null, p: null });
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', g: ['onion', 2], a: 99 })).toMatchObject({ g: ['onion'], a: 99 });
   expect(FamilyBoxLists.entryFrom({ i: 'a', t: ' ' })).toBeNull();
   const es = [entry('1', 'zucchini', 'bob'), entry('2', 'Apple pie', 'gone'), entry('3', 'Mine', 'ann')];
@@ -358,4 +359,77 @@ test('photosOf asks 12 at a time and keeps what came back', async () => {
   expect(asked).toEqual([12, 2]);
   expect(got.size).toBe(13);
   expect(got.get('x0')).toEqual({ url: 'https://e.com/x0.jpg' });
+});
+
+// Todd (2026-12-01): on the Group button, "Show 951 recipes", then Course > Lunch gave "No recipes match".
+test('the Course and Ease chips find family-box recipes: saved courses (c) and course tags both count', () => {
+  const es: BoxEntry[] = [
+    { ...entry('1', 'Chili', 'ann'), c: ['LUNCH'], e: 5 },
+    { ...entry('2', 'Wrap', 'ann'), tg: ['Lunch Recipes'] },
+    { ...entry('3', 'Roast', 'ann'), c: ['DINNER'], e: 3 },
+    { ...entry('4', 'Old index entry', 'ann') },
+  ];
+  const tiles = FamilyBoxLists.items(es, fam('ann')).map((it) => FamilyBoxLists.tileRecipe(it));
+  const finder = new RecipeFinder(new RecipeSearchIndex());
+  const titles = (f: Parameters<typeof RecipeFilters.ease>[0] | null, course?: 'LUNCH' | 'DINNER') =>
+    finder.find(tiles, { ...RecipeSearchQueries.empty, filters: [course !== undefined ? RecipeFilters.byCourse(course) : RecipeFilters.ease(f!)] }).visible.map((r) => r.title).sort();
+  expect(titles(null, 'LUNCH')).toEqual(['Chili', 'Wrap']);
+  expect(titles(null, 'DINNER')).toEqual(['Roast']);
+  expect(titles('easy')).toEqual(['Chili']);
+});
+
+test('entryFrom keeps courses and ease, drops unknown courses', () => {
+  const e = FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup', c: ['LUNCH', 'BRUNCH', 5], e: 2 })!;
+  expect([e.c, e.e]).toEqual([['LUNCH'], 2]);
+  expect(FamilyBoxLists.entryFrom({ i: 'a', t: 'Soup' })!.c).toEqual([]);
+});
+
+test('the Lifestyle chip finds a family-box recipe by its diet tag', () => {
+  const es: BoxEntry[] = [{ ...entry('1', 'Bread', 'ann'), tg: ['Bread', 'Gluten-free'] }, { ...entry('2', 'Pie', 'ann'), tg: ['Dessert'] }];
+  const tiles = FamilyBoxLists.items(es, fam('ann')).map((it) => FamilyBoxLists.tileRecipe(it));
+  const finder = new RecipeFinder(new RecipeSearchIndex());
+  expect(finder.find(tiles, { ...RecipeSearchQueries.empty, filters: [RecipeFilters.diet('Gluten-free')] }).visible.map((r) => r.title)).toEqual(['Bread']);
+});
+
+// Todd (2026-12-01): "make Me, Family and Group views the exact same, you're literally just switching boxes".
+// One recipe seen three ways: in My box, in a family/friend box (the titles index, as functions/familyRecipes.js entryOf
+// writes it) and in a cooking-class group (the full recipe). Every filter must answer the same in all three.
+test('every filter gives the same answer for My box, a family box and a group box', () => {
+  const mk = (id: string, title: string, f: Partial<Recipe>): Recipe => recipe(id, title, f);
+  const mine: Recipe[] = [
+    mk('1', 'Chicken wrap', { courses: ['LUNCH'], easeRating: 5, protein: null, tags: ['Wraps', 'Gluten-free'], totalMinutes: 20, ingredients: [ing('chicken breast'), ing('tortilla')] }),
+    mk('2', 'Beef stew', { courses: ['DINNER'], easeRating: 2, tags: ['Dinner Recipes', 'Winter', 'Dairy-free'], prepMinutes: 20, cookMinutes: 90, ingredients: [ing('beef chuck'), ing('onion')] }),
+    mk('3', 'Tofu bowl', { courses: ['LUNCH', 'DINNER'], easeRating: 3, protein: 'Tofu', tags: ['Vegan'], totalMinutes: 45, ingredients: [ing('tofu'), ing('rice')] }),
+    mk('4', 'Toast', { tags: ['Breakfast'], ingredients: [ing('bread')] }),
+  ];
+  // As the server's entryOf writes the index entry.
+  const entryOf = (r: Recipe): BoxEntry => ({
+    i: r.id, t: r.title, by: 'ann', ph: false, s: r.servings,
+    tg: r.tags.slice(0, 24), c: [...r.courses], e: r.easeRating, p: r.protein,
+    m: r.totalMinutes ?? (r.prepMinutes !== null || r.cookMinutes !== null ? (r.prepMinutes ?? 0) + (r.cookMinutes ?? 0) : null),
+    g: [...new Set(r.ingredients.map((i) => i.name))].slice(0, 60), a: 1,
+  });
+  const family = FamilyBoxLists.items(mine.map(entryOf), fam('ann')).map((it) => FamilyBoxLists.tileRecipe(it));
+  const group = mine.map((r) => ({ ...r }));
+  const finder = new RecipeFinder(new RecipeSearchIndex());
+  const run = (list: Recipe[], filters: RecipeFilter[], text = ''): string[] =>
+    finder.find(list, { ...RecipeSearchQueries.empty, text, filters }).visible.map((r) => r.id).sort();
+  const cases = [
+    [RecipeFilters.byCourse('LUNCH')], [RecipeFilters.byCourse('DINNER')], [RecipeFilters.byCourse('BREAKFAST')],
+    [RecipeFilters.ease('easy')], [RecipeFilters.ease('medium')], [RecipeFilters.ease('effort')],
+    [RecipeFilters.time('quick')], [RecipeFilters.time('average')], [RecipeFilters.time('long')], [RecipeFilters.under30],
+    [RecipeFilters.protein('Chicken')], [RecipeFilters.protein('Beef')], [RecipeFilters.protein('Tofu')], [RecipeFilters.protein('Vegetarian')],
+    [RecipeFilters.diet('Gluten-free')], [RecipeFilters.diet('Vegan')], [RecipeFilters.diet('Dairy-free')],
+    [RecipeFilters.ingredient('onion')], [RecipeFilters.ingredient('rice')],
+    [RecipeFilters.tag('Winter')], [RecipeFilters.tag('Wraps')],
+    [RecipeFilters.byCourse('LUNCH'), RecipeFilters.ease('easy')],
+    [],
+  ];
+  for (const f of cases) {
+    const want = run(mine, f);
+    expect(run(family, f), f.map(RecipeFilters.toString).join('+')).toEqual(want);
+    expect(run(group, f)).toEqual(want);
+  }
+  expect(run(mine, [RecipeFilters.byCourse('LUNCH')])).toEqual(['1', '3']);
+  for (const text of ['stew', 'onion', 'wrap']) expect(run(family, [], text)).toEqual(run(mine, [], text));
 });
