@@ -6,7 +6,13 @@
 // required lazily and every call is wrapped, so this JS in a binary without it (build 1012 and older) does nothing.
 //
 // Providers:
-//   release builds   iPhone: App Attest, with DeviceCheck on devices that cannot attest. Android: Play Integrity.
+//   release builds   iPhone: App Attest ('appAttestWithDeviceCheckFallback': React Native Firebase uses DeviceCheck only
+//                    below iOS 14, which this app does not support, so in practice App Attest; an iPhone that cannot
+//                    attest simply gets no token). Android: Play Integrity.
+//
+// Never blocks the app: initializeAppCheck() returns at once and only warns if the provider cannot be set up, and when
+// a token cannot be fetched (no Play services, over the Play Integrity quota, App Attest unavailable, offline) the
+// Firebase SDKs still send the request, without a valid token. That is fine while nothing is enforced (below).
 //   __DEV__ builds   the debug provider (simulators, emulators, the dev client). Its token is
 //                    EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN when the build has one (EAS "development" environment only, never
 //                    production), else the SDK makes one and logs it: register it in the Firebase console
