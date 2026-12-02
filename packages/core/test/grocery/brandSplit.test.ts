@@ -1,0 +1,131 @@
+// Todd (2026-12-01): "could the scanner figure out Lawry's as the brand, and Seasoned Salt as the thing?"
+// The item's name is the product; the brand goes in its note, after the package size.
+import { describe, expect, test } from 'vitest';
+import { ScanWords, BarcodeNames, OpenFoodFactsLookup, RememberingLookup, nameFromLabel, scanBrand, scanIntoPantry, scanNote, scanItem, type BarcodeLookup } from '../../src/grocery/barcode';
+import { AiResponses } from '../../src/ai/functionsAiGateway';
+import { DataContainer } from '../../src/data/dataContainer';
+import { FileText, memoryFiles } from '../../src/data/filePort';
+import { PantryPackage } from '../../src/pantry/package';
+import { nodeSql } from '../data/nodeSql';
+
+const CODE = '0051000012616';
+const off = (product: Record<string, unknown>) =>
+  new OpenFoodFactsLookup(async () => ({ status: 200, text: async () => JSON.stringify({ status: 1, product }) }));
+const fresh = () => DataContainer.inMemory(nodeSql(), nodeSql());
+class Fixed implements BarcodeLookup {
+  constructor(private readonly p: { name: string; brand: string; package: PantryPackage | null } | null) {}
+  async lookup() {
+    return this.p;
+  }
+}
+
+describe('brand and product apart', () => {
+  test('Open Food Facts: the product is the name, the first brand is the brand', async () => {
+    expect(await off({ product_name: 'Seasoned Salt', brands: "Lawry's,Unilever" }).lookup(CODE)).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
+    // a name that starts with the brand loses it
+    expect(await off({ product_name: "Lawry's Seasoned Salt", brands: "Lawry's" }).lookup(CODE)).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
+    expect(await off({ product_name: 'Seasoned Salt' }).lookup(CODE)).toMatchObject({ name: 'Seasoned Salt', brand: '' });
+  });
+
+  test('Open Food Facts: no usable product name falls back to the brand alone as the name', async () => {
+    expect(await off({ brands: "Lawry's" }).lookup(CODE)).toMatchObject({ name: "Lawry's", brand: '' });
+    expect(await off({ product_name: CODE, brands: "Lawry's" }).lookup(CODE)).toMatchObject({ name: "Lawry's", brand: '' });
+    expect(await off({ product_name: '0041196010', brands: '12345' }).lookup(CODE)).toBeNull();
+  });
+
+  test('the note: size first, then the brand, never the brand twice', () => {
+    const pack = new PantryPackage(8, 'OZ');
+    expect(scanNote(null, "Lawry's", pack)).toBe(`${pack.label} · Lawry's`);
+    expect(scanNote(null, "Lawry's", null)).toBe("Lawry's");
+    expect(scanNote(null, '', pack)).toBe(pack.label);
+    expect(scanNote(null, '', null)).toBeNull();
+    const once = scanNote(null, "Lawry's", pack);
+    expect(scanNote(once, "Lawry's", pack)).toBe(once);
+    expect(scanNote(once, "LAWRY'S", null)).toBe(once);
+    expect(scanNote('opened', "Lawry's", null)).toBe("opened · Lawry's");
+  });
+
+  test('a pantry scan: name is the product, note holds the size and brand, a re-scan adds no second brand', async () => {
+    const data = fresh();
+    const lookup = new Fixed({ name: 'Seasoned Salt', brand: "Lawry's", package: new PantryPackage(8, 'OZ') });
+    const first = await scanIntoPantry(data, lookup, CODE);
+    expect(first).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
+    const item = data.pantry.all()[0]!;
+    expect(item.name).toBe('Seasoned Salt');
+    expect(item.note).toBe(`${new PantryPackage(8, 'OZ').label} · Lawry's`);
+    await scanIntoPantry(data, lookup, CODE);
+    expect(data.pantry.all()).toHaveLength(1);
+    expect(data.pantry.all()[0]!.note).toBe(item.note);
+  });
+
+  test('a spoken name is the name only: no brand', async () => {
+    const data = fresh();
+    const names = new BarcodeNames();
+    const r = await scanItem(data, new Fixed({ name: 'Seasoned Salt', brand: "Lawry's", package: null }), names, 'pantry', CODE, 'Salt');
+    expect(scanBrand(r)).toBe('');
+    expect(data.pantry.all()[0]!.note).toBeNull();
+  });
+
+  test('a label read with a brand: the name is the product, the brand in the note and remembered; an old server sends none', async () => {
+    const files = memoryFiles();
+    const path = BarcodeNames.pathIn('/files');
+    const names = new BarcodeNames(files, path);
+    const data = fresh();
+    const scan = await scanItem(data, new Fixed(null), names, 'pantry', CODE);
+    const named = nameFromLabel(data, names, CODE, scan, 'Seasoned Salt', null, "Lawry's");
+    expect(named).not.toBeNull();
+    expect(scanBrand(named!)).toBe("Lawry's");
+    expect(data.pantry.all()[0]).toMatchObject({ name: 'Seasoned Salt', note: "Lawry's" });
+    expect(new BarcodeNames(files, path).brandOf(CODE)).toBe("Lawry's");
+    const again = await new RememberingLookup(new BarcodeNames(files, path), new Fixed(null)).lookup(CODE);
+    expect(again).toMatchObject({ name: 'Seasoned Salt', brand: "Lawry's" });
+    // no brand (old server)
+    const data2 = fresh();
+    const n2 = new BarcodeNames();
+    const s2 = await scanItem(data2, new Fixed(null), n2, 'pantry', CODE);
+    expect(scanBrand(nameFromLabel(data2, n2, CODE, s2, 'Seasoned Salt')!)).toBe('');
+    expect(data2.pantry.all()[0]!.note).toBeNull();
+  });
+
+  test('the gateway passes the label brand on, and leaves it out when the server sends none', () => {
+    expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt', brand: " Lawry's " })).toMatchObject({ kind: 'Ok', text: 'Seasoned Salt', brand: "Lawry's" });
+    expect(AiResponses.toResult({ ok: true, text: 'Seasoned Salt' })).not.toHaveProperty('brand');
+  });
+
+  test('the memory file: old plain names still read, brands sit aside so an older app reads every name', () => {
+    const files = memoryFiles();
+    const path = BarcodeNames.pathIn('/files');
+    const names = new BarcodeNames(files, path);
+    names.remember(CODE, 'Seasoned Salt', "Lawry's");
+    names.remember('96385074', 'Ground cumin');
+    const raw = JSON.parse(FileText.read(files, path)!);
+    expect(raw[CODE]).toBe('Seasoned Salt'); // plain string, as before
+    expect(raw['_brands']).toEqual({ [CODE]: "Lawry's" });
+    const back = new BarcodeNames(files, path);
+    expect(back.nameOf(CODE)).toBe('Seasoned Salt');
+    expect(back.brandOf(CODE)).toBe("Lawry's");
+    expect(back.brandOf('96385074')).toBe('');
+    // a typed rename keeps the brand
+    back.remember(CODE, 'Seasoning Salt');
+    expect(back.brandOf(CODE)).toBe("Lawry's");
+  });
+
+  test('the memory file: an old file of plain strings, and a {name, brand} entry, both read', () => {
+    const files = memoryFiles();
+    const path = BarcodeNames.pathIn('/files');
+    const text = JSON.stringify({ [CODE]: 'Ground cumin', '96385074': { name: 'Seasoned Salt', brand: "Lawry's" } });
+    FileText.writeAtomic(files, path, text);
+    const names = new BarcodeNames(files, path);
+    expect(names.nameOf(CODE)).toBe('Ground cumin');
+    expect(names.brandOf(CODE)).toBe('');
+    expect(names.nameOf('96385074')).toBe('Seasoned Salt');
+    expect(names.brandOf('96385074')).toBe("Lawry's");
+  });
+
+  test('the label photo can be tried again: the words, and a focus moment before the shot', () => {
+    expect(ScanWords.tryAnother).toBe('Try another picture');
+    expect(ScanWords.holdStill).toBe('Hold still…');
+    expect(ScanWords.nothingRead).toContain("hand's width");
+    expect(ScanWords.focusMs).toBeGreaterThanOrEqual(400);
+  });
+});
