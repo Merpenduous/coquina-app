@@ -24,6 +24,7 @@ import {
   FamilyException,
   FamilyLinks,
   FamilyRecipes,
+  FamilyWishIds,
   FriendGroups,
   familyEquals,
   familySyncs,
@@ -410,12 +411,13 @@ export class FamilyService {
   }
 
   /** "Sounds good" on a recipe of the person's own (or a family-box recipe, by its family box id). Todd (2026-12-01):
-   * each member's tap is a vote, so a second tap by the same person on the same recipe adds nothing. */
+   * each member's tap is a vote, so a second tap by the same person on the same recipe adds nothing (whether or not it
+   * has been on the plan since: planning never takes it off, round 4). */
   async wish(recipe: Recipe): Promise<MealWish | null> {
     const f = this.familyFlow.value;
     const uid = this.uid ?? null;
     if (f === null || uid === null) return null;
-    const mine = this.wishesFlow.value.find((w) => w.recipeId === recipe.id && w.wishedBy === uid && w.plannedFor === null);
+    const mine = this.wishesFlow.value.find((w) => w.recipeId === recipe.id && w.wishedBy === uid);
     if (mine !== undefined) return mine;
     let name = '';
     for (const m of f.members) if (m.uid === uid) name = m.name;
@@ -425,13 +427,35 @@ export class FamilyService {
     return w;
   }
 
-  /** Puts a wish on epochDay (through the plan, so it lands in the family's plan) and marks it planned. */
+  /**
+   * Sounds good in a friend group (Todd, 2026-12-02: "sounds good filter by people in family or group"): Rate's thumbs
+   * up on a recipe of that group's box, by its box key, so the group's members see who said it. No snapshot (a friend
+   * group has no plan). One per person per recipe: the wish's id is made from both, and [known] (that group's wishes,
+   * when the caller has them) saves a write.
+   */
+  async wishIn(fid: string, recipe: { readonly id: string; readonly title: string }, name: string, known: readonly MealWish[] = []): Promise<MealWish | null> {
+    const uid = this.uid ?? null;
+    if (uid === null || recipe.id === '') return null;
+    const mine = known.find((w) => w.recipeId === recipe.id && w.wishedBy === uid);
+    if (mine !== undefined) return mine;
+    const w = mealWish(FamilyWishIds.of(uid, recipe.id), recipe.id, recipe.title, uid, { wishedByName: name, wishedAt: this.now() });
+    await this.remote.putWish(fid, w);
+    return w;
+  }
+
+  /** A family's or friend group's Sounds good, live (the Recipes filter on a friend group's box). */
+  listenWishesOf(fid: string, onWishes: (w: MealWish[]) => void): Closeable {
+    if (fid === this.listeningFamily) return this.wishesFlow.subscribe((w) => onWishes([...w]));
+    return this.remote.listenWishes(fid, onWishes);
+  }
+
+  /** Puts a wish on epochDay (through the plan, so it lands in the family's plan). The wish stays a Sounds good (Todd,
+   * round 4: planning never takes one off), so nothing is written to it. */
   async planWish(w: MealWish, epochDay: number, slot: MealSlot | null = null): Promise<PlanEntry | null> {
     const f = this.familyFlow.value;
     if (f === null) return null;
     const entry = planEntry(newId(), epochDay, 'RECIPE', w.title, { recipeId: w.recipeId, course: slot });
     this.plan.upsert(entry);
-    await this.remote.putWish(f.id, { ...w, plannedFor: epochDay, planEntryId: entry.id });
     return entry;
   }
 
@@ -451,14 +475,11 @@ export class FamilyService {
     return entry;
   }
 
-  /** Votes: every waiting wish for the same recipe goes on the day together (one plan entry). */
+  /** Votes: every wish for the same recipe goes on the day together (one plan entry); they all stay Sounds good. */
   async planWishes(ws: readonly MealWish[], epochDay: number, slot: MealSlot | null = null): Promise<void> {
-    const f = this.familyFlow.value;
     const first = ws[0];
-    if (f === null || first === undefined) return;
-    const entry = await this.planWish(first, epochDay, slot);
-    if (entry === null) return;
-    for (const w of ws.slice(1)) await this.remote.putWish(f.id, { ...w, plannedFor: epochDay, planEntryId: entry.id });
+    if (first === undefined) return;
+    await this.planWish(first, epochDay, slot);
   }
 
   async dropWish(w: MealWish): Promise<void> {

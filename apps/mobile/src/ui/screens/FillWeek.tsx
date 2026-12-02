@@ -10,9 +10,11 @@
 // first (core plan/soundsGood.ts: your Rate thumbs up on My box recipes, and the family's Sounds good: everyone's on the
 // family's plan, your own on yours), still kept to the meals, the dates, Mixed and never twice; the slider splits the
 // rest. Off, the planner picks exactly as before. Planning one doesn't take it off the Sounds good list (it is a
-// general list); it just isn't preferred again once it has been planned or cooked since its Sounds good.
+// general list).
+// Todd (2026-12-02, round 4): Sounds good stays until the person changes it, so the planner rotates (SoundsGood.order:
+// the ones not planned or cooked since their Sounds good first, then the least recently used), and "Whose Sounds good"
+// picks the people (on the family's plan everyone's, on your own plan yours, unless changed for this plan).
 import {
-  FOOD_COURT_MEMORY_DAYS,
   LocalDate,
   MEAL_SLOTS,
   MealSlots,
@@ -32,6 +34,9 @@ import {
   type PlanEntry,
   type Recipe,
   type WeekDraft,
+  type Family,
+  type SoundsGoodPerson,
+  SOUNDS_GOOD_ANYONE,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
@@ -48,8 +53,10 @@ const mondayOf = (epochDay: number): number => epochDay - ((((epochDay + 3) % 7)
 const NO_DAYS = new MutableStateFlow<readonly CourtDay[]>([]);
 const NO_WISHES = new MutableStateFlow<readonly MealWish[]>([]);
 const NO_ROUTE = new MutableStateFlow<string | null>(null);
-/** How far ahead a plan entry counts as "planned since its Sounds good". */
+const NO_FAMILY = new MutableStateFlow<Family | null>(null);
+/** How far back and ahead the plan is read to see when a Sounds good recipe was last planned (the rotation). */
 const AHEAD_DAYS = 366;
+const BACK_DAYS = 366;
 
 export function FillWeek({
   data,
@@ -83,7 +90,7 @@ export function FillWeek({
   const courtDays = useStateFlow(court?.days ?? NO_DAYS);
   const wishes = useStateFlow(family?.wishes ?? NO_WISHES);
   const routed = useStateFlow(family?.routed ?? NO_ROUTE);
-  const history = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today - FOOD_COURT_MEMORY_DAYS, today + AHEAD_DAYS, cb), [], [data, today]);
+  const history = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today - BACK_DAYS, today + AHEAD_DAYS, cb), [], [data, today]);
   const [range, setRangeState] = useState(() => ({ from: today, to: Math.max(today, weekStart + 6) }));
   const setRange = (from: number, to: number): void => {
     const f = Math.max(today, from);
@@ -98,12 +105,33 @@ export function FillWeek({
   ];
   const recipes = useMemo(() => data.recipes.all(), [data]);
   const cooked = useMemo(() => data.recipes.lastCooked(), [data]);
-  /** The Sounds good recipes still to try, best first: the family's (most votes first), then your Rate thumbs up. */
+  // Everyone who said Sounds good: you (Rate) and the family's (on your own plan too, if picked).
+  const marks = useMemo(
+    () => SoundsGood.merge(SoundsGood.fromWishes(wishes), SoundsGood.fromRate(courtDays, myUid)),
+    [wishes, courtDays, myUid],
+  );
+  const familyNow = useStateFlow(family?.family ?? NO_FAMILY);
+  const people = useMemo((): SoundsGoodPerson[] => {
+    const names = new Map<string, string>();
+    for (const w of wishes) if (w.wishedByName !== '') names.set(w.wishedBy, w.wishedByName);
+    for (const m of familyNow?.members ?? []) if (m.name.trim() !== '') names.set(m.uid, m.name);
+    const who = new Map(marks.map((m) => [m.recipeId, new Set(m.by ?? [])]));
+    return SoundsGood.people(who, myUid, names).filter((p) => p.uid !== SOUNDS_GOOD_ANYONE);
+  }, [wishes, familyNow, marks, myUid]);
+  // Whose Sounds good (for this plan only): null = the default, everyone's on the family's plan and yours on your own.
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const whose = useMemo((): ReadonlySet<string> | null => picked ?? (routed !== null || myUid === null ? null : new Set([myUid])), [picked, routed, myUid]);
+  const togglePerson = (uid: string): void => {
+    const now = new Set(whose ?? people.map((p) => p.uid));
+    if (now.has(uid)) now.delete(uid);
+    else now.add(uid);
+    setPicked(now);
+  };
+  /** The Sounds good recipes, in the planner's order: the people picked, the ones not planned or cooked since first. */
   const soundsGood = useMemo((): Recipe[] => {
-    const marks = SoundsGood.merge(SoundsGood.fromWishes(wishes, routed === null ? (myUid ?? '') : null), SoundsGood.fromRate(courtDays));
     const resolve = (id: string): Recipe | null => data.recipes.get(id) ?? family?.recipeFor(id) ?? null;
-    return SoundsGood.recipes(SoundsGood.stillToTry(marks, cooked, history), resolve);
-  }, [wishes, routed, myUid, courtDays, cooked, history, data, family]);
+    return SoundsGood.recipes(SoundsGood.order(SoundsGood.byPeople(marks, whose), cooked, history), resolve);
+  }, [marks, whose, cooked, history, data, family]);
   const soundsGoodIds = useMemo(() => new Set(soundsGood.map((r) => r.id)), [soundsGood]);
   const fresh = useMemo((): WeekDraft => {
     const openBySlot = new Map<MealSlot, number[]>(slots.map((s) => [s, WeekFill.openDays(range.from, today, entries, s, range.to)]));
@@ -156,14 +184,28 @@ export function FillWeek({
           <Text style={{ color: t.onSurface }}>Include Sounds good recipes</Text>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
             {soundsGood.length === 0
-              ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate (Recipes tab).'
+              ? marks.length === 0
+                ? 'Nothing on your Sounds good list yet. Give recipes a thumbs up in Rate (Recipes tab).'
+                : 'Nothing on the Sounds good list from the people picked.'
               : includeSoundsGood
-                ? `${soundsGood.length} to try. They go in first.`
-                : `${soundsGood.length} to try. Off: they're picked like any other recipe.`}
+                ? `${soundsGood.length} on the Sounds good list. They go in first, the ones not planned lately before the rest.`
+                : `${soundsGood.length} on the Sounds good list. Off: they're picked like any other recipe.`}
           </Text>
         </View>
         <Switch value={includeSoundsGood} onValueChange={(on) => data.settings.setFillSoundsGood(on)} accessibilityLabel="Include Sounds good recipes" />
       </View>
+      {/* Todd (2026-12-02): "sounds good filter by people in family or group", in Plan my week/month too. */}
+      {includeSoundsGood && people.length > 1 && (
+        <View style={{ gap: space.xs }}>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Whose Sounds good</Text>
+          <View style={styles.chips}>
+            <Chip label="Everyone" selected={whose === null || people.every((p) => whose.has(p.uid))} onPress={() => setPicked(null === whose || people.every((p) => whose.has(p.uid)) ? new Set(myUid === null ? [] : [myUid]) : new Set(people.map((p) => p.uid)))} />
+            {people.map((p) => (
+              <Chip key={p.uid} label={p.name} selected={whose === null || whose.has(p.uid)} onPress={() => togglePerson(p.uid)} />
+            ))}
+          </View>
+        </View>
+      )}
       {draft.picks.length === 0 ? (
         <Text style={{ color: t.onSurfaceVariant }}>{draft.openNights === 0 ? 'Every meal on those dates is planned already.' : 'No recipes fit those meals yet.'}</Text>
       ) : (

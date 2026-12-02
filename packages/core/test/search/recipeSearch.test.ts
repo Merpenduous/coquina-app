@@ -458,3 +458,35 @@ describe('Course filter finds recipes whose course is only a tag', () => {
   test('Dinner', () => expect(found('DINNER')).toEqual(['roast']));
   test('Snacks', () => expect(found('SNACKS')).toEqual(['dip', 'cookie']));
 });
+
+// Todd (2026-12-02): "sounds good filter by people in family or group": the Filters sheet's Sounds good section.
+describe('Sounds good filter', () => {
+  const a = recipe('a', 'Apple Pie');
+  const b = recipe('b', 'Beef Stew');
+  const c = recipe('c', 'Corn Soup');
+  const who = new Map([['a', new Set(['me'])], ['b', new Set(['sis', 'dad'])]]);
+  const ids = (r: { visible: readonly Recipe[] }): string[] => r.visible.map((x) => x.id);
+
+  test('a person: their Sounds good; several: any of them; Anyone: anybody\'s; with the other filters (AND)', () => {
+    const me = RecipeFilters.soundsGood('me', 'You');
+    expect(ids(finder.find([a, b, c], q({ filters: [me] }), who))).toEqual(['a']);
+    expect(ids(finder.find([a, b, c], q({ filters: [RecipeFilters.soundsGood('sis', 'Sis'), RecipeFilters.soundsGood('dad', 'Dad')] }), who))).toEqual(['b']);
+    expect(ids(finder.find([a, b, c], q({ filters: [me, RecipeFilters.soundsGood('dad', 'Dad')] }), who))).toEqual(['a', 'b']);
+    expect(ids(finder.find([a, b, c], q({ filters: [RecipeFilters.soundsGood('*', 'Anyone')] }), who))).toEqual(['a', 'b']);
+    expect(ids(finder.find([a, b, c], q({ text: 'stew', filters: [RecipeFilters.soundsGood('*', 'Anyone')] }), who))).toEqual(['b']);
+    // without who said it, nothing gets through; without the filter, everything
+    expect(ids(finder.find([a, b, c], q({ filters: [me] })))).toEqual([]);
+    expect(ids(finder.find([a, b, c], q(), who))).toEqual(['a', 'b', 'c']);
+  });
+
+  test('counted on the Filters button, toggled like the rest, never saved', () => {
+    const me = RecipeFilters.soundsGood('me', 'You');
+    const on = RecipeSearchQueries.toggle(q(), me);
+    expect(RecipeSearchQueries.has(on, RecipeFilters.soundsGood('me', 'someone else\'s label'))).toBe(true);
+    expect(RecipeSearchQueries.filterCount(on)).toBe(1);
+    expect(RecipeFilters.sessionOnly(me)).toBe(true);
+    expect(RecipeFilters.encodeAll([me, RecipeFilters.favorites])).toBe('["favorites"]');
+    expect(RecipeFilters.toString(me)).toBe('SoundsGood(uid=me)');
+    expect(RecipeSearchQueries.toggle(on, me).filters).toEqual([]);
+  });
+});
