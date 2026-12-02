@@ -1,8 +1,8 @@
 // Twin of coquina_flutter test/domain/fakes/cloud_fakes_test.dart (Kotlin CloudFakesTest.kt's 5 tests plus the Dart
 // knob groups). The account deletion, feedback and photo store fakes are twinned beside their modules.
 import { describe, expect, test } from 'vitest';
-import { AiQuotas, AuthResults, authUser, entitlement, ENTITLEMENT_NONE, PLUS_PRODUCT_ID, signedInUserName, SyncStatuses } from '../../src/cloud/cloudContracts';
-import { DEMO_USER, FakeAiGateway, FakeAuthService, FakeBillingGateway, FakeEntitlementService, FakeKroger, FakeSyncService, FakeUiHost } from '../../src/cloud/cloudFakes';
+import { AiQuotas, AuthResults, authUser, entitlement, ENTITLEMENT_NONE, signedInUserName, SyncStatuses } from '../../src/cloud/cloudContracts';
+import { DEMO_USER, FakeAiGateway, FakeAuthService, FakeEntitlementService, FakeKroger, FakeSyncService, FakeUiHost } from '../../src/cloud/cloudFakes';
 import { LocalDate } from '../../src/kotlin/time';
 
 describe('CloudFakesTest', () => {
@@ -57,13 +57,6 @@ describe('CloudFakesTest', () => {
     ent.setEntitlement(ENTITLEMENT_NONE);
     expect(ent.plus.value.source).toBe('NONE');
 
-    const billing = new FakeBillingGateway();
-    expect(await billing.plusOffer()).toBeNull();
-    expect((await billing.launchPurchase(FakeUiHost)).kind).toBe('Unavailable');
-    billing.available = true;
-    expect((await billing.plusOffer())?.productId).toBe(PLUS_PRODUCT_ID);
-    expect((await billing.launchPurchase(FakeUiHost)).kind).toBe('Purchased');
-    expect(await billing.launchPurchase(FakeUiHost)).toEqual({ kind: 'AlreadyOwned' });
   });
 });
 
@@ -143,7 +136,7 @@ describe('Dart: FakeAuthService knobs', () => {
   });
 });
 
-describe('Dart: FakeSyncService, FakeAiGateway, FakeEntitlementService, FakeBillingGateway', () => {
+describe('Dart: FakeSyncService, FakeAiGateway, FakeEntitlementService', () => {
   test('sync: Error also fails, other states succeed; calls are counted', async () => {
     const sync = new FakeSyncService({ initial: SyncStatuses.idle });
     expect(sync.status.value).toEqual(SyncStatuses.idle);
@@ -174,24 +167,11 @@ describe('Dart: FakeSyncService, FakeAiGateway, FakeEntitlementService, FakeBill
     expect((await defaults.remaining()).resetsOn!.dayOfMonth).toBe(1);
   });
 
-  test('entitlement: grant defaults to PLAY; billing offer and subscription', async () => {
-    const ent = new FakeEntitlementService({ initial: entitlement('FAMILY') });
-    expect(ent.plus.value.source).toBe('FAMILY');
+  test('entitlement: grant defaults to FAMILY (no Play subscription any more)', async () => {
+    const ent = new FakeEntitlementService({ initial: ENTITLEMENT_NONE });
     ent.grant();
-    expect(ent.plus.value).toEqual(entitlement('PLAY'));
+    expect(ent.plus.value).toEqual(entitlement('FAMILY'));
     await ent.refresh();
-
-    const offer = { productId: 'coquina_plus', priceText: '$2.99', billingPeriod: 'P1M' };
-    const sub = { productId: 'coquina_plus', purchaseToken: 'fake-token', autoRenewing: true, acknowledged: true };
-    const billing = new FakeBillingGateway({ available: true });
-    expect(await billing.plusOffer()).toEqual(offer);
-    expect(await billing.checkOffer()).toEqual({ kind: 'OnSale', offer });
-    expect(billing.activeSubscription.value).toBeNull();
-    expect(await billing.launchPurchase(FakeUiHost)).toEqual({ kind: 'Purchased', subscription: sub });
-    expect(billing.activeSubscription.value).toEqual(sub);
-    expect(await new FakeBillingGateway().checkOffer()).toEqual({ kind: 'NotOnSale' });
-    expect(await new FakeBillingGateway().launchPurchase(FakeUiHost)).toEqual({ kind: 'Unavailable', message: "Coquina Plus isn't on sale yet." });
-    await billing.refresh();
     expect(String(FakeUiHost)).toBe('FakeUiHost');
   });
 });
