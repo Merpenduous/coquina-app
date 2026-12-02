@@ -4,21 +4,36 @@
 // favorites, the slots it fills and "Mixed", both remembered; a preview of the picks with Swap and Remove each; Add
 // saves only into slots still empty (PlanRepository.addWhereFree) and Undo takes back the ones not changed since.
 // Over a range longer than a week a recipe is still never used twice. The website's planner does the same.
+//
+// Todd (2026-12-02): "When you do 'plan my week/month' give an option for including sounds goods." The switch
+// "Include Sounds good recipes" (remembered on this phone, on by default): the Sounds good recipes still to try go in
+// first (core plan/soundsGood.ts: your Rate thumbs up on My box recipes, and the family's Sounds good: everyone's on the
+// family's plan, your own on yours), still kept to the meals, the dates, Mixed and never twice; the slider splits the
+// rest. Off, the planner picks exactly as before. Planning one doesn't take it off the Sounds good list (it is a
+// general list); it just isn't preferred again once it has been planned or cooked since its Sounds good.
 import {
+  FOOD_COURT_MEMORY_DAYS,
   LocalDate,
   MEAL_SLOTS,
   MealSlots,
+  MutableStateFlow,
   newId,
   planEntry,
+  SoundsGood,
   WeekDrafts,
   WeekFill,
   weekPickKey,
+  type CourtDay,
   type DataContainer,
+  type FamilyService,
+  type FoodCourt,
   type MealSlot,
+  type MealWish,
   type PlanEntry,
+  type Recipe,
   type WeekDraft,
 } from '@coquina/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Chip } from '../components';
@@ -30,13 +45,45 @@ import { planDayLabel } from './AddToDay';
 const STEPS = [0, 25, 50, 75, 100];
 const MAX_RANGE_DAYS = 31;
 const mondayOf = (epochDay: number): number => epochDay - ((((epochDay + 3) % 7) + 7) % 7);
+const NO_DAYS = new MutableStateFlow<readonly CourtDay[]>([]);
+const NO_WISHES = new MutableStateFlow<readonly MealWish[]>([]);
+const NO_ROUTE = new MutableStateFlow<string | null>(null);
+/** How far ahead a plan entry counts as "planned since its Sounds good". */
+const AHEAD_DAYS = 366;
 
-export function FillWeek({ data, weekStart, onDone }: { data: DataContainer; weekStart: number; onDone: (added: PlanEntry[] | null) => void }) {
+export function FillWeek({
+  data,
+  weekStart,
+  onDone,
+  court = null,
+  family = null,
+  myUid = null,
+}: {
+  data: DataContainer;
+  weekStart: number;
+  onDone: (added: PlanEntry[] | null) => void;
+  /** Rate's answers (your thumbs up are on the Sounds good list); null when signed out or without the cloud. */
+  court?: FoodCourt | null;
+  /** The family's Sounds good, and its recipe snapshots. */
+  family?: FamilyService | null;
+  myUid?: string | null;
+}) {
   const t = useTheme();
   const percent = useStateFlow(data.settings.fillFavoritePercent);
   const slots = useStateFlow(data.settings.fillSlots);
   const mixed = useStateFlow(data.settings.fillMixed);
+  const includeSoundsGood = useStateFlow(data.settings.fillSoundsGood);
   const today = LocalDate.now().toEpochDay();
+  // Rate's answers are listened to only while something has them open (as Rate itself does).
+  useEffect(() => {
+    if (court === null) return;
+    const h = court.open();
+    return () => h.close();
+  }, [court]);
+  const courtDays = useStateFlow(court?.days ?? NO_DAYS);
+  const wishes = useStateFlow(family?.wishes ?? NO_WISHES);
+  const routed = useStateFlow(family?.routed ?? NO_ROUTE);
+  const history = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today - FOOD_COURT_MEMORY_DAYS, today + AHEAD_DAYS, cb), [], [data, today]);
   const [range, setRangeState] = useState(() => ({ from: today, to: Math.max(today, weekStart + 6) }));
   const setRange = (from: number, to: number): void => {
     const f = Math.max(today, from);
@@ -51,12 +98,20 @@ export function FillWeek({ data, weekStart, onDone }: { data: DataContainer; wee
   ];
   const recipes = useMemo(() => data.recipes.all(), [data]);
   const cooked = useMemo(() => data.recipes.lastCooked(), [data]);
+  /** The Sounds good recipes still to try, best first: the family's (most votes first), then your Rate thumbs up. */
+  const soundsGood = useMemo((): Recipe[] => {
+    const marks = SoundsGood.merge(SoundsGood.fromWishes(wishes, routed === null ? (myUid ?? '') : null), SoundsGood.fromRate(courtDays));
+    const resolve = (id: string): Recipe | null => data.recipes.get(id) ?? family?.recipeFor(id) ?? null;
+    return SoundsGood.recipes(SoundsGood.stillToTry(marks, cooked, history), resolve);
+  }, [wishes, routed, myUid, courtDays, cooked, history, data, family]);
+  const soundsGoodIds = useMemo(() => new Set(soundsGood.map((r) => r.id)), [soundsGood]);
   const fresh = useMemo((): WeekDraft => {
     const openBySlot = new Map<MealSlot, number[]>(slots.map((s) => [s, WeekFill.openDays(range.from, today, entries, s, range.to)]));
+    const o = { mixed, soundsGood: includeSoundsGood ? soundsGood : [] };
     return slots.length === 1 && slots[0] === 'DINNER'
-      ? WeekFill.draftMix(percent, openBySlot.get('DINNER') ?? [], recipes, entries, cooked, data.clock(), { mixed })
-      : WeekFill.draftMixSlots(percent, openBySlot, recipes, entries, cooked, data.clock(), { mixed });
-  }, [percent, slots, mixed, range, today, entries, recipes, cooked, data]);
+      ? WeekFill.draftMix(percent, openBySlot.get('DINNER') ?? [], recipes, entries, cooked, data.clock(), o)
+      : WeekFill.draftMixSlots(percent, openBySlot, recipes, entries, cooked, data.clock(), o);
+  }, [percent, slots, mixed, includeSoundsGood, soundsGood, range, today, entries, recipes, cooked, data]);
   const [edited, setEdited] = useState<{ from: WeekDraft; draft: WeekDraft } | null>(null);
   const draft = edited !== null && edited.from === fresh ? edited.draft : fresh;
   const change = (d: WeekDraft): void => setEdited({ from: fresh, draft: d });
@@ -81,7 +136,7 @@ export function FillWeek({ data, weekStart, onDone }: { data: DataContainer; wee
           <Chip key={label} label={label} selected={range.from === from && range.to === to} onPress={() => setRange(from, to)} />
         ))}
       </View>
-      <Text style={{ color: t.onSurfaceVariant }}>{WeekFill.mixLabel(draft.openNights, percent)}</Text>
+      <Text style={{ color: t.onSurfaceVariant }}>{WeekFill.mixLabel(draft.openNights, percent, draft.soundsGood ?? 0)}</Text>
       <View style={styles.chips}>
         {STEPS.map((p) => (
           <Chip key={p} label={p === 0 ? 'All new' : p === 100 ? 'All favorites' : `${p}%`} selected={percent === p} onPress={() => data.settings.setFillFavoritePercent(p)} />
@@ -96,6 +151,19 @@ export function FillWeek({ data, weekStart, onDone }: { data: DataContainer; wee
         <Text style={{ color: t.onSurface, flex: 1 }}>Mixed (spread cuisines and proteins)</Text>
         <Switch value={mixed} onValueChange={(on) => data.settings.setFillMixed(on)} />
       </View>
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: t.onSurface }}>Include Sounds good recipes</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+            {soundsGood.length === 0
+              ? 'Nothing on your Sounds good list to try yet. Give recipes a thumbs up in Rate (Recipes tab).'
+              : includeSoundsGood
+                ? `${soundsGood.length} to try. They go in first.`
+                : `${soundsGood.length} to try. Off: they're picked like any other recipe.`}
+          </Text>
+        </View>
+        <Switch value={includeSoundsGood} onValueChange={(on) => data.settings.setFillSoundsGood(on)} accessibilityLabel="Include Sounds good recipes" />
+      </View>
       {draft.picks.length === 0 ? (
         <Text style={{ color: t.onSurfaceVariant }}>{draft.openNights === 0 ? 'Every meal on those dates is planned already.' : 'No recipes fit those meals yet.'}</Text>
       ) : (
@@ -104,6 +172,7 @@ export function FillWeek({ data, weekStart, onDone }: { data: DataContainer; wee
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                 {planDayLabel(p.epochDay, today)} · {MealSlots.label(p.slot)}
+                {includeSoundsGood && soundsGoodIds.has(p.recipe.id) ? ' · Sounds good' : ''}
               </Text>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>{p.recipe.title}</Text>
             </View>

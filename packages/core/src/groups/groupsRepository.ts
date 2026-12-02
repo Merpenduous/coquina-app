@@ -380,8 +380,11 @@ export class GroupsRepository {
     });
   }
 
-  /** Copies recipe into the group's box (queued in the outbox; shows at once). Sharing again updates the copy. */
-  async shareRecipe(groupId: string, recipe: Recipe): Promise<GroupResult> {
+  /** Copies recipe into the group's box (queued in the outbox; shows at once). Sharing again updates the copy.
+   * [tidy] (Todd, 2026-12-02: a copy carries "flags and everything as-is"): the recipe's Tidy up flags where it is now,
+   * written as the copy's `tidy` field (merged per tool on the server's side by the outbox's per-field write; flags
+   * only add up here). Undefined leaves the copy's flags as they are (Tidy up on a group saves them on its own). */
+  async shareRecipe(groupId: string, recipe: Recipe, tidy?: TidyRecord | null): Promise<GroupResult> {
     const user = this.auth.signedInUser.value;
     if (user === null) return GroupResults.needsSignIn;
     this.switchTo(user.uid);
@@ -389,12 +392,16 @@ export class GroupsRepository {
     if (g === null) return GroupResults.failed(GroupsRepository.gone);
     const now = this.clock();
     const existing = this.state.recipes[groupId]?.find((it) => it.recipe.id === recipe.id) ?? null;
+    const flags = tidy === undefined ? null : TidyRecords.merge(existing?.tidy ?? null, TidyRecords.clean(tidy));
     const shared = groupRecipe(groupId, { ...GroupDocs.forGroup(recipe), boxId: groupId }, user.uid, {
       ownerName: this.displayName(user),
       sharedAt: now,
       votes: existing?.votes ?? {},
+      tidy: flags ?? existing?.tidy ?? null,
     });
-    this.outbox.enqueue(GroupDocs.recipesPath(groupId), recipe.id, GroupDocs.shareFields(shared), now);
+    const fields = GroupDocs.shareFields(shared);
+    if (flags !== null) fields.set(TidyRecords.field, SyncMappers.tidyElement(flags));
+    this.outbox.enqueue(GroupDocs.recipesPath(groupId), recipe.id, fields, now);
     this.unshared.delete(key(groupId, recipe.id));
     this.update(user.uid, (s) => ({ ...s, pendingShares: [...s.pendingShares.filter((it) => !(it.groupId === groupId && it.recipe.id === recipe.id)), shared] }));
     return GroupResults.ok({ group: g, message: `Shared with "${g.name}".` });
@@ -635,7 +642,7 @@ export class GroupsRepository {
     }
     for (const p of s.pendingShares.filter((it) => it.groupId === groupId)) {
       const remote = merged.get(p.recipe.id);
-      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: remote?.tidy ?? p.tidy ?? null }));
+      if (remote === undefined || remote.sharedAt < p.sharedAt) merged.set(p.recipe.id, copyGroupRecipe(p, { votes: remote?.votes ?? p.votes, tidy: TidyRecords.merge(remote?.tidy ?? null, p.tidy ?? null) }));
     }
     for (const v of s.pendingVotes.filter((it: PendingVote) => it.groupId === groupId)) {
       const r = merged.get(v.recipeId);
