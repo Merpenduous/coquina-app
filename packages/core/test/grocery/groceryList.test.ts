@@ -257,6 +257,91 @@ describe('stores', () => {
   });
 });
 
+// Todd's report (2026-12-02, store build 1013 + that day's updates): "I selected a store, but the store wasn't in my
+// list.... now I can't see the list or the store". Whatever is picked, the List's view is a store the book has (or
+// All), so the store pills and the list under them always have something to draw.
+describe('the store picked is always one the List can draw', () => {
+  test('a store with nothing in it stays picked: its list is empty, not gone', () => {
+    const { c } = setup(OLD, ['Aldi']);
+    c.show('Aldi');
+    expect(c.state.value.view).toBe('Aldi');
+    expect(c.state.value.storeRows).toEqual([]);
+    expect(c.state.value.counts.get('Aldi')).toBe(0);
+    expect(c.state.value.stores).toEqual(['Aldi']);
+    // Adding there puts it in that store.
+    c.addManual('2 lb chicken');
+    expect(allNames(c.state.value.storeRows)).toEqual(['Chicken']);
+    expect(c.state.value.onAll.length).toBe(3);
+  });
+
+  test('picking a store the book does not know yet adds it and shows its list (never a blank view)', () => {
+    const { c, book } = setup(OLD, ['Aldi']);
+    c.show('Costco');
+    expect(book.book.value.stores).toEqual(['Aldi', 'Costco']);
+    expect(c.state.value.view).toBe('Costco');
+    expect(c.shown).toBe('Costco');
+    // The name as the book keeps it, whatever the case typed.
+    c.show(' aldi ');
+    expect(c.state.value.view).toBe('Aldi');
+    // A name that can't be a store shows All.
+    c.show('   ');
+    expect(c.state.value.view).toBeNull();
+    c.show('All');
+    expect(c.state.value.view).toBeNull();
+    expect(book.book.value.stores).toEqual(['Aldi', 'Costco']);
+  });
+
+  test('a store that goes away (deleted here, on another phone or on the website) sends the List back to All', () => {
+    const { c, data, book } = setup([{ ...OLD[0]!, store: 'Aldi' }, OLD[1]!], ['Aldi', 'Costco']);
+    c.show('Costco');
+    // Another device deleted it: the synced book drops it.
+    book.update((b) => b.remove('Costco'));
+    expect(c.state.value.view).toBeNull();
+    expect(c.shown).toBeNull();
+    c.show('Aldi');
+    book.update((b) => b.remove('Aldi'));
+    expect(c.state.value.view).toBeNull();
+    // Its items are not lost: a store the book doesn't know stays on All.
+    expect(onAllNames(c).sort()).toEqual(['Milk', 'Roma tomatoes']);
+    expect(data.grocery.all().length).toBe(2);
+  });
+
+  test("switching Me | Family (the tables swap lists) keeps a store that is still there, with that list's items", () => {
+    const { c, data } = setup([{ ...OLD[0]!, store: 'Aldi' }, OLD[1]!], ['Aldi']);
+    c.show('Aldi');
+    expect(allNames(c.state.value.storeRows)).toEqual(['Roma tomatoes']);
+    // The family's list moves into the tables: nothing of it is in Aldi.
+    data.grocery.replaceAll([groceryItem('f1', 'eggs', 'Eggs', { category: 'DAIRY_EGGS', manual: true })]);
+    expect(c.state.value.view).toBe('Aldi');
+    expect(c.state.value.storeRows).toEqual([]);
+    expect(onAllNames(c)).toEqual(['Eggs']);
+    // A family list naming a store this phone doesn't have brings the store with it.
+    data.grocery.replaceAll([groceryItem('f2', 'flour', 'Flour', { category: 'BAKING', manual: true, store: 'Costco' })]);
+    c.show('Costco');
+    expect(allNames(c.state.value.storeRows)).toEqual(['Flour']);
+  });
+
+  test('a store cannot be called All; one saved before (or synced) is left out, and its items show on All', () => {
+    const { c, data, book } = setup(OLD, ['Aldi']);
+    expect(c.addStore('All')).toBe(false);
+    expect(c.addStore(' all ')).toBe(false);
+    expect(c.renameStore('Aldi', 'ALL')).toBe(false);
+    expect(StoreBook.fromJson({ stores: ['All', 'Aldi'] }).stores).toEqual(['Aldi']);
+    data.grocery.setStore([item(data, 'Milk').id], 'All');
+    expect(book.book.value.stores).toEqual(['Aldi']);
+    expect(onAllNames(c)).toContain('Milk');
+  });
+
+  test('a full book says so instead of failing quietly', () => {
+    const names = Array.from({ length: StoreBook.MAX_STORES }, (_, i) => `Store ${i + 1}`);
+    const { c, book } = setup(OLD, names);
+    expect(book.book.value.full).toBe(true);
+    expect(c.addStore('One more')).toBe(false);
+    c.show('One more');
+    expect(c.state.value.view).toBeNull();
+  });
+});
+
 describe('clear all', () => {
   const ITEMS: GroceryItem[] = [
     groceryItem('g1', 'roma tomato', 'Roma tomatoes', { category: 'PRODUCE', manual: true }),

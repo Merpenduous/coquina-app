@@ -2,10 +2,12 @@
 // 1.0.44), over core GroceryController. "All" is the master list: one add box (amounts read: "2 lb chicken"; earlier items
 // offered as you type), items by aisle under headings that fold, each with a store chip. On All the checkbox selects
 // ("Add N to store"); in a store's list it marks the item bought, which takes it off All, fills the pantry and teaches
-// the store's path. Hold a row for more (put in a store, search at Kroger/Meijer, remove). Which list shows is the Store
-// button of the control Recipes and Pantry have (listControls.tsx, 2026-12-02: it replaced the row of store pills): its
-// menu picks All or a store, adds one, and each store's ⋮ renames, moves or deletes it; a store's list sorts from the
-// Sort button on the count line. Every change says what it did, with Undo.
+// the store's path. Hold a row for more (put in a store, search at Kroger/Meijer, remove). Which list shows is the row of
+// store pills under the header (Todd 2026-12-02: "remove the pills from the white space and replace them with the
+// stores"): All, each store with what is left to buy there, and + Store; hold a store's pill to rename, move or delete
+// it. The header has the place switcher Recipes, Plan and Pantry have (PlaceSwitcher.tsx). Under the pills is the
+// control Recipes and Pantry have (listControls.tsx): the add box where their search is, and the count line with a
+// store's Sort. Every change says what it did, with Undo.
 //
 // Deviations: no swipes (React Native has no Dismissible without a gesture library; the chip and the hold menu do the
 // same two things), and a store's own order is fixed with Move up / Move down in the hold menu instead of a drag.
@@ -22,6 +24,8 @@ import {
   StoreChoiceWords,
   storeChoices,
   storeSortLabel,
+  type FamilyBox,
+  type GroupsRepository,
   ScanDebounce,
   ScanWords,
   STEP_SHOP_SITES,
@@ -95,9 +99,10 @@ import { AboveNavBar, BackBar, Button, TabBar } from '../components';
 import { useStateFlow } from '../hooks';
 import { navBarInset, radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
-import { FamilyToggle } from './FamilyParts';
+import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
+import type { FriendGroupsService } from '../../services/friendGroups';
 import { StepShopScreen } from './StepShopScreen';
-import { ChoiceButton, ChoiceMenu, CountLine, ListControls } from '../listControls';
+import { ChoiceMenu, CountLine, ListControls } from '../listControls';
 
 /** What the List needs to offer "Send to Kroger cart" on a Kroger store's list (null = not for this account). */
 export interface KrogerCartLink {
@@ -286,11 +291,11 @@ function Check({ on, round = false }: { on: boolean; round?: boolean }) {
 }
 
 /**
- * The List's control (listControls.tsx, the one Recipes and Pantry have, in the same place): the Store button where
- * their Filters button is, and the add box where their search is (amounts read: "2 lb chicken"; earlier items offered
- * under it as you type).
+ * The List's control (listControls.tsx, the one Recipes and Pantry have, in the same place): the add box where their
+ * search is (amounts read: "2 lb chicken"; earlier items offered under it as you type). The store is picked with the
+ * pills above it, so there is one way to pick it.
  */
-function AddItemRow({ lead, onAdd, suggest, hint = 'Add an item' }: { lead: ReactNode; onAdd: (t: string) => void; suggest: (typed: string) => string[]; hint?: string }) {
+function AddItemRow({ lead, onAdd, suggest, hint = 'Add an item' }: { lead?: ReactNode; onAdd: (t: string) => void; suggest: (typed: string) => string[]; hint?: string }) {
   const t = useTheme();
   const [text, setText] = useState('');
   const offers = suggest(text);
@@ -324,20 +329,52 @@ function AddItemRow({ lead, onAdd, suggest, hint = 'Add an item' }: { lead: Reac
   );
 }
 
+/** One store pill: All, a store ("Kroger · 3"), or + Store. Hold a store's pill for its rename / move / delete. */
+function StorePill({ label, a11y, selected, onPress, onLongPress, outlined = false }: { label: string; a11y: string; selected: boolean; onPress: () => void; onLongPress?: () => void; outlined?: boolean }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityState={{ selected }}
+      accessibilityHint={onLongPress === undefined ? undefined : StoreChoiceWords.pillHint}
+      accessibilityActions={onLongPress === undefined ? undefined : [{ name: 'longpress', label: StoreChoiceWords.pillHint }]}
+      onAccessibilityAction={onLongPress === undefined ? undefined : (e) => e.nativeEvent.actionName === 'longpress' && onLongPress()}
+      style={[styles.tab, { backgroundColor: selected ? t.primary : outlined ? 'transparent' : t.surfaceContainerHigh, borderColor: outlined ? t.outline : 'transparent' }]}
+    >
+      <Text style={{ color: selected ? t.onPrimary : outlined ? t.primary : t.onSurface, fontWeight: '600' }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 // ------------------------------------------------------------------------------------------------ the List tab
 
 export function ListScreen({
   data,
   family,
+  familyBox,
+  friendGroups,
+  groups,
   kroger = null,
   onScan,
 }: {
   data: DataContainer;
   family?: FamilyService | null;
+  /** The place switcher's sources (PlaceSwitcher.tsx), as on Recipes, Plan and Pantry. */
+  familyBox?: FamilyBox | null;
+  friendGroups?: FriendGroupsService | null;
+  groups?: GroupsRepository | null;
   kroger?: KrogerCartLink | null;
   onScan?: () => void;
 }) {
   const t = useTheme();
+  // Todd (2026-12-02): "add the same pill button for group as the others and make it function the same way". The List
+  // follows the plan's place (the phone holds one plan and list at a time), and picking here picks for every tab.
+  const placed = usePlaces('list', { data, familyBox, family, friendGroups, groups });
   const stores = storeBook();
   const vm = useMemo(() => new GroceryController(data, stores), [data, stores]);
   useEffect(() => () => vm.dispose(), [vm]);
@@ -349,7 +386,6 @@ export function ListScreen({
   const [ask, setAsk] = useState<{ title: string; initial: string; confirm: string; then: (name: string) => void } | null>(null);
   const [details, setDetails] = useState<GroceryItem | null>(null);
   const [shopping, setShopping] = useState(false);
-  const [storePick, setStorePick] = useState(false);
   const [sortPick, setSortPick] = useState(false);
   /** Step-through shopping on the retailer's own site (Meijer / Walmart / Azure Standard store lists). */
   const [stepShop, setStepShop] = useState<{ chain: StepShopChain; items: readonly GroceryItem[] } | null>(null);
@@ -358,17 +394,34 @@ export function ListScreen({
   const open = (url: string, failure: string): void => void Linking.openURL(url).catch(() => say(failure));
 
   // ---- stores
+  /** Why a store couldn't be added (null = it was). */
+  const addStoreOrSay = (name: string): boolean => {
+    if (vm.addStore(name)) return true;
+    const c = StoreBook.clean(name);
+    say(
+      c === null
+        ? 'Give the store a short name.'
+        : StoreBook.isAllName(c)
+          ? StoreChoiceWords.notAll
+          : vm.book.find(c) !== null
+            ? `You already have ${vm.book.find(c)}.`
+            : StoreChoiceWords.tooMany(StoreBook.MAX_STORES),
+    );
+    return false;
+  };
+  /** + Store: the new store's (empty) list shows. From Add N to store / Put in…: the items go in it, All stays. */
   const newStore = (thenPush?: readonly GroceryItem[]): void =>
     setAsk({
       title: 'New store',
       initial: '',
       confirm: 'Add',
       then: (name) => {
-        if (!vm.addStore(name)) {
-          say(StoreBook.clean(name) === null ? 'Give the store a short name.' : `You already have ${name.trim()}.`);
-          return;
-        }
-        if (thenPush !== undefined && thenPush.length > 0) pushTo(thenPush, StoreBook.clean(name));
+        // A store already there (any case) is simply used: its list shows, or the items go in it.
+        const had = vm.book.find(name);
+        if (had === null && !addStoreOrSay(name)) return;
+        const store = had ?? StoreBook.clean(name);
+        if (thenPush !== undefined && thenPush.length > 0) pushTo(thenPush, store);
+        else vm.show(store);
       },
     });
 
@@ -417,7 +470,7 @@ export function ListScreen({
           label: s,
           detail: 'Add this store',
           onPick: () => {
-            if (vm.addStore(s)) pushTo(items, StoreBook.clean(s));
+            if (addStoreOrSay(s)) pushTo(items, StoreBook.clean(s));
           },
         });
       }
@@ -493,8 +546,6 @@ export function ListScreen({
   };
 
   const onAll = state.view === null;
-  /** Left to buy on the list showing (what its row in the Store menu says). */
-  const viewCount = onAll ? state.onAll.length : (state.counts.get(state.view!) ?? 0);
   const selecting = GroceryUi.selecting(state);
 
   const renderRow = (row: GroceryRow, index: number, muted = false): ReactNode => {
@@ -613,7 +664,7 @@ export function ListScreen({
         )}
         {state.storeRows.length === 0 && (
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center', paddingVertical: space.xl }}>
-            {state.checked.length > 0 ? `All done at ${store}. Everything here is bought.` : `Nothing in ${store} yet. On All, check items and tap Add to store.`}
+            {state.checked.length > 0 ? StoreChoiceWords.allBought(store) : StoreChoiceWords.emptyStore(store)}
           </Text>
         )}
         {state.storeRows.map((r, i) => renderRow(r, i))}
@@ -697,9 +748,9 @@ export function ListScreen({
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <TabBar
-        title="Grocery list"
+        title="List"
         right={
-          <View style={{ flexDirection: 'row' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             {state.loaded && !GroceryUi.isEmpty(state) && (
               <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
                 <Icon name="delete_sweep_rounded" size={26} color="#FFFFFF" />
@@ -708,31 +759,47 @@ export function ListScreen({
             <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
               <Icon name="ios_share_rounded" size={26} color="#FFFFFF" />
             </Pressable>
+            <View style={{ marginRight: space.sm }}>
+              <PlaceButton tab="list" placed={placed} />
+            </View>
           </View>
         }
       />
-      {onAll && family != null && (
-        <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>
-          <FamilyToggle family={family} data={data} />
-        </View>
-      )}
-      {/* Todd (2026-12-02): "recipes, plan, and pantry should all behave identically": the store pills folded into the
-          control Recipes and Pantry have. The Store button says which list is showing ("Kroger ▾"); Send to Kroger cart,
-          Shop on <site> and Shop the list below follow it exactly as they followed the pills. */}
-      <AddItemRow
-        lead={<ChoiceButton icon="storefront_rounded" label={StoreChoiceWords.button(state.view)} a11y={StoreChoiceWords.buttonLabel(state.view, viewCount)} onPress={() => setStorePick(true)} />}
-        onAdd={(s) => vm.addManual(s)}
-        suggest={(s) => stores.suggestions(s)}
-        hint={onAll ? undefined : `Add to ${state.view}`}
-      />
-      {state.loaded && !GroceryUi.isEmpty(state) && (
+      <PlaceNote note={placed.shown.note} />
+      {/* Todd's report (2026-12-02): "I selected a store, but the store wasn't in my list.... now I can't see the list or
+          the store". The pills are always here, whatever is picked and however empty its list is; the core keeps the
+          pick to a store the book has (else All). Todd's ask the same day: "remove the pills from the white space and
+          replace them with the stores". Send to Kroger cart, Shop on <site> and Shop the list follow the pill picked. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={styles.pills}>
+        {storeChoices(state.stores, state.onAll.length, (s) => state.counts.get(s) ?? 0).map((c) => {
+          const store = c.value;
+          const on = state.view === store;
+          return (
+            <StorePill
+              key={store === null ? 'pill-all' : `pill-${store}`}
+              label={c.label}
+              a11y={StoreChoiceWords.pillLabel(store, c.count, on)}
+              selected={on}
+              onPress={() => vm.show(store)}
+              onLongPress={store === null ? undefined : () => storeMenu(store)}
+            />
+          );
+        })}
+        <StorePill label={StoreChoiceWords.addPill} a11y={StoreChoiceWords.newStore} selected={false} outlined onPress={() => newStore()} />
+      </ScrollView>
+      <AddItemRow onAdd={(s) => vm.addManual(s)} suggest={(s) => stores.suggestions(s)} hint={onAll ? undefined : `Add to ${state.view}`} />
+      {state.loaded && (!onAll || !GroceryUi.isEmpty(state)) && (
         <CountLine
-          text={StoreChoiceWords.leftToBuy(onAll ? viewCount : state.storeRows.length)}
+          text={StoreChoiceWords.leftToBuy(onAll ? state.onAll.length : state.storeRows.length)}
           sort={onAll ? null : { short: storeSortLabel(state.sort), label: storeSortLabel(state.sort), onPress: () => setSortPick(true) }}
         />
       )}
       {/* Only the rows near the screen are built (rowList.tsx): a long list no longer lays out every item at once. */}
-      <RowList contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}>{onAll ? master() : storeView()}</RowList>
+      {/* A new list (another store, or the other place's) starts at its top: kept by its key, a list scrolled far down
+          could be drawn from where the longer one was, with nothing showing. */}
+      <RowList key={`${placed.shown.place.ref}|${state.view ?? ''}`} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}>
+        {onAll ? master() : storeView()}
+      </RowList>
       {onScan !== undefined && (
         <Pressable onPress={onScan} accessibilityRole="button" accessibilityLabel="Scan a barcode" style={[styles.fab, { backgroundColor: t.primary, bottom: actions === null ? space.lg : 80 }]}>
           <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
@@ -743,19 +810,6 @@ export function ListScreen({
         setSnack(null);
       }} />
       {actions !== null && <View style={[styles.actions, { borderTopColor: t.outlineVariant, backgroundColor: t.background }]}>{actions}</View>}
-      <ChoiceMenu
-        visible={storePick}
-        title={StoreChoiceWords.title}
-        options={storeChoices(state.stores, state.onAll.length, (s) => state.counts.get(s) ?? 0).map((c) => ({
-          value: c.value,
-          label: c.label,
-          more: c.value === null ? undefined : { label: StoreChoiceWords.manage(c.value), onPress: () => (setStorePick(false), storeMenu(c.value!)) },
-        }))}
-        selected={state.view}
-        onPick={(v) => vm.show(v)}
-        onClose={() => setStorePick(false)}
-        footer={{ label: StoreChoiceWords.newStore, onPress: () => (setStorePick(false), newStore()) }}
-      />
       <ChoiceMenu
         visible={sortPick && !onAll}
         title={`${ControlWords.sortBy} (${state.view ?? ''})`}
@@ -1666,6 +1720,8 @@ const styles = StyleSheet.create({
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 56 },
   box: { width: 24, height: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   pill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
+  pills: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.xs, alignItems: 'center' },
+  tab: { borderRadius: 999, borderWidth: 1, paddingHorizontal: space.md, height: 40, justifyContent: 'center', maxWidth: 240 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
   snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth },

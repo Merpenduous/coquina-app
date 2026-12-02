@@ -1,4 +1,4 @@
-// One place switcher for Recipes, Plan and Pantry (Todd, 2026-12-02: "recipes, plan, and pantry should all behave
+// One place switcher for Recipes, Plan, Pantry and the List (Todd, 2026-12-02: "recipes, plan, and pantry should all behave
 // identically (just different locations) when toggling between me and groups"). The place picked is ONE choice shared
 // by the three tabs (a BoxRef, as Settings last_box keeps it: '' = Me, 'family', 'friends:<fid>' or a Cooking Class
 // group's id). Each tab lists only the places that have that thing, in the Recipes tab's order (Me, Family, then the
@@ -7,7 +7,8 @@
 // shared choice as it is, so the next tab that has it still opens on it.
 import type { BoxRef } from './importDestination';
 
-export type PlaceTab = 'recipes' | 'plan' | 'pantry';
+/** The List follows the plan's place (the phone holds one plan and list at a time: FamilyService.planSide). */
+export type PlaceTab = 'recipes' | 'plan' | 'pantry' | 'list';
 
 export interface BoxPlace {
   /** The shared choice this place stands for ('' = Me). */
@@ -40,7 +41,7 @@ export interface ShownPlace {
 }
 
 const FRIENDS = 'friends:';
-const THING: Record<PlaceTab, string> = { recipes: 'recipes', plan: 'plan', pantry: 'pantry' };
+const THING: Record<PlaceTab, string> = { recipes: 'recipes', plan: 'plan', pantry: 'pantry', list: 'list' };
 
 export const Places = {
   ME: '' as BoxRef,

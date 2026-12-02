@@ -193,7 +193,8 @@ export const StoreSync = {
   /** book with the account's stores: names, order, sorts and paths from entries; what goes to which store last time
    * and a trip in progress are kept for the stores still here. A path too long to sync stays as this phone has it. */
   toBook(entries: StoreEntries, book: StoreBook): StoreBook {
-    const live = StoreSync.live(entries);
+    // A store called "All" (made before the book refused that name) stays in the account but not in the List.
+    const live = StoreSync.live(entries).filter(([, e]) => !StoreBook.isAllName(e.name));
     const names = new Map(live.map(([k, e]) => [k, e.name]));
     const paths = new Map<string, AislePath>();
     const sorts = new Map<string, StoreSort>();
