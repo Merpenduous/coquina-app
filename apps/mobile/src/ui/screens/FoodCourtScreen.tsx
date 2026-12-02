@@ -34,7 +34,7 @@ import {
   type Verdict,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Dimensions, Image, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Dimensions, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { BackBar, Empty, useRecipePhoto } from '../components';
 import { useStateFlow } from '../hooks';
 import { Icon, type IconName } from '../icons';
@@ -68,7 +68,7 @@ export function FoodCourtScreen({
   onOpenGroup: (groupId: string, recipeId: string) => void;
 }) {
   const t = useTheme();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, height: screenH } = useWindowDimensions();
   useEffect(() => {
     const h = court.open();
     return () => h.close();
@@ -147,13 +147,16 @@ export function FoodCourtScreen({
             </Text>
             <Icon name={why ? 'expand_less_rounded' : 'expand_more_rounded'} size={20} color={t.onSurfaceVariant} />
           </Pressable>
+          {/* At most a fifth of the screen (it scrolls inside that with very large text), so the card keeps its room. */}
           {why && (
-            <Text style={[styles.limit, { color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }]} maxFontSizeMultiplier={1.4}>
+            <ScrollView style={[styles.limit, { flexGrow: 0, maxHeight: Math.round(screenH * 0.2) }]}>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }} maxFontSizeMultiplier={1.4}>
               Thumbs up adds a recipe to your Sounds good list: ones you’d be interested in making sometime. It doesn’t plan it for this week, and it doesn’t change or rate the recipe.{' '}
               {inFamily
                 ? 'Your family sees your Sounds good on the Plan tab. Thumbs down stays private. Plan my meals can include Sounds good recipes when you plan a week or month.'
                 : 'Nobody else sees your answers. Plan my meals can include Sounds good recipes when you plan a week or month.'}
             </Text>
+            </ScrollView>
           )}
           {card === null ? (
             deck.length === 0 ? (
