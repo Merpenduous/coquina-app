@@ -138,7 +138,7 @@ export interface MenuOption {
 }
 
 /** A bottom sheet of choices (Flutter's showModalBottomSheet of ListTiles). */
-export function MenuSheet({ title, options, onClose }: { title: string; options: readonly MenuOption[]; onClose: () => void }) {
+export function MenuSheet({ title, subtitle, options, onClose }: { title: string; subtitle?: string; options: readonly MenuOption[]; onClose: () => void }) {
   const t = useTheme();
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -146,6 +146,9 @@ export function MenuSheet({ title, options, onClose }: { title: string; options:
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
         <View style={{ backgroundColor: t.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: space.md, paddingBottom: space.md + navBarInset, maxHeight: '80%' }}>
           <Text style={{ color: t.onSurface, fontSize: 18, fontWeight: '700', paddingHorizontal: space.xl, paddingBottom: space.sm }}>{title}</Text>
+          {subtitle !== undefined && subtitle !== '' && (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 14, paddingHorizontal: space.xl, paddingBottom: space.sm }}>{subtitle}</Text>
+          )}
           <ScrollView>
             {options.map((o) => (
               <Pressable
@@ -207,6 +210,55 @@ function NameDialog({ title, initial, confirm, onDone }: { title: string; initia
               </Pressable>
               <Pressable onPress={() => ok && onDone(text)} disabled={!ok} accessibilityRole="button" accessibilityState={{ disabled: !ok }} style={{ padding: space.sm }}>
                 <Text style={{ color: ok ? t.primary : t.onSurfaceVariant, fontWeight: '600' }}>{confirm}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/** A list line's brand and note (Todd 2026-12-01: "Store it properly", "have a field ... for note"). The brand goes in
+ * front of the product in store searches; blank clears either. Laid out as NameDialog (iOS focus, keyboard). */
+function GroceryDetailsDialog({ item, onDone }: { item: GroceryItem; onDone: (v: { brand: string; note: string } | null) => void }) {
+  const t = useTheme();
+  const [brand, setBrand] = useState(item.brand ?? '');
+  const [note, setNote] = useState(item.note ?? '');
+  const field = useRef<ComponentRef<typeof RNTextInput>>(null);
+  const focus = (): void => {
+    setTimeout(() => field.current?.focus(), Platform.OS === 'ios' ? 50 : 0);
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => onDone(null)} onShow={focus}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <Pressable onPress={() => onDone(null)} accessible={false} style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
+          <Pressable onPress={() => undefined} accessible={false} style={{ backgroundColor: t.surface, borderRadius: 24, padding: space.xl, gap: space.md }}>
+            <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{item.name}</Text>
+            <TextInput
+              ref={field}
+              value={brand}
+              onChangeText={setBrand}
+              placeholder="Brand (optional), like Lawry's"
+              placeholderTextColor={t.onSurfaceVariant}
+              accessibilityLabel="Brand (optional)"
+              style={[styles.dialogInput, { backgroundColor: t.surfaceContainer, color: t.onSurface, borderColor: t.outlineVariant }]}
+            />
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Note (optional)"
+              placeholderTextColor={t.onSurfaceVariant}
+              accessibilityLabel="Note (optional)"
+              multiline
+              style={[styles.dialogInput, { backgroundColor: t.surfaceContainer, color: t.onSurface, borderColor: t.outlineVariant }]}
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.lg }}>
+              <Pressable onPress={() => onDone(null)} accessibilityRole="button" style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={() => onDone({ brand, note })} accessibilityRole="button" style={{ padding: space.sm }}>
+                <Text style={{ color: t.primary, fontWeight: '600' }}>Save</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -307,6 +359,7 @@ export function ListScreen({
   const serial = useRef(0);
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
   const [ask, setAsk] = useState<{ title: string; initial: string; confirm: string; then: (name: string) => void } | null>(null);
+  const [details, setDetails] = useState<GroceryItem | null>(null);
   const [shopping, setShopping] = useState(false);
   /** Step-through shopping on the retailer's own site (Meijer / Walmart / Azure Standard store lists). */
   const [stepShop, setStepShop] = useState<{ chain: StepShopChain; items: readonly GroceryItem[] } | null>(null);
@@ -437,6 +490,8 @@ export function ListScreen({
       if (index > 0) options.push({ label: 'Move up', onPick: () => vm.reorder(index, index - 1) });
       if (index >= 0 && index < state.storeRows.length - 1) options.push({ label: 'Move down', onPick: () => vm.reorder(index, index + 1) });
     }
+    // Todd (2026-12-01): the brand (used in store searches) and a note of the person's own.
+    options.push({ label: 'Brand and note…', onPick: () => setDetails(item) });
     options.push({ label: `Search at ${searchName}`, onPick: () => open(searchUrl, `No app on this phone can open ${searchName}.`) });
     options.push({ label: 'Remove from the list', onPick: () => remove(item) });
     setMenu({ title: item.name, options });
@@ -709,6 +764,16 @@ export function ListScreen({
             const then = ask.then;
             setAsk(null);
             if (name !== null) then(name);
+          }}
+        />
+      )}
+      {details !== null && (
+        <GroceryDetailsDialog
+          item={details}
+          onDone={(v) => {
+            const item = details;
+            setDetails(null);
+            if (v !== null) vm.setDetails(item, v.brand, v.note);
           }}
         />
       )}

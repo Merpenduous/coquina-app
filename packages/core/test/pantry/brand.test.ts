@@ -279,3 +279,26 @@ describe('Tidy pantry', () => {
     expect(pantryMergeSummary(m!)).not.toContain('brands');
   });
 });
+
+test('the dialog on an item whose size is still in its note: the size moves to quantity, nothing is lost', () => {
+  const p = pantryItem('1', 'Salt', { note: '8 oz pack · keep dry' });
+  // the dialog shows Size "8 oz" and Note "keep dry"
+  const e = editedPantryItem(p, 'Salt', p.category, PantryPackage.typed('8 oz'), '', 'keep dry')!;
+  expect(e).toMatchObject({ quantity: '8 oz', note: 'keep dry', brand: null });
+});
+
+test('the list: brand and note under the name, editable; checking off a branded line restocks the pantry with it', async () => {
+  const { restockFromGrocery } = await import('../../src/grocery/groceryList');
+  const { groceryDetailLine, pantryDetailLine } = await import('../../src/pantry/brand');
+  const data = fresh();
+  data.grocery.addItems([groceryItem('g', 'seasoned salt', 'Seasoned salt')]);
+  data.grocery.setDetails('g', " Lawry's ", 'the big one');
+  const g = data.grocery.all()[0]!;
+  expect(g).toMatchObject({ brand: "Lawry's", note: 'the big one' });
+  expect(groceryDetailLine(g)).toBe("Lawry's · the big one");
+  restockFromGrocery(data, g);
+  expect(data.pantry.all()[0]).toMatchObject({ name: 'Seasoned salt', brand: "Lawry's" });
+  expect(pantryDetailLine({ brand: "Lawry's", quantity: '8 oz' })).toBe("Lawry's · 8 oz");
+  data.grocery.setDetails('g', '', '');
+  expect(data.grocery.all()[0]).toMatchObject({ brand: null, note: null });
+});

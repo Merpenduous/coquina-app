@@ -155,7 +155,9 @@ export function editedPantryItem(
   const b = brand === undefined ? current.brand : cleanText(brand);
   let n = note === undefined ? current.note : cleanText(note);
   if (clean === '' || (clean === current.name && category === current.category && packSame && b === current.brand && n === current.note)) return null;
-  const quantity = packSame ? current.quantity : (pack?.quantity ?? null);
+  // Same size: the field keeps its own text; a size still only in an older note moves into it when the dialog sends the
+  // note (its Note box shows the note without the size).
+  const quantity = packSame ? (current.quantity ?? (note !== undefined && pack !== null ? pack.quantity : null)) : (pack?.quantity ?? null);
   if (!packSame && note === undefined) n = PantryPackage.noteWithout(current.note);
   return { ...current, name: clean, category, note: n, brand: b, quantity };
 }

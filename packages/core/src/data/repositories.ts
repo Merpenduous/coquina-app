@@ -989,6 +989,15 @@ export class GroceryRepository {
     );
   }
 
+  /** Todd (2026-12-01): a line's brand and note ("" or blank clears either). */
+  setDetails(id: string, brand: string, note: string): void {
+    const clean = (s: string): string | null => {
+      const t = s.replace(/[ \t]+/g, ' ').trim();
+      return t === '' ? null : t;
+    };
+    this.mutate((list) => list.map((it) => (it.id === id ? { ...it, brand: clean(brand), note: clean(note) } : it)));
+  }
+
   /** Todd's change (1.0.8): pushes these items to store's cart (null = back to the master list only). */
   setStore(ids: readonly string[], store: string | null): void {
     const want = new Set(ids);

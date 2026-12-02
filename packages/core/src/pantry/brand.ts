@@ -195,3 +195,16 @@ export function moveBrandsOutOfNotes(data: BrandMoveData, memoryBrands: Iterable
   data.settings.setDetailsMoved(true);
   return moved.length;
 }
+
+// ------------------------------------------------------------------------------------------------ what rows show
+
+/** The small line under a pantry item's name (Todd 2026-12-01): "Brand · Size" ("Lawry's · 8 oz"); "" when neither.
+ * The note is not on the row (rows stay tidy); it shows in the edit dialog and the hold menu. */
+export function pantryDetailLine(p: Pick<PantryItem, 'brand' | 'quantity'>): string {
+  return [p.brand, p.quantity].map((s) => (s ?? '').trim()).filter((s) => s !== '').join(' · ');
+}
+
+/** The small line under a grocery item's name: "Brand · note" ("Lawry's · the big one"); "" when neither. */
+export function groceryDetailLine(g: Pick<GroceryItem, 'brand' | 'note'>): string {
+  return [g.brand, g.note].map((s) => (s ?? '').trim()).filter((s) => s !== '').join(' · ');
+}

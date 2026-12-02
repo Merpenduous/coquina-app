@@ -23,6 +23,8 @@ import {
   pantryDuplicateOf,
   pantryGroceryItem,
   pantryAZ,
+  pantryByBrand,
+  pantryDetailLine,
   PantrySortWords,
   pantryView,
   proposedCategoryMoves,
@@ -202,7 +204,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   const [open, setOpen] = useState<ReadonlySet<PantryCategory>>(new Set());
   const seenIn = useRef<Map<string, PantryCategory> | null>(null);
   const [snack, setSnack] = useState<Snack | null>(null);
-  const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
+  const [menu, setMenu] = useState<{ title: string; subtitle?: string; options: MenuOption[] } | null>(null);
   const [dialog, setDialog] = useState<{ editing: PantryItem | null } | null>(null);
   const [fixing, setFixing] = useState<CategoryMove[] | null>(null);
   const serial = useRef(0);
@@ -265,6 +267,8 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   const holdMenu = (item: PantryItem): void =>
     setMenu({
       title: item.name,
+      // Todd (2026-12-01): brand, size and note apart; the note shows here, not on the row.
+      subtitle: [pantryDetailLine(item), item.note ?? ''].filter((s) => s.trim() !== '').join('\n'),
       options: [
         ...(item.count !== null
           ? [{ label: 'Use bars instead of a count', onPick: () => act(() => data.pantry.setCounted(item, false)) }]
@@ -279,7 +283,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
               { label: ContainerWords.addAnother, onPick: () => act(() => data.pantry.addContainer(item)) },
               { label: 'Count it (cans, boxes)', onPick: () => act(() => data.pantry.setCounted(item, true)) },
             ]),
-        { label: 'Rename', onPick: () => setDialog({ editing: item }) },
+        { label: 'Edit (name, brand, size, note)', onPick: () => setDialog({ editing: item }) },
         { label: 'Change category', onPick: () => setDialog({ editing: item }) },
         { label: 'Remove', onPick: () => remove(item) },
       ],
@@ -309,7 +313,8 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
     >
       <View style={{ flex: 1 }}>
         <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
-        {item.note !== null && item.note.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{item.note}</Text>}
+        {/* Todd (2026-12-01): the brand (and size) small under the name, from their own fields; the note is in the hold menu. */}
+        {pantryDetailLine(item) !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{pantryDetailLine(item)}</Text>}
         <BarsCansSwitch item={item} onPick={(cans) => act(() => data.pantry.setCounted(item, cans))} />
       </View>
       {item.count !== null ? (
@@ -381,8 +386,23 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
       <View key="sort" style={{ flexDirection: 'row', gap: space.xs, marginBottom: space.sm }} accessibilityRole="radiogroup" accessibilityLabel={PantrySortWords.label}>
         <Chip label={PantrySortWords.category} selected={sort === 'category'} onPress={() => act(() => data.settings.setPantrySort('category'))} />
         <Chip label={PantrySortWords.az} selected={sort === 'az'} onPress={() => act(() => data.settings.setPantrySort('az'))} />
+        <Chip label={PantrySortWords.brand} selected={sort === 'brand'} onPress={() => act(() => data.settings.setPantrySort('brand'))} />
       </View>,
     );
+    // Todd (2026-12-01, "filter/sort by brand"): grouped by brand, items without one last under "No brand".
+    if (sort === 'brand') {
+      const groups = pantryByBrand(items, query);
+      if (groups.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
+      for (const [brand, list] of groups) {
+        rows.push(
+          <View key={`b-${brand}`} style={styles.sectionRow} accessibilityRole="header">
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13, fontWeight: '700', flex: 1 }}>{`${brand.toUpperCase()} · ${list.length}`}</Text>
+          </View>,
+        );
+        for (const item of list) rows.push(itemRow(item));
+      }
+      return rows;
+    }
     if (sort === 'az') {
       const az = pantryAZ(items, query);
       if (az.length === 0) rows.push(<Text key="none" style={[styles.muted, { color: t.onSurfaceVariant }]}>{`Nothing in the pantry matches "${query}".`}</Text>);
@@ -465,7 +485,7 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
         </Pressable>
       )}
       <SnackLine snack={snack} onClose={() => setSnack(null)} />
-      {menu !== null && <MenuSheet title={menu.title} options={menu.options} onClose={() => setMenu(null)} />}
+      {menu !== null && <MenuSheet title={menu.title} subtitle={menu.subtitle} options={menu.options} onClose={() => setMenu(null)} />}
       {fixing !== null && (
         <FixCategoriesSheet
           moves={fixing}
@@ -485,15 +505,16 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
           editing={dialog.editing}
           duplicateOf={(name, c) => pantryDuplicateOf(items ?? [], name, c, dialog.editing?.id)}
           onClose={() => setDialog(null)}
-          onSave={(name, c, bars, pack) =>
+          onSave={(name, c, bars, pack, brand, note) =>
             act(() => {
               const editing = dialog.editing;
               if (editing === null) {
-                const it = newPantryItem(name, c, bars, pack);
+                const fresh = newPantryItem(name, c, bars, pack);
+                const it = fresh === null ? null : editedPantryItem(fresh, fresh.name, c, pack, brand, note) ?? fresh;
                 if (it !== null) data.pantry.upsert([it]);
               } else {
                 const current = data.pantry.all().find((p) => p.id === editing.id) ?? editing;
-                const it = editedPantryItem(current, name, c, pack);
+                const it = editedPantryItem(current, name, c, pack, brand, note);
                 if (it !== null) data.pantry.upsert([it]);
               }
             })
@@ -504,7 +525,8 @@ export function PantryScreen({ data, onOpenStarter, onScan }: { data: DataContai
   );
 }
 
-/** Add to the pantry, or edit one (name, category, package size; "Save"). Warns when the name is already there. */
+/** Add to the pantry, or edit one (name, category, brand, package size, note; "Save"). Warns when the name is already
+ * there. Todd (2026-12-01): "have a field for quantity and another for note": Brand, Size and Note are separate boxes. */
 function PantryItemDialog({
   editing,
   duplicateOf,
@@ -513,20 +535,29 @@ function PantryItemDialog({
 }: {
   editing: PantryItem | null;
   duplicateOf: (name: string, c: PantryCategory) => PantryItem | null;
-  onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null) => void;
+  onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null, brand: string, note: string) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [name, setName] = useState(editing?.name ?? '');
   const [category, setCategory] = useState<PantryCategory>(editing?.category ?? 'OTHER');
   const [bars, setBars] = useState<number>(PANTRY_BARS);
-  const [packText, setPackText] = useState(PantryPackage.inNote(editing?.note ?? null)?.amountText ?? '');
+  const [packText, setPackText] = useState(editing === null ? '' : (editing.quantity ?? PantryPackage.ofItem(editing)?.amountText ?? ''));
+  const [brand, setBrand] = useState(editing?.brand ?? '');
+  // An older note that still starts with the size shows without it (the size has its own box).
+  const [note, setNote] = useState(editing === null ? '' : editing.quantity === null ? (PantryPackage.noteWithout(editing.note) ?? '') : (editing.note ?? ''));
   const dup = duplicateOf(name, category);
   const pack = PantryPackage.typed(packText);
   const packBad = packText.trim() !== '' && pack === null;
-  const before = PantryPackage.inNote(editing?.note ?? null);
+  const before = editing === null ? null : PantryPackage.ofItem(editing);
   const samePack = pack === null || before === null ? pack === before : pack.amount === before.amount && pack.unit === before.unit;
-  const changed = editing === null || name.trim() !== editing.name || category !== editing.category || !samePack;
+  const changed =
+    editing === null ||
+    name.trim() !== editing.name ||
+    category !== editing.category ||
+    !samePack ||
+    brand.trim() !== (editing.brand ?? '') ||
+    note.trim() !== (editing.note ?? '');
   const ok = name.trim() !== '' && changed && !packBad;
   const confirm = editing !== null ? (dup === null ? 'Save' : 'Save anyway') : dup === null ? 'Add' : 'Add anyway';
   return (
@@ -551,16 +582,33 @@ function PantryItemDialog({
             ))}
           </View>
           <TextInput
+            value={brand}
+            onChangeText={setBrand}
+            placeholder="Brand (optional), like Lawry's"
+            accessibilityLabel="Brand (optional)"
+            placeholderTextColor={t.onSurfaceVariant}
+            style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+          />
+          <TextInput
             value={packText}
             onChangeText={setPackText}
-            placeholder="Package size (optional), like 500 g"
-            accessibilityLabel="Package size (optional)"
+            placeholder="Size (optional), like 500 g"
+            accessibilityLabel="Size (optional)"
             autoCapitalize="none"
             autoCorrect={false}
             placeholderTextColor={t.onSurfaceVariant}
             style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface, borderWidth: packBad ? 1 : 0, borderColor: t.error }]}
           />
           <Text style={{ color: packBad ? t.error : t.onSurfaceVariant, fontSize: 12 }}>{packBad ? 'Like 500 g, 1 l or 16 oz' : 'Cooking takes what each recipe uses from it.'}</Text>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            placeholder="Note (optional)"
+            accessibilityLabel="Note (optional)"
+            multiline
+            placeholderTextColor={t.onSurfaceVariant}
+            style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
+          />
           {editing === null && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
               {PANTRY_AMOUNTS.map(([b, label]) => (
@@ -575,7 +623,7 @@ function PantryItemDialog({
             <Pressable
               disabled={!ok}
               onPress={() => {
-                onSave(name, category, bars, pack);
+                onSave(name, category, bars, pack, brand, note);
                 onClose();
               }}
               accessibilityRole="button"

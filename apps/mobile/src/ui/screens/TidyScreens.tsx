@@ -328,7 +328,9 @@ export function DuplicatesScreen({ data, onBack }: { data: DataContainer; onBack
 // ------------------------------------------------------------------------------------------------ Tidy pantry
 
 const LEVEL_WORDS: Record<PantryLevel, string> = { FULL: 'full', HALF: 'half', LOW: 'low', OUT: 'out' };
-const line = (i: PantryItem): string => `${i.name} (${[LEVEL_WORDS[i.level], ...(i.note !== null ? [i.note] : [])].join(', ')})`;
+// The brand and size (2026-12-01) with the note, so two rows of one thing can be told apart.
+const line = (i: PantryItem): string =>
+  `${i.name} (${[LEVEL_WORDS[i.level], ...[i.brand, i.quantity, i.note].filter((x): x is string => x !== null && x.trim() !== '')].join(', ')})`;
 
 export function PantryTidyScreen({ data, onBack }: { data: DataContainer; onBack: () => void }) {
   const t = useTheme();
