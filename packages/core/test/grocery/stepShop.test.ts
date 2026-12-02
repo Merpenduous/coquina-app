@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { AzureSearch, StepShop, WalmartSearch, isStepShopChain, stepShopStops } from '../../src/grocery/stepShop';
+import { AzureGate, AzureSearch, AzureSignIn, StepShop, WalmartSearch, isStepShopChain, stepShopQuery, stepShopStops, type AzureGatePhase } from '../../src/grocery/stepShop';
 import { STORE_CHAIN_LABELS, SUGGESTED_STORES, storeChainOf } from '../../src/grocery/storeBook';
 import { groceryItem } from '../../src/model/models';
 
@@ -21,6 +21,135 @@ describe('AzureSearch', () => {
     expect(AzureSearch.url('jalapeño')).toBe('https://www.azurestandard.com/shop/search/jalape%C3%B1o');
     expect(AzureSearch.urlForItem(item('1', '2 lb ripe Roma tomatoes, diced'))).toBe('https://www.azurestandard.com/shop/search/roma%20tomatoes');
     expect(stepShopStops('azure', [item('1', 'black beans')])[0]!.url).toBe('https://www.azurestandard.com/shop/search/black%20beans');
+  });
+});
+
+describe('AzureSearch: search results, never a category page (Todd 2026-12-02)', () => {
+  const almonds = groceryItem('s', 'slivered almonds', 'Slivered almonds');
+
+  test("the address Azure's own search box goes to: /shop/search/<words>, %20 for spaces", () => {
+    expect(AzureSearch.urlForItem(almonds)).toBe('https://www.azurestandard.com/shop/search/slivered%20almonds');
+    expect(AzureSearch.url('  slivered almonds  ')).toBe('https://www.azurestandard.com/shop/search/slivered%20almonds');
+    expect(AzureSearch.url("lawry's seasoned salt")).toBe('https://www.azurestandard.com/shop/search/lawry%27s%20seasoned%20salt');
+    expect(AzureSearch.url('50% cacao? #1')).toBe('https://www.azurestandard.com/shop/search/50%25%20cacao%3F%20%231');
+    // Every query stays one path segment: nothing that could end it or start a query string is left bare.
+    for (const q of ['a/b', 'a?b', 'a#b', 'a%b', 'a&b', 'a+b', "a'b", 'a b']) {
+      const seg = AzureSearch.url(q).slice(AzureSearch.SEARCH_URL.length);
+      expect(seg).not.toMatch(/[/?#+ ]/);
+      expect(decodeURIComponent(seg)).toBe(q);
+    }
+    // Never the bare /shop/search/ (a 404 on Azure): the item key stands in for a name with no product words.
+    expect(AzureSearch.urlForItem(groceryItem('x', 'mystery', '!!!'))).toBe('https://www.azurestandard.com/shop/search/mystery');
+  });
+
+  test("the brand only when it is Azure's own: its search finds nothing for other brands' words", () => {
+    expect(AzureSearch.query({ ...almonds, brand: 'Blue Diamond' })).toBe('slivered almonds');
+    expect(AzureSearch.urlForItem({ ...almonds, brand: 'Kirkland' })).toBe('https://www.azurestandard.com/shop/search/slivered%20almonds');
+    expect(AzureSearch.query({ ...almonds, brand: 'Azure Market' })).toBe('azure market slivered almonds');
+    expect(AzureSearch.query({ ...almonds, brand: ' Azure Market Organics ' })).toBe('azure market organics slivered almonds');
+    expect(AzureSearch.query({ ...almonds, brand: 'Azurest' })).toBe('slivered almonds');
+    // Meijer and Walmart keep the brand in front; the stop's query is the one its search got.
+    expect(stepShopQuery('walmart', { ...almonds, brand: 'Blue Diamond' })).toBe('blue diamond slivered almonds');
+    expect(stepShopStops('azure', [{ ...almonds, brand: 'Blue Diamond' }])[0]).toMatchObject({
+      query: 'slivered almonds',
+      url: 'https://www.azurestandard.com/shop/search/slivered%20almonds',
+    });
+  });
+});
+
+describe('AzureSignIn: which Azure page the panel is on', () => {
+  test('pages are told apart by address alone, on azurestandard.com only', () => {
+    expect(AzureSignIn.path('https://www.azurestandard.com/sign-in?next=%2Fmy-account')).toBe('/sign-in');
+    expect(AzureSignIn.path('https://azurestandard.com/My-Account/')).toBe('/my-account');
+    expect(AzureSignIn.path('https://www.azurestandard.com')).toBe('/');
+    expect(AzureSignIn.path('https://www.azurestandard.com.evil.example/sign-in')).toBeNull();
+    expect(AzureSignIn.path('https://example.com/?u=https://www.azurestandard.com/sign-in')).toBeNull();
+    expect(AzureSignIn.isSignInPage('https://www.azurestandard.com/sign-in?next=%2Fmy-account')).toBe(true);
+    expect(AzureSignIn.isSignInPage('https://www.azurestandard.com/sign-up')).toBe(true);
+    expect(AzureSignIn.isSignInPage('https://www.azurestandard.com/sign-instructions')).toBe(false);
+    expect(AzureSignIn.isSignInPage('https://www.azurestandard.com/my-account')).toBe(false);
+    expect(AzureSignIn.isAccountPage('https://www.azurestandard.com/my-account')).toBe(true);
+    expect(AzureSignIn.isAccountPage('https://www.azurestandard.com/my-account/orders')).toBe(true);
+    expect(AzureSignIn.isSearchPage('https://www.azurestandard.com/shop/search/slivered%20almonds')).toBe(true);
+    expect(AzureSignIn.isSearchPage('https://www.azurestandard.com/shop/category')).toBe(false);
+  });
+
+  test("the sign-in page goes on to item 1's search (next is a path, encoded as Azure does)", () => {
+    expect(AzureSignIn.signInUrl('https://www.azurestandard.com/shop/search/slivered%20almonds')).toBe(
+      'https://www.azurestandard.com/sign-in?next=%2Fshop%2Fsearch%2Fslivered%2520almonds',
+    );
+    expect(AzureSignIn.signInUrl()).toBe('https://www.azurestandard.com/sign-in');
+    // Never a next off Azure.
+    expect(AzureSignIn.signInUrl('https://example.com/x')).toBe('https://www.azurestandard.com/sign-in');
+  });
+});
+
+describe('AzureGate: signed in before the first item', () => {
+  const item1 = 'https://www.azurestandard.com/shop/search/slivered%20almonds';
+  const account = 'https://www.azurestandard.com/my-account';
+  const signInRedirect = 'https://www.azurestandard.com/sign-in?next=%2Fmy-account';
+
+  test('only Azure trips check; Meijer and Walmart start on item 1 as before', () => {
+    expect(AzureGate.start('azure')).toBe('checking');
+    expect(AzureGate.start('meijer')).toBe('shopping');
+    expect(AzureGate.start('walmart')).toBe('shopping');
+    expect(AzureGate.pageUrl('checking', item1)).toBe(account);
+    expect(AzureGate.pageUrl('signIn', item1)).toBe(AzureSignIn.signInUrl(item1));
+    expect(AzureGate.pageUrl('shopping', item1)).toBeNull();
+  });
+
+  test('signed out: the account page moves to sign-in, the sign-in step shows; signing in there goes to item 1', () => {
+    let g: AzureGatePhase = AzureGate.start('azure');
+    g = AzureGate.onPage(g, account);
+    expect(g).toBe('checking');
+    g = AzureGate.onPage(g, signInRedirect);
+    expect(g).toBe('signIn');
+    // A late settle never undoes it.
+    expect(AzureGate.settled(g, account)).toBe('signIn');
+    // Typing on the sign-in page, a trip to sign-up: still the sign-in step.
+    g = AzureGate.onPage(g, AzureSignIn.signInUrl(item1));
+    g = AzureGate.onPage(g, 'https://www.azurestandard.com/sign-up');
+    expect(g).toBe('signIn');
+    // Azure follows next to item 1's results once signed in.
+    expect(AzureGate.onPage(g, item1)).toBe('shopping');
+    // Or the person says so.
+    expect(AzureGate.confirm()).toBe('shopping');
+  });
+
+  test('signed in: the account page stays put, so straight to item 1', () => {
+    let g: AzureGatePhase = AzureGate.onPage(AzureGate.start('azure'), account);
+    g = AzureGate.settled(g, account);
+    expect(g).toBe('shopping');
+    expect(AzureGate.settled(AzureGate.start('azure'), 'https://www.azurestandard.com/my-account/orders')).toBe('shopping');
+  });
+
+  test("can't tell: the sign-in step, never stuck", () => {
+    expect(AzureGate.settled('checking', 'https://www.azurestandard.com/')).toBe('signIn');
+    expect(AzureGate.settled('checking', 'about:blank')).toBe('signIn');
+    expect(AzureGate.timedOut('checking')).toBe('signIn');
+    expect(AzureGate.timedOut('shopping')).toBe('shopping');
+    expect(AzureGate.confirm()).toBe('shopping');
+    // Once shopping, nothing in the panel sends the trip back to the sign-in step.
+    expect(AzureGate.onPage('shopping', signInRedirect)).toBe('shopping');
+    expect(AzureGate.settled('shopping', signInRedirect)).toBe('shopping');
+  });
+
+  test("signing in partway through comes back to the item's search, not Azure's Shop All Products page", () => {
+    const signIn = 'https://www.azurestandard.com/sign-in';
+    expect(AzureGate.backToSearch(signIn, 'https://www.azurestandard.com/shop/category')).toBe(true);
+    expect(AzureGate.backToSearch(signIn, 'https://www.azurestandard.com/')).toBe(true);
+    // Azure followed next back to a search, or the person is still signing in: leave it.
+    expect(AzureGate.backToSearch(`${signIn}?next=%2Fshop%2Fsearch%2Fmilk`, item1)).toBe(false);
+    expect(AzureGate.backToSearch(signIn, 'https://www.azurestandard.com/sign-up')).toBe(false);
+    // Browsing on their own, or off Azure: leave it.
+    expect(AzureGate.backToSearch(item1, 'https://www.azurestandard.com/shop/category')).toBe(false);
+    expect(AzureGate.backToSearch(null, 'https://www.azurestandard.com/shop/category')).toBe(false);
+    expect(AzureGate.backToSearch(signIn, 'https://accounts.google.com/x')).toBe(false);
+  });
+
+  test('the words', () => {
+    expect(AzureSignIn.text.signIn).toBe('Sign in to Azure Standard first, so items go into your cart');
+    expect(AzureSignIn.text.start).toBe("I'm signed in, start shopping");
   });
 });
 
