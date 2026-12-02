@@ -103,6 +103,7 @@ export const SettingsKeys = {
   photoBackupTold: 'photo_backup_told',
   librarySort: 'library_sort',
   pantrySort: 'pantry_sort',
+  pantrySide: 'pantry_side',
   detailsMoved: 'pantry_details_moved',
   fillFavoritePercent: 'fill_favorite_percent',
   fillSlots: 'fill_slots',
@@ -288,6 +289,11 @@ export class SettingsStore {
     return v === 'az' || v === 'brand' ? v : 'category';
   });
   setPantrySort = (sort: PantrySort): void => this.put(SettingsKeys.pantrySort, pref.string(sort));
+
+  /** Todd (2026-12-01): "family should share a pantry (you should switch between 'Me' and 'Family' in pantry)". The
+   * side this phone last showed: 'me' (the default) or 'family' (pantry/familyPantry.ts PantryPlaces). */
+  readonly pantrySide = this.view<'me' | 'family'>((p) => (PrefRead.string(p, SettingsKeys.pantrySide) === 'family' ? 'family' : 'me'));
+  setPantrySide = (side: 'me' | 'family'): void => this.put(SettingsKeys.pantrySide, pref.string(side));
 
   /** The one-time move of brands and package sizes out of pantry notes into their fields ran on this phone (pantry/brand.ts). */
   readonly detailsMoved = this.view((p) => PrefRead.boolean(p, SettingsKeys.detailsMoved) ?? false);
