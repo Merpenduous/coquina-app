@@ -130,6 +130,13 @@ export const Groups = {
   isOwner: (g: Group, uid: string | null | undefined): boolean => uid != null && uid === g.ownerUid,
   isMember: (g: Group, uid: string | null | undefined): boolean => uid != null && g.members.some((m) => m.uid === uid),
   member: (g: Group, uid: string | null | undefined): GroupMember | null => g.members.find((m) => m.uid === uid) ?? null,
+  /** Todd (2026-12-02, "cooking class - add recipe is teacher only"): only the class's teacher, its owner (the one Make
+   * owner / Designate owner passes on), adds recipes to its box. Everyone else still sees them, votes, copies them to
+   * their own box and keeps their own notes; recipes members shared before stay, and they can still update or take out
+   * their own (firestore.rules refuse a member's new one). */
+  canAdd: (g: Group, uid: string | null | undefined): boolean => uid != null && uid === g.ownerUid,
+  /** Said wherever a member would have added to a class. */
+  TEACHER_ONLY: 'Only the teacher adds recipes to this class.',
   /** Owner first, then by name (Kotlin `lowercase()`, compared by UTF-16 code unit). Stable, like Kotlin's sortedWith. */
   sortedMembers(g: Group): GroupMember[] {
     return [...g.members].sort((a, b) => {

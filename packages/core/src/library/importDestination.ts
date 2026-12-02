@@ -10,7 +10,8 @@
 //     soon as the server keeps the box copy, so nothing is left behind twice; it stays in My box only while it waits
 //     for the owner, when its photo can't go, or when the box couldn't be reached (then it says so).
 //   - a Cooking Class group: saved in My box and shared there (GroupsRepository.shareRecipe), the same as the group's
-//     "Add a recipe and share it here": a class's recipes are always members' own recipes, shared.
+//     "Add a recipe and share it here". Only the class's teacher adds to it (Todd, 2026-12-02): for anyone else it
+//     is not offered, and the recipe goes in My box with "Only the teacher adds recipes to <class>."
 // If the box isn't one the person can add to now (not signed in, no longer in that family or group), the recipe goes
 // in My box and the screen says why.
 import type { AddSummary, FamilyBox } from '../family/familyBox';
@@ -33,8 +34,8 @@ export interface ImportBoxes {
   /** In a family (its box is there). */
   readonly family: boolean;
   readonly friends: readonly { readonly id: string; readonly name: string }[];
-  /** Cooking Class groups; canAdd false = members can't add there (kept for a teacher-only class; today every member
-   * may share). */
+  /** Cooking Class groups; canAdd false = the person isn't its teacher, and only the teacher adds (Groups.canAdd,
+   * Todd 2026-12-02): it isn't offered, and a recipe meant for it goes to My box and says why. */
   readonly classes: readonly { readonly id: string; readonly name: string; readonly canAdd?: boolean }[];
   /** The family and the groups are known (false right after a start: they arrive a moment later, and a box not listed
    * yet is not one the person has left). Absent = known. */

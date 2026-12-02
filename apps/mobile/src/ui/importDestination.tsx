@@ -12,6 +12,7 @@ import {
   type BoxRef,
   type DataContainer,
   type FamilyBox,
+  type Group,
   type GroupsRepository,
   type ImportBoxes,
   type ImportDelivery,
@@ -53,6 +54,7 @@ export interface DestinationPick {
 const NOT_ACTIVE = new MutableStateFlow(false);
 const NO_FRIENDS = new MutableStateFlow<readonly FriendGroup[]>([]);
 const NO_GROUPS = new MutableStateFlow<readonly Box[]>([]);
+const NO_CLASSES = new MutableStateFlow<readonly Group[]>([]);
 export const ONLY_MY_BOX: ImportTo = { wanted: '', signedIn: false, familyBox: null, friendGroups: null, groups: null };
 
 /** The destination, live: a family or group that loads a moment after start is picked up once it is there. Right
@@ -65,6 +67,9 @@ export function useImportDestination(to: ImportTo | null, data: DataContainer): 
   const familyOwner = useStateFlow(t.familyBox?.isOwner ?? NOT_ACTIVE);
   const friends = useStateFlow(t.friendGroups?.groups ?? NO_FRIENDS);
   const groupBoxes = useStateFlow(t.groups?.boxes ?? NO_GROUPS);
+  // Who runs each class (a Make owner changes it): only the teacher adds to a Cooking Class.
+  const classes = useStateFlow(t.groups?.groups ?? NO_CLASSES);
+  const teaches = useMemo(() => new Set(classes.filter((g) => t.groups?.canAddTo(g.id) === true).map((g) => g.id)), [classes, t.groups]);
   // The family and groups arrive a moment after a start; until then (or BOX_WAIT_MS) a box not listed is not gone.
   const [patient, setPatient] = useState(true);
   useEffect(() => {
@@ -76,10 +81,10 @@ export function useImportDestination(to: ImportTo | null, data: DataContainer): 
       signedIn: t.signedIn,
       family: inFamily && t.familyBox !== null,
       friends: friends.map((g) => ({ id: g.id, name: g.family.name })),
-      classes: groupBoxes.filter((b) => b.isGroup).map((b) => ({ id: b.id, name: b.name })),
+      classes: groupBoxes.filter((b) => b.isGroup).map((b) => ({ id: b.id, name: b.name, canAdd: teaches.has(b.id) })),
       loaded: !patient,
     }),
-    [t.signedIn, t.familyBox, inFamily, friends, groupBoxes, patient],
+    [t.signedIn, t.familyBox, inFamily, friends, groupBoxes, teaches, patient],
   );
   const destination = useMemo(() => ImportDestinations.resolve(wanted, boxes, wanted === t.wanted ? (t.wantedName ?? null) : null), [wanted, boxes, t.wanted, t.wantedName]);
   const options = useMemo(() => ImportDestinations.options(boxes), [boxes]);

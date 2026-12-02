@@ -6,6 +6,8 @@ import {
   box as makeBox,
   FamilyBoxLists,
   GroupRecipes,
+  Groups,
+  type Group,
   NO_MARKS,
   SharedMarkKeys,
   type PersonalMarks,
@@ -66,6 +68,7 @@ import { PendingRecipeSheet } from './PendingRecipeScreen';
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
 const narrowScreen = Dimensions.get('window').width < 360;
 const ONLY_MY_BOX = new MutableStateFlow<readonly Box[]>([GroupsRepository.myBoxEntry]);
+const NO_CLASSES = new MutableStateFlow<readonly Group[]>([]);
 const NO_BOX_REQUEST = new MutableStateFlow<string | null>(null);
 const NO_FAMILY_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_FAMILY_MEMBERS = new MutableStateFlow<readonly FamilyBoxMember[]>([]);
@@ -134,6 +137,8 @@ export function LibraryScreen({
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
   const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
+  // Who teaches each class (only the teacher adds to one; a Make owner changes who): redraws when that changes.
+  useStateFlow(groups?.groups ?? NO_CLASSES);
   const familyActive = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
   const friends = useStateFlow(friendGroups?.groups ?? NO_FRIENDS);
   // The Family chip (the family's own box) sits right after My box whenever the person is in a family, then one chip
@@ -373,7 +378,9 @@ export function LibraryScreen({
   const familyPending = useStateFlow(activeBox?.pending ?? NO_PENDING);
   const [approvals, setApprovals] = useState(false);
   const plus = (): void => {
-    if (box.isGroup && onGroupAdd !== undefined) return onGroupAdd(box.id, box.name);
+    // Only a class's teacher adds to it (Todd, 2026-12-02): anyone else's + adds a recipe to My box, and the add
+    // screen says why ("Only the teacher adds recipes to <class>. It goes in My recipes instead.").
+    if (box.isGroup) return groups?.canAddTo(box.id) === true && onGroupAdd !== undefined ? onGroupAdd(box.id, box.name) : onAdd(box.id);
     // A friend group's box: a new recipe goes straight in (Todd, 2026-12-02), or pick some from My box (Select, Add).
     if (friend !== null) {
       return Alert.alert(`Add to ${friend.family.name}`, undefined, [
@@ -481,7 +488,10 @@ export function LibraryScreen({
         ) : isFamily ? (
           <Empty title="Nothing in the family box yet" body="Open My box, tap Select, pick recipes (or Select all) and tap Add to family." />
         ) : box.isGroup ? (
-          <Empty title={`Nothing in ${box.name} yet`} body="No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours." />
+          <Empty
+            title={`Nothing in ${box.name} yet`}
+            body={groups?.canAddTo(box.id) === true ? 'No recipes shared yet. Open the group in Groups and tap Share recipes to add some of yours.' : `No recipes yet. ${Groups.TEACHER_ONLY}`}
+          />
         ) : (
           <Empty title="Your recipe box is empty" body="Recipes you add or import show up here." />
         )
