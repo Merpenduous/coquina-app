@@ -49,3 +49,29 @@ test("follows the signed-in person; a change shows at once and is saved; emptied
   uid.value = null;
   return expect(m.set('f_F_1', { favorite: true })).rejects.toThrow(/Sign in/);
 });
+
+// Todd (2026-12-02): "moving to family box should move everything": the server puts the mover's cook history beside
+// their marks (lib/moveCarry.js); it reads back, shows on the recipe as they see it, and is never thrown away.
+test('cook history a move brought: read, applied, kept through a change of marks, never counted as empty', () => {
+  const doc = { rating: 5, easeRating: null, favorite: false, notes: 'x'.repeat(5000), cookedCount: 3, makeSecondsTotal: 3600, makeTimedCount: 2, at: 1 };
+  const m = SharedMarkKeys.from(doc);
+  expect(m).toEqual({ rating: 5, easeRating: null, favorite: false, notes: 'x'.repeat(5000), cookedCount: 3, makeSecondsTotal: 3600, makeTimedCount: 2 });
+  // no half a make-time pair, no junk
+  expect(SharedMarkKeys.from({ cookedCount: -1, makeSecondsTotal: 60, makeTimedCount: 0 })).toEqual(NO_MARKS);
+  const r = SharedMarkKeys.apply(recipe('x', 'Soup', { cookedCount: 0 }), m);
+  expect([r.cookedCount, r.makeSecondsTotal, r.makeTimedCount]).toEqual([3, 3600, 2]);
+  // marks without cook history leave the recipe's own as they are
+  expect(SharedMarkKeys.apply(recipe('x', 'Soup', { cookedCount: 7 }), NO_MARKS).cookedCount).toBe(7);
+  // only cook history: still something to keep
+  expect(SharedMarkKeys.isEmpty({ ...NO_MARKS, cookedCount: 1 })).toBe(false);
+  expect(SharedMarkKeys.isEmpty(NO_MARKS)).toBe(true);
+
+  const remote = new FakeRemote();
+  remote.docs.set('ann', new Map([['f_F_1', { ...NO_MARKS, cookedCount: 3 }]]));
+  const marks = new SharedMarks(remote, new MutableStateFlow<string | null>('ann'));
+  marks.start();
+  // taking the last star away doesn't delete the doc while cook history is on it
+  void marks.set('f_F_1', { rating: null });
+  expect(remote.puts.at(-1)).toEqual(['ann', 'f_F_1', { ...NO_MARKS, cookedCount: 3 }]);
+  expect(marks.get('f_F_1').cookedCount).toBe(3);
+});
