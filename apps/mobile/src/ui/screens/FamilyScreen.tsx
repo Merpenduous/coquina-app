@@ -14,6 +14,8 @@ import {
   InviteCodes,
   MutableStateFlow,
   type AuthService,
+  countByAdder,
+  memberRecipeCountFor,
   type FamilyBox,
   type FamilyBoxItem,
   type FamilyInvite,
@@ -22,7 +24,7 @@ import {
   type GroupsRepository,
   type SettingsStore,
 } from '@coquina/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
@@ -63,7 +65,11 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
   const [renaming, setRenaming] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const [cookbook, setCookbook] = useState(false);
-  const familyBoxCount = useStateFlow(familyBox?.items ?? NO_BOX_ITEMS).length;
+  const familyBoxItems = useStateFlow(familyBox?.items ?? NO_BOX_ITEMS);
+  const familyBoxCount = familyBoxItems.length;
+  // Todd (2026-12-01): "show the number of recipes they added to the group". Family box recipes by who added them; the
+  // box list has only approved ones (waiting ones are separate) and none deleted.
+  const memberCounts = useMemo(() => countByAdder(familyBoxItems.map((i) => i.entry.by)), [familyBoxItems]);
 
   useEffect(() => {
     if (pendingCode !== null && user !== null) setCode(family.consumeCode() ?? '');
@@ -169,6 +175,9 @@ export function FamilyScreen({ family, auth, notify, familyBox, groups: _groups,
                       {m.uid === owner ? <Text style={{ color: t.onSurfaceVariant }}> · owner</Text> : null}
                       {!iOwn && m.uid !== owner && offUids.includes(m.uid) ? <Text style={{ color: t.onSurfaceVariant }}> · advanced off</Text> : null}
                     </Text>
+                    {familyBox !== undefined && familyBox.familyId === f.id && (
+                      <Text style={{ color: t.onSurfaceVariant, fontSize: 13, marginRight: space.sm }}>{memberRecipeCountFor(memberCounts, m.uid)}</Text>
+                    )}
                     {/* Todd (2026-12-01): only the owner removes people (leaveFamily refuses anyone else). */}
                     {iOwn && m.uid !== me && (
                       <Pressable
