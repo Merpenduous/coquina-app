@@ -44,6 +44,14 @@ export function productLine(name: string | null, brand: string | null): string {
   return `${b} ${n}`;
 }
 
+const GENERIC_WORDS = new Set(['original', 'classic', 'regular', 'plain', 'light', 'lite', 'mild', 'hot', 'spicy', 'natural', 'unsweetened', 'sweetened', 'reduced', 'low', 'fat free', 'sugar free', 'diet', 'zero', 'organic']);
+
+/** One short word (8 letters or fewer), or a generic one ("Classic", "Fat Free"): not a product on its own. */
+const isGenericRemainder = (name: string): boolean => {
+  const w = name.replace(/\s+/g, ' ').trim().toLowerCase();
+  return GENERIC_WORDS.has(w) || (!w.includes(' ') && (w.match(/\p{L}/gu) ?? []).length <= 8);
+};
+
 /**
  * Todd (2026-12-01): "could the scanner figure out Lawry's as the brand, and Seasoned Salt as the thing?" The product
  * name alone and the brand (the first of Open Food Facts' `brands`), apart. A product name that starts with the brand
@@ -59,6 +67,10 @@ export function splitProduct(name: string | null, brands: string | null, code: s
   if (brand !== '' && n.length > brand.length + 1 && n.toLowerCase().startsWith(brand.toLowerCase()) && /[\s\-–:]/.test(n[brand.length]!)) {
     const rest = n.slice(brand.length).replace(/^[\s\-–:]+/, '');
     if (isUsableProductName(rest, code)) product = rest;
+  }
+  // Left with next to nothing ("V8 Original" minus "V8"): the whole name stays the product, the brand is still the brand.
+  if (brand !== '' && isGenericRemainder(product) && isUsableProductName(n, code)) {
+    return { name: n.toLowerCase().includes(brand.toLowerCase()) ? n : `${brand} ${n}`, brand };
   }
   if (isUsableProductName(product, code)) return { name: product, brand };
   return brand !== '' && isUsableProductName(brand, code) ? { name: brand, brand: '' } : null;

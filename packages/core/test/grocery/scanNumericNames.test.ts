@@ -89,7 +89,7 @@ describe('numbers-only product names', () => {
     expect(await off({ product_name: '041196010 Beans' }).lookup(CODE)).toBeNull();
     expect(await off({ product_name: '0041196010' }).lookup(CODE)).toBeNull();
     expect((await off({ product_name: CODE, brands: 'Bush’s' }).lookup(CODE))!.name).toBe('Bush’s');
-    expect((await off({ product_name: 'Original', brands: 'V8' }).lookup(CODE))!.name).toBe('Original');
+    expect(await off({ product_name: 'Original', brands: 'V8' }).lookup(CODE)).toMatchObject({ name: 'V8 Original', brand: 'V8' });
     expect((await off({ product_name: '7UP' }).lookup(CODE))!.name).toBe('7UP');
   });
 
