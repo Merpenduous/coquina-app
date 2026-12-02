@@ -273,7 +273,11 @@ export const AiResponses = {
       case true: {
         const text = d['text'];
         if (typeof text !== 'string') return AiResults.error(FunctionsAiGateway.genericMessage);
-        return AiResults.ok(text, int(d['remaining']), { counted: d['counted'] !== false, givenBack: Math.max(int(d['givenBack']) ?? 0, 0) });
+        return AiResults.ok(text, int(d['remaining']), {
+          counted: d['counted'] !== false,
+          givenBack: Math.max(int(d['givenBack']) ?? 0, 0),
+          ...(typeof d['brand'] === 'string' ? { brand: d['brand'].trim() } : {}),
+        });
       }
       case false:
         switch (d['reason']) {
