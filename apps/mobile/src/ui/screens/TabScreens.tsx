@@ -2,11 +2,15 @@
 // GroceryScreens.tsx and the Pantry tab PantryScreens.tsx.
 import {
   LocalDate,
+  planBoxItemFor,
   type DataContainer,
+  type FamilyBox,
+  type FamilyBoxItem,
   type FamilyService,
   type FoodCourt,
   type PlanEntry,
 } from '@coquina/core';
+import type { FriendGroupsService } from '../../services/friendGroups';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
@@ -33,6 +37,9 @@ export function PlanScreen({
   family,
   court = null,
   myUid = null,
+  familyBox = null,
+  friendGroups = null,
+  onOpenBoxRecipe,
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
@@ -40,6 +47,11 @@ export function PlanScreen({
   /** Rate's answers, for Plan my meals' "Include Sounds good recipes" (Todd, 2026-12-02). */
   court?: FoodCourt | null;
   myUid?: string | null;
+  /** The boxes a planned recipe can be in (Todd, 2026-12-02: "plan entries moved to family box should point at family
+   * box"): an entry naming a recipe of the family's box or a Friend Group's opens it there, as it stands. */
+  familyBox?: FamilyBox | null;
+  friendGroups?: FriendGroupsService | null;
+  onOpenBoxRecipe?: (item: FamilyBoxItem, box: FamilyBox) => void;
 }) {
   const t = useTheme();
   const [weekStart, setWeekStart] = useState(() => mondayOf(LocalDate.now().toEpochDay()));
@@ -51,11 +63,28 @@ export function PlanScreen({
     const date = LocalDate.ofEpochDay(d);
     return `${DAY_NAMES[d - weekStart]}, ${MONTHS[date.month - 1]} ${date.dayOfMonth}`;
   };
-  const addAll = (): void => {
+  // The family's box first, then each Friend Group's (plan/planFollow.ts planBoxItemFor).
+  const boxItemFor = (id: string): { box: FamilyBox; item: FamilyBoxItem } | null =>
+    planBoxItemFor(id, [
+      ...(familyBox != null ? [{ box: familyBox, items: familyBox.items.value }] : []),
+      ...(friendGroups?.groups.value ?? []).map((g) => ({ box: g.box, items: g.box.items.value })),
+    ]);
+  const open = (id: string): void => {
+    // A recipe of the person's own, or (moved into a box: its entries name its id there) the box's, as it stands.
+    const inBox = data.recipes.get(id) === null && onOpenBoxRecipe !== undefined ? boxItemFor(id) : null;
+    if (inBox !== null) onOpenBoxRecipe!(inBox.item, inBox.box);
+    else onOpen(id);
+  };
+  const addAll = async (): Promise<void> => {
     for (const e of entries) {
       if (e.recipeId === null) continue;
-      // A family member's Sounds good planned here is the family's snapshot, not a recipe in My box.
-      const r = data.recipes.get(e.recipeId) ?? family?.recipeFor(e.recipeId) ?? null;
+      // A family member's Sounds good planned here is the family's snapshot, not a recipe in My box; a recipe moved
+      // into a box is read from there.
+      let r = data.recipes.get(e.recipeId) ?? family?.recipeFor(e.recipeId) ?? null;
+      if (r === null) {
+        const inBox = boxItemFor(e.recipeId);
+        if (inBox !== null) r = await inBox.box.open(inBox.item).catch(() => null);
+      }
       if (r !== null) data.grocery.addRecipeOnce(r, e.servings !== null && r.servings ? e.servings / r.servings : 1, `plan:${e.id}`);
     }
   };
@@ -114,7 +143,7 @@ export function PlanScreen({
                 <Text style={{ color: t.onSurfaceVariant }}>Nothing planned</Text>
               ) : (
                 day.map((e) => (
-                  <Pressable key={e.id} onPress={() => e.recipeId !== null && onOpen(e.recipeId)} onLongPress={() => data.plan.delete(e.id)} accessibilityRole="button">
+                  <Pressable key={e.id} onPress={() => e.recipeId !== null && open(e.recipeId)} onLongPress={() => data.plan.delete(e.id)} accessibilityRole="button">
                     <Text style={{ color: t.onSurface, fontSize: 16 }}>
                       <Text style={{ color: t.onSurfaceVariant }}>{SLOT_LABEL[e.course ?? 'DINNER']}: </Text>
                       {e.title}
@@ -128,7 +157,7 @@ export function PlanScreen({
         })}
         {entries.some((e) => e.recipeId !== null) && (
           <View style={{ padding: space.lg }}>
-            <Button label="Add this week to the list" onPress={addAll} />
+            <Button label="Add this week to the list" onPress={() => void addAll()} />
           </View>
         )}
       </ScrollView>

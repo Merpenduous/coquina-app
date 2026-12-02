@@ -373,6 +373,13 @@ export interface FamilyBoxDeps {
    * (Todd, 2026-12-02: "moving to family box should move everything"): a moved recipe's cooks follow it to its id in
    * the box, and come back to the copy when the person leaves with Copy all. */
   readonly moveCooks?: (from: string, to: string) => void;
+  /** The plan follows the same way (Todd, 2026-12-02: "plan entries moved to family box should point at family box";
+   * plan/planFollow.ts): a moved recipe's plan entries name its box id, called before the person's copy is deleted;
+   * Copy all on leaving points the person's own plan at the copies. */
+  readonly plan?: {
+    moved(ownId: string, boxId: string, boxFamilyId: string): unknown;
+    copiedBack(boxId: string, copyId: string): unknown;
+  };
   /** A photo that is only on this phone, as a JPEG small enough to send (null when it can't be read). */
   readonly encodePhoto?: (photo: string) => Promise<Uint8Array | null>;
 }
@@ -517,6 +524,7 @@ export class FamilyBox {
       run(() => {
         for (const [id, boxId] of gone) {
           this.d.moveCooks?.(id, boxId);
+          this.d.plan?.moved(id, boxId, fid);
           this.d.recipes.delete(id);
         }
       });
@@ -656,7 +664,10 @@ export class FamilyBox {
         run(() => {
           for (const id of gone) {
             const to = cooksTo.get(id);
-            if (to !== undefined) this.d.moveCooks?.(id, to);
+            if (to !== undefined) {
+              this.d.moveCooks?.(id, to);
+              this.d.plan?.moved(id, to, fid);
+            }
             this.d.recipes.delete(id);
           }
         });
@@ -806,7 +817,8 @@ export class FamilyBox {
    * stars, face, heart, notes and the cook history a move brought), and this phone's cooks of it. */
   async copyAll(onProgress?: (copied: number) => void, marksOf?: (boxId: string) => PersonalMarks | null): Promise<number> {
     const fid = this.fid();
-    const have = new Set(this.d.recipes.all().map(FamilyBoxLists.fingerprint));
+    // fingerprint -> the recipe in My box that has it (one already there, or the copy made here).
+    const have = new Map(this.d.recipes.all().map((r) => [FamilyBoxLists.fingerprint(r), r.id] as const));
     let after: string | null = null;
     let copied = 0;
     do {
@@ -814,17 +826,23 @@ export class FamilyBox {
       const fresh: Recipe[] = [];
       const flags: [string, TidyRecord][] = [];
       const cooks: [string, string][] = [];
+      // Box recipes My box already has: the person's own plan names that recipe once they leave.
+      const already: [string, string][] = [];
       for (const x of page.recipes) {
         const r = FamilyBoxLists.decode(x.id, x.fields);
         if (r === null) continue;
         const fp = FamilyBoxLists.fingerprint(r);
-        if (have.has(fp)) continue;
-        have.add(fp);
+        const kept = have.get(fp);
+        if (kept !== undefined) {
+          already.push([x.id, kept]);
+          continue;
+        }
         const marks = marksOf?.(x.id) ?? null;
         const copy = { ...FamilyBoxLists.pulledCopy(r, null), id: newId() };
         fresh.push(marks === null ? copy : SharedMarkKeys.apply(copy, marks));
         const tidy = TidyRecords.clean(x.tidy ?? null);
         if (tidy !== null) flags.push([copy.id, tidy]);
+        have.set(fp, copy.id);
         cooks.push([x.id, copy.id]);
       }
       // One transaction a page: 951 recipes are 5 writes to the box, not 951.
@@ -834,7 +852,17 @@ export class FamilyBox {
           this.d.recipes.addNew(fresh, (this.d.now ?? Date.now)());
           for (const [id, t] of flags) this.d.adoptTidy?.(id, t);
           // The person's cooks of the box recipe (a recipe they moved in, or cooked from the box) come with the copy.
-          for (const [from, to] of cooks) this.d.moveCooks?.(from, to);
+          for (const [from, to] of cooks) {
+            this.d.moveCooks?.(from, to);
+            // Gone from this box once they leave: their own plan names the copy (plan/planFollow.ts).
+            this.d.plan?.copiedBack(from, to);
+          }
+        });
+      }
+      if (already.length > 0) {
+        const run = this.d.transaction ?? (<R>(b: () => R): R => b());
+        run(() => {
+          for (const [from, to] of already) this.d.plan?.copiedBack(from, to);
         });
       }
       copied += fresh.length;
