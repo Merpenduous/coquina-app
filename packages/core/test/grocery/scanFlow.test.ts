@@ -84,7 +84,7 @@ describe('scanner flow', () => {
     expect(scanName(scan)).toBe('Baked Beans');
     expect(scanStep(scan).needsName).toBe(false); // no photo prompt
     expect(names.nameOf(CODE)).toBe('Baked Beans');
-    expect(data.pantry.all()[0]!.note).toBe(pack?.label ?? null); // the lookup still gives the size
+    expect(data.pantry.all()[0]!.quantity).toBe(pack?.quantity ?? null); // the lookup still gives the size
     // Over a bad name too.
     const other = await scanItem(data, new Named('10111353'), names, 'grocery', '12345670', 'Cumin');
     expect(scanName(other)).toBe('Cumin');

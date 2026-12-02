@@ -478,17 +478,17 @@ describe('barcode scan', () => {
     expect(data.pantry.all()[0]!.count).toBe(5);
   });
 
-  test('a pantry scan writes the exact package amount first in the note', async () => {
+  test('a pantry scan writes the exact package amount to quantity (2026-12-01); the note stays the person\'s', async () => {
     const data = DataContainer.inMemory(nodeSql(), nodeSql());
     const lookup = new Lookup({ '5000159484695': 'Barilla Spaghetti' }, { '5000159484695': new PantryPackage(500, 'G') });
     data.settings.setUnitSystem('METRIC');
     expect(await addScannedToPantry(data, lookup, '5000159484695')).toBe('Barilla Spaghetti (500 g pack)');
     const first = data.pantry.all()[0]!;
-    expect(first.note).toBe('500 g pack');
+    expect(first).toMatchObject({ note: null, quantity: '500 g' });
     data.pantry.upsert([{ ...withFraction(first, 0.1), note: 'top shelf' }]);
     await addScannedToPantry(data, lookup, '5000159484695');
     const again = data.pantry.all()[0]!;
-    expect(again.note).toBe('500 g pack · top shelf');
+    expect(again).toMatchObject({ note: 'top shelf', quantity: '500 g' });
     expect(again.fraction).toBe(1.0);
     expect(again.usesSinceRestock).toBe(0);
   });

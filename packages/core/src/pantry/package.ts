@@ -40,6 +40,19 @@ export class PantryPackage {
     return PantryPackage.of(Number(m[1]!), UnitConverter.parseUnit(m[2]!));
   }
 
+  /**
+   * An item's package size (Todd 2026-12-01, "have a field for quantity"): its `quantity` ("8 oz"), else (an item the
+   * one-time move hasn't reached, or one an older phone wrote) the size at the start of its note.
+   */
+  static ofItem(p: { readonly quantity: string | null; readonly note: string | null }): PantryPackage | null {
+    return (p.quantity === null ? null : PantryPackage.typed(p.quantity)) ?? PantryPackage.inNote(p.note);
+  }
+
+  /** The size as the `quantity` field holds it ("8 oz", "1.7 oz", "2 lb"). */
+  get quantity(): string {
+    return this.amountText;
+  }
+
   /** What a person typed in the Package size box ("500 g", "1,5 l", "16 oz"), or null. */
   static typed(text: string): PantryPackage | null {
     const m = typedRx.exec(text);

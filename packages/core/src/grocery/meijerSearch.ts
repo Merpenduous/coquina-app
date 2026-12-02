@@ -7,6 +7,7 @@
 import { JavaRegex, JavaRegexExt, javaUrlEncode, KotlinChar, kotlinIsBlank, kotlinLowercase, kotlinSplit, kotlinTrim, substringBefore, trimChars } from '../kotlin/strings';
 import type { GroceryItem } from '../model/models';
 import { IngredientParser } from '../parse/parsing';
+import { brandedQuery } from './brandQuery';
 
 const WS = JavaRegex.whitespace;
 
@@ -50,6 +51,13 @@ export const MeijerSearch = {
   /** Plain product words for a search box: "2 lb ripe Roma tomatoes, diced" -> "roma tomatoes". Never blank: falls back
    * to the item key. */
   query(item: GroceryItem): string {
+    // Todd (2026-12-01): the brand goes in front when the item has one ("lawry's seasoned salt"); used by Meijer,
+    // Walmart, Azure Standard and the Kroger link alike.
+    return brandedQuery(item.brand ?? null, MeijerSearch.productQuery(item));
+  },
+
+  /** The product words alone, as before brands: never blank (falls back to the item key). */
+  productQuery(item: GroceryItem): string {
     const q = MeijerSearch.queryFor(item.name);
     if (!kotlinIsBlank(q)) return q;
     const key = kotlinTrim(item.key);

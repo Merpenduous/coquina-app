@@ -357,3 +357,35 @@ test('aPantryDocWithoutContainersReadsAsBefore', async () => {
   expect(c.pantry.all()[0]).toMatchObject({ name: 'Salt', level: 'HALF', containers: null, count: null });
   sync.stop();
 });
+
+test('brandFieldSyncsAndOldDocsWithoutItStillRead', async () => {
+  // Todd (2026-12-01): "Store it properly". `brand` is an ordinary optional field with its own stamp. A doc an older
+  // phone or the website wrote has none: it reads as no brand; an older phone's rename keeps the brand; clearing it
+  // sends null; a brand from another phone lands in pantry_brands. Grocery items carry it in their JSON.
+  await signIn();
+  c.pantry.upsert([pantryItem('salt', 'Seasoned salt', { category: 'SPICES', note: 'top shelf', brand: "Lawry's", quantity: '8 oz' })]);
+  c.grocery.addItemsForUndo([groceryItem('g1', 'seasoned salt', 'Seasoned salt', { brand: "Lawry's", note: 'the big one' })]);
+  expect(await sync.drainOnce()).toBe(true);
+  expect(kx.toString(fake.doc('users/u1/pantry', 'salt')!.fields.get('quantity')!)).toBe('"8 oz"');
+  expect(kx.toString(fake.doc('users/u1/grocery', 'g1')!.fields.get('note')!)).toBe('"the big one"');
+  expect(kx.toString(fake.doc('users/u1/pantry', 'salt')!.fields.get('brand')!)).toBe('"Lawry\'s"');
+  expect(kx.toString(fake.doc('users/u1/grocery', 'g1')!.fields.get('brand')!)).toBe('"Lawry\'s"');
+  sync.start();
+  // an old doc (no brand field at all)
+  fake.remoteWrite('users/u1/pantry', 'cumin', stamped({ name: kx.str('Cumin'), updatedAt: kx.long(5000) }, 5000));
+  expect(c.pantry.all().find((p) => p.id === 'cumin')).toMatchObject({ name: 'Cumin', brand: null });
+  // an older phone renames: the brand stays
+  fake.remoteWrite('users/u1/pantry', 'salt', stamped({ name: kx.str('Seasoning salt'), updatedAt: kx.long(6000) }, 6000));
+  expect(c.pantry.all().find((p) => p.id === 'salt')).toMatchObject({ name: 'Seasoning salt', brand: "Lawry's", quantity: '8 oz', note: 'top shelf' });
+  // another phone sets a brand
+  fake.remoteWrite('users/u1/pantry', 'cumin', stamped({ brand: kx.str('McCormick') }, 7000));
+  expect(c.pantry.all().find((p) => p.id === 'cumin')!.brand).toBe('McCormick');
+  expect(c.db.pantry.brandOf('cumin')).toBe('McCormick');
+  sync.stop();
+  // clearing it here sends null
+  now = 8000;
+  c.pantry.upsert([{ ...c.pantry.all().find((p) => p.id === 'salt')!, brand: null }]);
+  expect(await sync.drainOnce()).toBe(true);
+  expect(fake.doc('users/u1/pantry', 'salt')!.fields.has('brand') ? kx.toString(fake.doc('users/u1/pantry', 'salt')!.fields.get('brand')!) : 'null').toBe('null');
+  expect(c.db.pantry.brandOf('salt')).toBeNull();
+});

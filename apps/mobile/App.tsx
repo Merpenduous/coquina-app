@@ -7,9 +7,10 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { Alert, AppState, BackHandler, Linking, Modal, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, SharedText, signedInUserName, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
+import { barcodeNames } from './src/services/scanner';
 import { authService } from './src/services/auth';
 import { cloudFor, type BoxTidyTarget } from './src/services/cloud';
 import { keepAwakeWhileBusy } from './src/services/awakeWhileBusy';
@@ -192,6 +193,13 @@ export default function App() {
     // First launch: the starter samples (the Welcome flow comes later; until then the first open seeds and is done).
     // First run is the Welcome flow (it seeds the samples itself); after that this is only a safety net.
     if (opened.data.settings.firstRunDone.value) void opened.data.seedIfNeeded();
+    // Todd (2026-12-01): brand, size and note as their own fields. Once per phone, the scanner's "8 oz pack · Lawry's"
+    // notes split into them (core pantry/brand.ts; unsure notes stay). Ordinary pantry edits, so they sync.
+    try {
+      moveBrandsOutOfNotes(opened.data, barcodeNames().allBrands());
+    } catch {
+      // the next start tries again (the flag is set only once it ran)
+    }
   }, [opened]);
 
   // Invite links (coquina://join/CODE): kept for the Groups tab, which offers the join (after sign-in if needed).

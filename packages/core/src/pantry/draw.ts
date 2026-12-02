@@ -291,7 +291,7 @@ export const PantryDraw = {
     const used = r.ingredients.filter((it) => !kotlinIsBlank(it.name) && !PantryNames.isAssumed(it.name));
     for (const ing of used) {
       for (const item of PantryMatcher.itemsFor(ing.name, pantry)) {
-        const share = PantryPackage.inNote(item.note)?.shareUsedBy(ing, factor) ?? null;
+        const share = PantryPackage.ofItem(item)?.shareUsedBy(ing, factor) ?? null;
         if (share !== null) {
           taken.set(item.id, taken.get(item.id) ?? 0.0);
           exact.set(item.id, (exact.get(item.id) ?? 0.0) + share);

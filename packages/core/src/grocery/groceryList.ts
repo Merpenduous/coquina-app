@@ -11,6 +11,7 @@ import type { DataContainer } from '../data/dataContainer';
 import { FileText, type FilePort } from '../data/filePort';
 import { withLevel } from '../data/repositories';
 import { addContainer } from '../pantry/containers';
+import { groceryDetailLine } from '../pantry/brand';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { javaUrlEncode, kotlinTrim } from '../kotlin/strings';
 import { AISLES, groceryItem, pantryItem, withCount, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
@@ -262,11 +263,12 @@ export function restockFromGrocery(data: DataContainer, item: GroceryItem): Pant
     const bought = item.unit === null && item.amount !== null && Number.isInteger(item.amount.min) && item.amount.min >= 1 && item.amount.min <= 50 ? item.amount.min : 1;
     // Several containers (2026-12-01): what was bought is another full container.
     const full = same.count !== null ? withCount(same, same.count + bought) : same.containers !== null ? addContainer(same) : withLevel(same, 'FULL');
-    data.pantry.upsert([{ ...full, usesSinceRestock: 0 }]);
+    // The brand bought (2026-12-01) becomes the pantry item's; a line without one keeps the item's.
+    data.pantry.upsert([{ ...full, usesSinceRestock: 0, brand: item.brand ?? same.brand }]);
     return { id: same.id, before: same };
   }
   const id = newId();
-  data.pantry.upsert([pantryItem(id, name, { category, level: 'FULL' })]);
+  data.pantry.upsert([pantryItem(id, name, { category, level: 'FULL', brand: item.brand })]);
   return { id, before: null };
 }
 
@@ -388,7 +390,8 @@ export class GroceryController {
     const row = (item: GroceryItem): GroceryRow => ({
       item,
       text: GroceryLists.display(item, system),
-      detail: item.pantryNote ?? (item.fromRecipes.length > 0 ? item.fromRecipes.join(', ') : null),
+      // Todd (2026-12-01): the brand (and the person's note) small under the name, before where it came from.
+      detail: [groceryDetailLine(item), item.pantryNote ?? (item.fromRecipes.length > 0 ? item.fromRecipes.join(', ') : '')].filter((s) => s !== '').join(' · ') || null,
       suggested: item.store === null ? b.suggest(item) : null,
     });
     const open = toBuy.filter((it) => !it.checked);
@@ -533,6 +536,11 @@ export class GroceryController {
     const item = itemFromText(raw, this.book.find(this.view));
     this.stores.typed(item.name);
     this.run(() => this.data.grocery.addItems([item]));
+  }
+
+  /** Brand and note of one line (Todd 2026-12-01); blank clears. */
+  setDetails(item: GroceryItem, brand: string, note: string): void {
+    this.run(() => this.data.grocery.setDetails(item.id, brand, note));
   }
 
   /** Puts items in store (null = back to All only). */
