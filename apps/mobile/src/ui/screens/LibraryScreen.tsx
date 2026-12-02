@@ -18,6 +18,8 @@ import {
   FoodCourtCards,
   type PendingFamilyRecipe,
   GroupsRepository,
+  HaveEverything,
+  HaveEverythingRunner,
   LIBRARY_SORTS,
   LibrarySorts,
   type LibrarySort,
@@ -38,6 +40,7 @@ import {
   type Box,
   type DataContainer,
   type FilterChipUi,
+  type PantryItem,
   type Recipe,
   type RecipeFilter,
   type RecipeSearchQuery,
@@ -54,6 +57,7 @@ import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from '../t
 import { friendBoxId, useGroupRecipes } from './GroupsScreens';
 import { showingBox, type FriendGroup, type FriendGroupsService } from '../../services/friendGroups';
 import { currentBox } from '../boxChoice';
+import { useHidden } from './ExperienceScreen';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
 const narrowScreen = Dimensions.get('window').width < 360;
@@ -207,7 +211,28 @@ export function LibraryScreen({
     timer = setTimeout(step, WARM_AFTER_MS);
     return () => clearTimeout(timer);
   }, [index, recipes]);
-  const shown = useMemo(() => sortRecipes(result.visible, sort), [result.visible, sort]);
+  // Todd (2026-12-01): "in recipes, add a filter at the top for recipes where you have everything you need to make it".
+  // Not offered with an empty pantry or with the Pantry feature hidden (Settings > Experience); not remembered, like
+  // the other filters here. Worked out apart from the list (a big box froze an old "You can make"), only while it is on.
+  const pantry = useObserved<PantryItem[] | null>((cb) => data.pantry.observe(cb), null, [data]);
+  const pantryHidden = useHidden(data).has('pantry');
+  const haveEverythingOffered = !pantryHidden && pantry !== null && pantry.length > 0;
+  const [haveEverythingOn, setHaveEverythingOn] = useState(false);
+  const haveEverything = haveEverythingOn && haveEverythingOffered;
+  const [ready, setReady] = useState<ReadonlySet<string> | null>(null);
+  const runner = useMemo(() => new HaveEverythingRunner(setReady), []);
+  useEffect(() => () => runner.stop(), [runner]);
+  useEffect(() => {
+    if (haveEverything && recipes !== null && pantry !== null) {
+      setReady(null);
+      runner.update(recipes, pantry);
+    } else runner.stop();
+  }, [haveEverything, recipes, pantry, runner]);
+  const checking = haveEverything && ready === null;
+  const shown = useMemo(
+    () => sortRecipes(haveEverything ? (ready === null ? [] : HaveEverything.only(result.visible, ready)) : result.visible, sort),
+    [result.visible, sort, haveEverything, ready],
+  );
 
   const [width, setWidth] = useState(0);
   const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
@@ -371,11 +396,11 @@ export function LibraryScreen({
           </View>
         }
       />
-      <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} />
+      <SearchControls result={result} query={query} setQuery={setQuery} shownCount={shown.length} haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null} />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <View style={[styles.sortRow, narrowScreen && { gap: space.sm }]}>
         <Text style={{ color: t.onSurfaceVariant, flex: 1 }} numberOfLines={1}>
-          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
+          {checking ? 'Checking your pantry…' : `${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
         </Text>
         {/* Todd's ask (2026-11-30): a real button for the sort, which opens the choices instead of cycling them. */}
         <Pressable onPress={() => setSortMenu(true)} accessibilityRole="button" accessibilityLabel={`Sort: ${LibrarySorts.label(sort)}. Tap to change.`} hitSlop={8} style={styles.sortButton}>
@@ -518,7 +543,20 @@ const MAX_INGREDIENT_CHIPS = 40;
  * and the "Ingredients" / "Meal name" ticks stay out of the way until someone taps into search. They slide down under
  * the box then, and stay while the box has text. The hint says which field a lone tick limits the search to. Every
  * other filter is in the Filters sheet; the sort is the button on the count line below. */
-function SearchControls({ result, query, setQuery, shownCount }: { result: RecipeSearchResult; query: RecipeSearchQuery; setQuery: (q: RecipeSearchQuery) => void; shownCount: number }) {
+function SearchControls({
+  result,
+  query,
+  setQuery,
+  shownCount,
+  haveEverything,
+}: {
+  result: RecipeSearchResult;
+  query: RecipeSearchQuery;
+  setQuery: (q: RecipeSearchQuery) => void;
+  shownCount: number;
+  /** The one-tap "Have everything" chip under the search box; null hides it (empty pantry, or Pantry hidden). */
+  haveEverything: { on: boolean; toggle: () => void } | null;
+}) {
   const t = useTheme();
   const [sheet, setSheet] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -583,6 +621,20 @@ function SearchControls({ result, query, setQuery, shownCount }: { result: Recip
           <Icon name={favorites ? 'favorite_rounded' : 'favorite_border_rounded'} size={28} color={favorites ? BRAND : t.onSurfaceVariant} />
         </Pressable>
       </View>
+      {haveEverything !== null && (
+        <View style={styles.readyRow}>
+          <Pressable
+            onPress={haveEverything.toggle}
+            accessibilityRole="button"
+            accessibilityLabel={haveEverything.on ? 'Showing only recipes you have everything for. Tap to show all.' : 'Show only recipes you have everything for'}
+            accessibilityState={{ selected: haveEverything.on }}
+            style={[styles.readyChip, { borderColor: haveEverything.on ? t.primary : t.outlineVariant, backgroundColor: haveEverything.on ? t.primaryContainer : t.surface }]}
+          >
+            <Icon name="check_circle_rounded" size={18} color={haveEverything.on ? t.onPrimaryContainer : t.onSurfaceVariant} />
+            <Text style={{ color: haveEverything.on ? t.onPrimaryContainer : t.onSurface, fontSize: 14 }}>Have everything</Text>
+          </Pressable>
+        </View>
+      )}
       <Animated.View
         style={{ height: reveal.interpolate({ inputRange: [0, 1], outputRange: [0, TICKS_HEIGHT] }), opacity: reveal, overflow: 'hidden' }}
         pointerEvents={showTicks ? 'auto' : 'none'}
@@ -945,6 +997,8 @@ const styles = StyleSheet.create({
   mePill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20 },
   barIcon: { padding: 4 },
   searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
+  readyRow: { flexDirection: 'row', paddingHorizontal: space.lg, paddingBottom: space.sm },
+  readyChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
   searchIcon: { position: 'absolute', left: space.md + 2, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 },
   search: { borderRadius: 999, paddingLeft: 44, paddingRight: space.md, height: 46, paddingVertical: 0, fontSize: 17 },
   heart: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
