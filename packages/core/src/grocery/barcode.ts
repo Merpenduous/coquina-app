@@ -46,10 +46,11 @@ export function productLine(name: string | null, brand: string | null): string {
  * only, then it needs to go backup naming methods". Open Food Facts has crowd-sourced entries whose name or brand is
  * just digits (often the barcode itself), so a name is not usable when it has fewer than 2 letters (any script), holds
  * a run of 4+ digits or the scanned code (with or without its leading zeros), or is our own "Item <digits>" stand-in.
- * Todd (2026-12-01): "make it auto suggest say it, or OCR if the name of the item has 4 or more numbers in it in a
- * row", so any run of 4+ digits sends the scan to the naming step ("Say it" / "Read the label"), including remembered
- * names and an existing pantry item matched by name. "7UP", "A1 Steak Sauce" and "V8 Original 46 oz" are usable;
- * "0041196010", "Hunt's 0041196010", "Diced Tomatoes 1234" and "Clif Bar 2024" are not.
+ * Todd (2026-12-01): "know if the thing is named properly (outliers like 10111353 should be dropped)", so any run of
+ * 4+ digits drops the name (it is never shown or remembered) and the scanner offers a photo of the label instead,
+ * including for remembered names and an existing pantry item matched by name. "7UP", "A1 Steak Sauce" and
+ * "V8 Original 46 oz" are usable; "10111353", "0041196010", "Hunt's 0041196010", "Diced Tomatoes 1234" and
+ * "Clif Bar 2024" are not.
  */
 export function isUsableProductName(name: string | null | undefined, code: string | null = null): boolean {
   const n = (name ?? '').replace(/\s+/g, ' ').trim();
@@ -128,7 +129,10 @@ function addLine(data: DataContainer, name: string, stores: StoreBookFile | null
 
 /** Looks code up and adds the product to the grocery list ("Item 0123..." when unknown), saying how to undo it. */
 export async function scanIntoGrocery(data: DataContainer, lookup: BarcodeLookup, code: string, stores: StoreBookFile | null = null): Promise<GroceryScan> {
-  const product = usableProduct(await lookup.lookup(code), code);
+  return groceryAdd(data, usableProduct(await lookup.lookup(code), code), code, stores);
+}
+
+function groceryAdd(data: DataContainer, product: BarcodeProduct | null, code: string, stores: StoreBookFile | null): GroceryScan {
   return { ...addLine(data, product?.name ?? `Item ${code}`, stores), known: product !== null };
 }
 
@@ -167,7 +171,10 @@ export const scansCounted = (_category: PantryCategory): boolean => false;
 
 /** A scan from the Pantry: the product goes in full; one already there is marked full again, not added twice. */
 export async function scanIntoPantry(data: DataContainer, lookup: BarcodeLookup, code: string): Promise<PantryScan> {
-  const product = usableProduct(await lookup.lookup(code), code);
+  return pantryAdd(data, usableProduct(await lookup.lookup(code), code), code);
+}
+
+function pantryAdd(data: DataContainer, product: BarcodeProduct | null, code: string): PantryScan {
   // The size in the person's units (Settings > units), as recipes show them.
   const system = data.settings?.unitSystem.value ?? null;
   const name = product?.name ?? `Item ${code}`;
@@ -216,31 +223,64 @@ export function renamePantryScan(data: DataContainer, scan: PantryScan, name: st
 /** One scan, from the List or the Pantry. */
 export type ScanResult = { readonly pantry: PantryScan } | { readonly grocery: GroceryScan };
 
-/** The name the box starts with: the looked-up or remembered name (an item counted up / full again: its own name). */
-export function scanGuess(scan: ScanResult): string | null {
-  const s = 'pantry' in scan ? scan.pantry : scan.grocery;
-  return s.known ? s.name : null;
-}
-
 const sameName = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
+/** The item a scan made or changed, as named now. */
+export const scanName = (scan: ScanResult): string => ('pantry' in scan ? scan.pantry.name : scan.grocery.name);
+
 /**
- * Done in the scanner's name box. Todd (2026-12-01): "it should offer to rename, even if it guesses." The box starts
- * with the guess (null: unknown, empty box). A blank box or the guess kept changes nothing (no rewrite, nothing
- * remembered); a new name renames the item (pantry rename / grocery rename) and is remembered for the barcode, so it
- * is the guess next time. Returns the renamed scan, or null when nothing changed.
+ * One scan, as the scanner does it (Todd 2026-12-01). spoken: a name the person said with the mic before scanning
+ * ("Next item: ..."); it is this item's name whatever the lookup says (the lookup still gives the package size), and it
+ * is remembered for the barcode. Without one, the remembered name or Open Food Facts; a bad name is dropped and the
+ * item goes on as "Item <code>".
+ */
+export async function scanItem(
+  data: DataContainer,
+  lookup: BarcodeLookup,
+  names: BarcodeNames,
+  target: ScanTarget,
+  code: string,
+  spoken: string | null = null,
+  stores: StoreBookFile | null = null,
+): Promise<ScanResult> {
+  const said = (spoken ?? '').replace(/\s+/g, ' ').trim();
+  const looked = await lookup.lookup(code);
+  const product = said !== '' ? { name: said, package: looked?.package ?? null } : usableProduct(looked, code);
+  if (said !== '') names.remember(code, said);
+  return target === 'pantry' ? { pantry: pantryAdd(data, product, code) } : { grocery: groceryAdd(data, product, code, stores) };
+}
+
+/** What the scanner does after a scan: ask for a name (photo of the label), ask how much (Pantry bars), wait for Done. */
+export interface ScanStep {
+  /** The name was bad or missing: offer "Take a picture of the label" (or the text box). A good name: no naming step. */
+  readonly needsName: boolean;
+  /** Pantry: the five bars (not for a can that was just counted up). */
+  readonly askAmount: boolean;
+  /** Pantry: the camera waits for the one Done. The List goes straight on ("scan scan scan"). */
+  readonly waitForDone: boolean;
+}
+
+export function scanStep(scan: ScanResult): ScanStep {
+  if ('pantry' in scan) return { needsName: !scan.pantry.known, askAmount: !scan.pantry.counted, waitForDone: true };
+  return { needsName: !scan.grocery.known, askAmount: false, waitForDone: false };
+}
+
+/**
+ * The item gets a new name: renamed (pantry rename / grocery rename) and remembered for the barcode, so the next scan of
+ * it finds it. current: the name it has now (a blank name, or the same one, changes nothing). Used for the label
+ * photo's answer, a name said with the mic for a waiting item, and Edit / Rename. Null when nothing changed.
  */
 export function nameScan(
   data: DataContainer,
   names: BarcodeNames,
   code: string,
   scan: ScanResult,
-  guess: string | null,
+  current: string | null,
   typed: string,
   stores: StoreBookFile | null = null,
 ): ScanResult | null {
   const clean = typed.replace(/\s+/g, ' ').trim();
-  if (clean === '' || (guess !== null && sameName(guess, clean))) return null;
+  if (clean === '' || (current !== null && sameName(current, clean))) return null;
   let renamed: ScanResult | null;
   if ('pantry' in scan) {
     const r = renamePantryScan(data, scan.pantry, clean);
@@ -251,6 +291,15 @@ export function nameScan(
   }
   if (renamed !== null) names.remember(code, clean);
   return renamed;
+}
+
+/**
+ * The label photo's answer (the server's `label` kind) becomes the item's name straight away, no confirm tap: renamed and
+ * remembered. Null when the answer is "" or not a usable name: the item stays "Item <code>" and the person can type one.
+ */
+export function nameFromLabel(data: DataContainer, names: BarcodeNames, code: string, scan: ScanResult, answer: string, stores: StoreBookFile | null = null): ScanResult | null {
+  const name = LabelRead.name(answer, code);
+  return name === '' ? null : nameScan(data, names, code, scan, null, name, stores);
 }
 
 /**
@@ -321,32 +370,37 @@ export const ScanWords = {
   ready: 'Ready: point at a barcode',
   readyNext: (n: number): string => `${n} scanned · ready for the next`,
   scanAnother: 'Scan another',
-  unknown: (code: string): string => `Didn't find ${code}. Name it, or leave it as is.`,
-  guessed: 'Is this the right name? Change it, or tap Done.',
+  unknown: (code: string): string => `No good name for ${code}.`,
   rename: 'Rename',
+  edit: 'Edit',
+  named: (name: string): string => `Named: ${name}`,
   nameIt: 'Name it',
   namePlaceholder: 'What is it?',
-  suggestions: 'Or tap one:',
   done: 'Done',
   skip: 'Skip',
   finish: 'Finish',
-  sayIt: 'Say it',
-  listening: 'Listening… say the name',
-  stop: 'Stop',
-  photoLabel: 'Read the label',
-  photoNote: 'Photo of the label (uses advanced features)',
+  takeLabel: 'Take a picture of the label',
+  photoNeedsAdvanced: 'Photo naming needs advanced features. Type the name, or tap the mic and say it.',
   reading: 'Reading the label…',
   nothingRead: "Couldn't read a name on the label. Type it in.",
-  nothingHeard: "Didn't catch that. Say it again, or type it.",
+  voicePack: 'Offline voice pack',
+  mic: "Say the next item's name",
+  micForItem: 'Say its name',
+  micLabel: 'Microphone: say the name',
+  nextItem: (name: string): string => `Next item: ${name}`,
+  cancelNext: 'Cancel the next item\'s name',
+  listening: 'Listening… say the name',
+  stop: 'Stop',
+  nothingHeard: "Didn't catch that. Tap the mic and say it again.",
   micDenied: 'Coquina needs the microphone to hear the name. Allow it in your phone\'s settings, or type it.',
   cantListen: "This phone can't listen. Type the name.",
-  speechServiceFailed: `This phone's speech service didn't respond. Download the offline voice pack (${VoicePack.SIZE_LABEL}) to use Say it.`,
+  speechServiceFailed: `This phone's speech service didn't respond. Download the offline voice pack (${VoicePack.SIZE_LABEL}) to say names.`,
   systemFailed: "The phone's speech service didn't work, and the offline voice pack can't run here. Type the name.",
-  offlineFailed: "The offline voice pack didn't start listening. Tap Say it again, or type the name.",
+  offlineFailed: "The offline voice pack didn't start listening. Tap the mic again, or type the name.",
   needsPack: 'This phone has no speech recognizer. Download the offline voice pack (Settings > Hands-free) to say names.',
   packBroken: 'The offline voice pack is broken. Remove it in Settings > Hands-free and download it again.',
   downloadingPack: 'Downloading the offline voice pack…',
-  packReady: 'Voice pack ready. Tap Say it.',
+  packReady: 'Voice pack ready. Tap the mic.',
   beep: 'Beep on scan',
   beepOn: 'A checkout beep for each scan.',
   beepOff: 'Off: scans are silent.',
@@ -488,9 +542,10 @@ export function sayNext(engine: SayEngine, attempt: SayAttempt, p: Pick<SayPhone
 }
 
 /**
- * "Read the label" (Todd 2026-12-01: "add that in place of the OCR we had"): one photo of the package front goes to the
- * server's `label` kind (advanced features, 0 actions, under the Snap switch); the answer's text is the item's name, or
- * "" when it couldn't read one. Only on the person's tap.
+ * "Take a picture of the label" (Todd 2026-12-01: "offer to take a picture of the label, and have claude OCR and make
+ * that the name. It shouldn't use on device OCR at all"): one photo of the package front goes to the server's `label`
+ * kind (advanced features, under the Snap switch); the answer's text is the item's name, or "" when it couldn't read
+ * one. Only on the person's tap.
  */
 export const LabelRead = {
   /** The long side of the photo sent, and its JPEG quality. */
@@ -498,7 +553,7 @@ export const LabelRead = {
   QUALITY: 80,
   /** The `label` payload: one base64 JPEG, in the same shape as Snap's images. */
   payload: (jpegBase64: string): string => JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: jpegBase64 }] }),
-  /** The answer as a name for the box: one line, no quotes, at most SCANNED_NAME_MAX (50) characters; "" when it isn't a usable name. */
+  /** The answer as the item's name: one line, no quotes, at most SCANNED_NAME_MAX (50) characters; "" when it isn't a usable name. */
   name(text: string, code: string | null = null): string {
     let n = (text.split('\n').find((l) => l.trim() !== '') ?? '').replace(/\s+/g, ' ').trim();
     n = n.replace(/^["'“”‘’]+|["'“”‘’.]+$/g, '').trim();

@@ -7,6 +7,7 @@ import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow } fr
 const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
 import type { Cloud } from '../../services/cloud';
 import { useState } from 'react';
+import * as Updates from 'expo-updates';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
@@ -52,6 +53,55 @@ function versionLine(): string {
     // no expo-updates (tests): fall through
   }
   return `${name}, as installed`;
+}
+
+/** "Get the latest update", under the version line. Todd (2026-12-01): "can i force a rebuild to current?" Asks for the
+ * newest over-the-air update, downloads it and restarts into it; none: says so. Hidden where updates are off (a
+ * development build). Disabled while a sync is writing, so the restart never cuts one off. */
+function LatestUpdate({ syncing }: { syncing: boolean }) {
+  const t = useTheme();
+  const [state, setState] = useState<'idle' | 'checking' | 'downloading'>('idle');
+  const [line, setLine] = useState<string | null>(null);
+  if (!Updates.isEnabled) return null;
+  const get = async (): Promise<void> => {
+    setLine(null);
+    setState('checking');
+    try {
+      const check = await Updates.checkForUpdateAsync();
+      if (!check.isAvailable) {
+        setLine('You have the latest update.');
+        return;
+      }
+      setState('downloading');
+      const got = await Updates.fetchUpdateAsync();
+      if (!got.isNew) {
+        setLine('You have the latest update.');
+        return;
+      }
+      await Updates.reloadAsync(); // the app restarts into the new version
+    } catch {
+      setLine("Couldn't get the update. Check the connection and try again.");
+    } finally {
+      setState('idle');
+    }
+  };
+  const working = state !== 'idle';
+  return (
+    <View style={{ alignItems: 'center', gap: space.xs, marginTop: space.sm }}>
+      <Pressable
+        onPress={() => void get()}
+        disabled={working || syncing}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: working || syncing, busy: working }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: t.primary, borderRadius: 999, paddingHorizontal: space.lg, paddingVertical: 8, opacity: syncing ? 0.5 : 1 }}
+      >
+        {working && <ActivityIndicator size="small" color={t.primary} />}
+        <Text style={{ color: t.primary, fontWeight: '700' }}>{state === 'downloading' ? 'Downloading…' : state === 'checking' ? 'Checking…' : 'Get the latest update'}</Text>
+      </Pressable>
+      {syncing && !working && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Finishing a sync first…</Text>}
+      {line !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{line}</Text>}
+    </View>
+  );
 }
 
 const SYNC_TEXT = (s: SyncStatus): string =>
@@ -263,6 +313,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         )}
         <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
         <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>{versionLine()}</Text>
+        <LatestUpdate syncing={syncStatus.kind === 'Syncing'} />
       </ScrollView>
     </View>
   );
