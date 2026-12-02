@@ -22,6 +22,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleShee
 import { Text, TextInput } from '../typography';
 import { Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
+import { useSheetOpen } from '../openSheets';
 import { radius, space, useTheme } from '../theme';
 
 const NO_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
@@ -51,6 +52,7 @@ export function PlanQuickAdd({
   onClose: () => void;
 }) {
   const t = useTheme();
+  useSheetOpen(true);
   const [text, setText] = useState('');
   const [slot, setSlot] = useState<MealSlot>(QuickAdd.slotFor(day.slot));
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);

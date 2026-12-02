@@ -7,6 +7,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './typography';
 import { rateLater } from '../services/notifications';
 import { useStateFlow } from './hooks';
+import { useSheetOpen } from './openSheets';
 import { radius, space, useTheme } from './theme';
 import { ExportDialog, lastBackupLine } from './screens/ExportDialog';
 
@@ -46,6 +47,7 @@ export function BackupReminder({ data, paused }: { data: DataContainer; paused: 
     return () => clearTimeout(timer);
   }, [paused, open, exporting, lastBackupAt, nudgedAt, freeNote, freeNoteAtLaunch, data]);
 
+  useSheetOpen(open || exporting);
   if (exporting) return <ExportDialog data={data} onClose={() => setExporting(false)} />;
   if (!open) return null;
   const close = (): void => setOpen(false);

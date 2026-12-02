@@ -6,6 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon, type IconName } from './icons';
 import { Text } from './typography';
 import { radius, space, useTheme } from './theme';
+import { useSheetOpen } from './openSheets';
 
 const clamp5 = (i: number): number => Math.min(5, Math.max(1, Math.round(i)));
 
@@ -129,6 +130,7 @@ export interface PickOption<T> {
 /** A list of choices over a scrim, the stand-in for Flutter's PopupMenuButton menus. */
 export function PickMenu<T>({ visible, title, options, selected, onPick, onClose }: { visible: boolean; title: string; options: readonly PickOption<T>[]; selected?: T | null; onPick: (v: T) => void; onClose: () => void }) {
   const t = useTheme();
+  useSheetOpen(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">

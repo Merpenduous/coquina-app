@@ -1,7 +1,7 @@
 // Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
 import { AuthMessages, clockSkewText, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
-import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow } from '@coquina/core';
+import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, Mealtime, MutableStateFlow } from '@coquina/core';
 
 /** No cloud: nobody blocked. */
 const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
@@ -91,6 +91,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   const blocked = useStateFlow(cloud?.safety.blocked ?? NO_BLOCKED);
   const problem = useStateFlow(auth.lastSignInProblem);
   const units = useStateFlow(data.settings.unitSystem);
+  const mealtimeOpen = useStateFlow(data.settings.mealtimeOpen);
   const syncStatus = useStateFlow(cloud?.sync.status ?? NOT_SYNCING);
   const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
   const lastSync = useStateFlow(data.settings.lastSyncAt);
@@ -224,6 +225,16 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
         </Pressable>
         {cloud !== null && user !== null && <DefaultBoxRow data={data} cloud={cloud} />}
+        {/* Todd (2026-12-02): around breakfast, lunch and dinner, open on the recipe planned for that meal (ui/mealtime.ts). */}
+        {!experienceHidden.has('plan') && (
+          <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>{Mealtime.SETTING_LABEL}</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{Mealtime.SETTING_NOTE}</Text>
+            </View>
+            <Switch value={mealtimeOpen} onValueChange={(on) => data.settings.setMealtimeOpen(on)} accessibilityLabel={Mealtime.SETTING_LABEL} />
+          </View>
+        )}
         <Pressable onPress={() => setExportOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPORT_LABEL}</Text>

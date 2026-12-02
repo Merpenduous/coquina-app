@@ -1,6 +1,6 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
-import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
+import { copyRecipe, Mealtime, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
@@ -22,6 +22,7 @@ import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength
 import { useObserved, useStateFlow } from '../hooks';
 import { useHidden } from './ExperienceScreen';
 import { CookingLabSection } from './CookingLab';
+import { CookInvite, type CookInviteFor } from '../CookInvite';
 import { radius, space, useTheme } from '../theme';
 
 /** Flutter detail_screen.dart simplifiedStepsLine: "6 steps, down from 11" only when the count really went down. */
@@ -98,6 +99,7 @@ export function RecipeScreen({
   soundsGood = null,
   copyTo = null,
   family = null,
+  invite = null,
 }: {
   /** A family box or group recipe (SharedRecipeHost); null = one of your own. */
   family?: SharedRecipeHost | null;
@@ -119,6 +121,9 @@ export function RecipeScreen({
   soundsGood?: SoundsGood;
   /** Copy to… in the + menu for one of your own (the family box and your groups); null = signed out. */
   copyTo?: CopyTo | null;
+  /** Opened by Open to the meal I'm about to cook (ui/mealtime.ts): the Cook mode ladle invites Start cooking until
+   * it is tapped. */
+  invite?: CookInviteFor | null;
 }) {
   const t = useTheme();
   const own = useObserved<Recipe | null>((cb) => data.recipes.observeOne(id, cb), () => data.recipes.get(id), [data, id]);
@@ -153,6 +158,7 @@ export function RecipeScreen({
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
+  const [inviting, setInviting] = useState(invite !== null);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -608,9 +614,21 @@ export function RecipeScreen({
           shared={family === null ? null : { plan: family.plan, menu: family.menu, toggleFavorite: () => family.setMarks({ favorite: !family.marks.favorite }) }}
         />
         {steps.length > 0 && (
-          <Pressable onPress={() => setCooking(true)} accessibilityRole="button" accessibilityLabel="Start cooking" style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}>
-            <Icon name="soup_kitchen_rounded" size={fabIcon(40)} color={t.onPrimary} />
-          </Pressable>
+          <CookInvite invite={inviting ? invite : null} size={FAB_SIZE}>
+            <Pressable
+              onPress={() => {
+                setInviting(false);
+                setCooking(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Start cooking"
+              accessibilityHint={inviting && invite !== null ? Mealtime.inviteHint(invite.slot) : undefined}
+              style={({ pressed }) => [styles.cookFab, { backgroundColor: t.primary, opacity: pressed ? 0.9 : 1 }]}
+              testID="cook-fab"
+            >
+              <Icon name="soup_kitchen_rounded" size={fabIcon(40)} color={t.onPrimary} />
+            </Pressable>
+          </CookInvite>
         )}
       </View>
     </View>
