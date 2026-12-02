@@ -1,6 +1,6 @@
 // Account and settings (Flutter features/account): Google sign-in, Reviewer sign-in (email + password), sign-out, and
 // the per-phone settings that matter on every screen (units, the Advanced features switch).
-import { AuthMessages, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
+import { AuthMessages, clockSkewText, CLOUD_SYNC_NEEDS_PACK, CLOUD_SYNC_NEEDS_PACK_DETAIL, SyncStatuses, type AuthResult, type AuthService, type DataContainer, type SyncStatus } from '@coquina/core';
 import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, MutableStateFlow } from '@coquina/core';
 
 /** No cloud: nobody blocked. */
@@ -120,6 +120,8 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   const syncStatus = useStateFlow(cloud?.sync.status ?? NOT_SYNCING);
   const needsPack = useStateFlow(cloud?.gate.needsPack ?? NO_PACK_NOTE);
   const lastSync = useStateFlow(data.settings.lastSyncAt);
+  // SY-1: said when the server shows this phone's clock is more than two minutes off (sync corrects for it).
+  const clockLine = clockSkewText(data.syncClock.skewToReport());
   const lastBackupAt = useStateFlow(data.settings.lastBackupAt);
   const advanced = useStateFlow(data.settings.advancedFeaturesEnabled);
   // Todd's change (2026-11-30): the switch shows the person's own choice; the family may still have them off.
@@ -179,6 +181,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
               <View style={{ gap: 4 }}>
                 <Text style={{ color: t.onSurface }}>{SYNC_TEXT(syncStatus)}</Text>
                 {lastSync !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Last synced {new Date(lastSync).toLocaleString()}</Text>}
+                {clockLine !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{clockLine}</Text>}
                 {cloud !== null && syncStatus.kind !== 'SignedOut' && <Button label="Sync now" kind="outlined" onPress={() => void cloud.sync.syncNow()} />}
               </View>
             )}

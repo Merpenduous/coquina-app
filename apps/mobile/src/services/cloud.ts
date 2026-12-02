@@ -207,6 +207,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     // family's sync for someone without a pack of their own.
     family: data.familyRoute.active,
     personal: gate.personalAllowed,
+    // SY-1: what the server says about time (`_m`, stamps) corrects the clock every local edit is stamped with.
+    syncClock: data.syncClock,
   });
   gate.start();
   const uid = (): string | null => auth.signedInUser.value?.uid ?? null;
@@ -325,7 +327,7 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
   startAdvancedAccountSync(auth, data.settings);
   // Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): the stores follow the account too.
-  startStoreBookSync(auth, storeBook());
+  startStoreBookSync(auth, storeBook(), data.syncClock.clock); // per-field stamps too (SY-1)
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
   familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.

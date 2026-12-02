@@ -65,6 +65,10 @@ export const COOK_LAB_TABLE = 'CREATE TABLE IF NOT EXISTS `cook_lab` (`id` TEXT 
 export const RECIPE_TIDY_TABLE =
   'CREATE TABLE IF NOT EXISTS `recipe_tidy` (`id` TEXT NOT NULL, `tools` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`id`))';
 
+/** The newest stamp known per synced document (data/syncSeen.ts; SY-1, the sync clock's per-document rule). */
+export const SYNC_SEEN_TABLE =
+  'CREATE TABLE IF NOT EXISTS `sync_seen` (`path` TEXT NOT NULL, `docId` TEXT NOT NULL, `ts` INTEGER NOT NULL, PRIMARY KEY(`path`, `docId`))';
+
 const exec = (sql: string) => (db: SqlPort): void => db.exec(sql);
 
 /** The side migrations, oldest first. Append only (see the rules at the top). */
@@ -76,6 +80,8 @@ export const SIDE_MIGRATIONS: readonly SideMigration[] = [
   { id: 4, name: 'baseline family_pantry', up: exec(FAMILY_PANTRY_TABLE_SQL) },
   { id: 5, name: 'baseline cook_lab', up: exec(COOK_LAB_TABLE) },
   { id: 6, name: 'baseline recipe_tidy', up: exec(RECIPE_TIDY_TABLE) },
+  // 2026-12-02 (SY-1): the sync clock's per-document floor. Starts empty; filled as server copies are applied.
+  { id: 7, name: 'sync_seen', up: exec(SYNC_SEEN_TABLE) },
 ];
 
 /** The newest side-schema id this build knows. */
