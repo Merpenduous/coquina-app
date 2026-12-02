@@ -760,8 +760,16 @@ export const LabelRead = {
   /** The long side of the photo sent, and its JPEG quality. */
   MAX_PX: 1024,
   QUALITY: 80,
-  /** The `label` payload: one base64 JPEG, in the same shape as Snap's images. */
-  payload: (jpegBase64: string): string => JSON.stringify({ images: [{ mediaType: 'image/jpeg', data: jpegBase64 }] }),
+  /**
+   * The `label` payload: one base64 JPEG, in the same shape as Snap's images. Todd 2026-12-02 ("build caches"): with
+   * the scanned barcode too, so the server can answer a barcode it already read twice from its product cache without
+   * a model call (coquina firebase/functions/lib/answerCache.js). The barcode never reaches the model, and a code that
+   * is not a product barcode is left out. Older servers ignore it.
+   */
+  payload: (jpegBase64: string, code: string | null = null): string => JSON.stringify({
+    ...(code !== null && isProductBarcode(code) ? { barcode: code.trim() } : {}),
+    images: [{ mediaType: 'image/jpeg', data: jpegBase64 }],
+  }),
   /** The answer as the item's name: one line, no quotes, at most SCANNED_NAME_MAX (50) characters; "" when it isn't a usable name. */
   name(text: string, code: string | null = null): string {
     let n = (text.split('\n').find((l) => l.trim() !== '') ?? '').replace(/\s+/g, ' ').trim();
