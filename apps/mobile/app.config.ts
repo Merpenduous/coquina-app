@@ -96,6 +96,9 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
     entitlements: {
       'com.apple.security.application-groups': [APP_GROUP],
       'aps-environment': 'production',
+      // Firebase App Check's App Attest provider (src/services/appCheck.ts). 'production' works for TestFlight, ad hoc
+      // and App Store builds; EAS turns on the App Attest capability for the App ID from this entitlement.
+      'com.apple.developer.devicecheck.appattest-environment': 'production',
     },
     // The mic (modules/coquina-voice: hands-free Cook mode, the scanner's mic and own beep), "Open in" and push.
     infoPlist: {
@@ -166,6 +169,9 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    // App Check (2026-12-02): registers the provider factory before FirebaseApp.configure() in the iPhone's AppDelegate.
+    // A native module: needs a store build (src/services/appCheck.ts).
+    '@react-native-firebase/app-check',
     // Audit item 12 (2026-12-01): crash reports. A native module: needs a store build (src/services/crashReports.ts).
     '@react-native-firebase/crashlytics',
     // 2.0.0 (1011): work while the app is in the background (WorkManager on Android, BGTaskScheduler on iPhone). Only
