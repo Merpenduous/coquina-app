@@ -126,6 +126,7 @@ export const SettingsKeys = {
   backupNudgedAt: 'backup_nudged_at',
   defaultBox: 'default_box',
   lastBox: 'last_box',
+  lastBoxName: 'last_box_name',
   simplifiedBy: 'simplified_by',
   experienceHidden: 'experience_hidden',
   featureUsage: 'feature_usage',
@@ -392,6 +393,10 @@ export class SettingsStore {
    * so a recipe shared into the app while it was closed goes where the person last was. Per phone. */
   readonly lastBox = this.view((p) => PrefRead.string(p, SettingsKeys.lastBox) ?? '');
   setLastBox = (box: string): void => this.put(SettingsKeys.lastBox, box === '' ? null : pref.string(box));
+  /** The name that box had then (a Friend Group's or a Cooking Class's), to say where a share is going while the groups
+   * are still loading after a start; '' = none (My box, the family). */
+  readonly lastBoxName = this.view((p) => PrefRead.string(p, SettingsKeys.lastBoxName) ?? '');
+  setLastBoxName = (name: string): void => this.put(SettingsKeys.lastBoxName, name === '' ? null : pref.string(name.slice(0, 200)));
 
   /** Todd 2026-12-01 (item 6): which strength made each recipe's simplified steps, per phone (ai/simplifiedBy.ts); '' = none. */
   readonly simplifiedBy = this.view((p) => PrefRead.string(p, SettingsKeys.simplifiedBy) ?? '');

@@ -307,6 +307,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       tidyOf: (id) => data.tidyMarks.get(id),
       // A copy into My box keeps the flags it had (Todd, 2026-12-02: "pull flags and everything as-is").
       adoptTidy: (id, t) => data.tidyMarks.adopt(id, t, data.clock()),
+      // Moving into the box (Todd, 2026-12-02: "move everything"): this phone's cooks of the recipe follow it.
+      moveCooks: (from, to) => data.recipes.moveAllCooks(from, to),
     });
   const familyBox = boxOver(family.family);
   familyBox.start();

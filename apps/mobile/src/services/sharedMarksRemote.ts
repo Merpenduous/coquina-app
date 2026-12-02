@@ -17,7 +17,8 @@ export function firestoreSharedMarksRemote(): SharedMarksRemote {
     async put(uid, key, marks) {
       const ref = doc(db, `users/${uid}/sharedMarks`, key);
       if (marks === null) await deleteDoc(ref);
-      else await setDoc(ref, { rating: marks.rating, easeRating: marks.easeRating, favorite: marks.favorite, notes: marks.notes, at: Date.now() });
+      // Merged (2026-12-02): the cook history a move brought (server-written) stays; the rules take these five keys.
+      else await setDoc(ref, { rating: marks.rating, easeRating: marks.easeRating, favorite: marks.favorite, notes: marks.notes, at: Date.now() }, { merge: true });
     },
   };
 }

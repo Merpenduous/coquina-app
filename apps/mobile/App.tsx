@@ -39,7 +39,7 @@ import { FamilyBoxRecipeScreen, FamilyRecipeScreen, soundsGood } from './src/ui/
 import { copyOptions, copyRecipeTo } from './src/ui/screens/CopyTo';
 import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } from './src/ui/screens/GroupsScreens';
 import { showingBox } from './src/services/friendGroups';
-import { currentBox } from './src/ui/boxChoice';
+import { currentBox, currentBoxName } from './src/ui/boxChoice';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
 import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
@@ -104,7 +104,7 @@ export default function App() {
   // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
   // box (Todd 2026-12-02): where a new recipe goes, the box the Recipes tab shows ('' = My box, 'family',
   // 'friends:<fid>' or a Cooking Class group's id).
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; boxName?: string; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -117,8 +117,10 @@ export default function App() {
   const [launchBox] = useState<BoxRef>(() => {
     const b = 'data' in opened ? opened.data.settings.lastBox.value : '';
     currentBox.value = b;
+    currentBoxName.value = 'data' in opened ? opened.data.settings.lastBoxName.value : '';
     return b;
   });
+  const [launchBoxName] = useState<string>(() => currentBoxName.value);
   const [tab, setTab] = useState<Tab>('Recipes');
   const [recipeId, setRecipeId] = useState<string | null>(null);
   /** Todd's change (2026-12-01): a recipe opened from the family box (another member's). */
@@ -238,14 +240,15 @@ export default function App() {
   useEffect(() => {
     if (!('data' in opened)) return;
     // What started the app goes to the box last shown before; later shares go to the box showing now.
-    const boxFor = (launch: boolean): BoxRef => (launch ? launchBox : currentBox.value);
+    const boxFor = (launch: boolean): { box: BoxRef; boxName: string } =>
+      launch ? { box: launchBox, boxName: launchBoxName } : { box: currentBox.value, boxName: currentBoxName.value };
     const open = (text: string | null, launch = false): void => {
       const url = SharedText.firstUrl(text);
       if (url === null) return;
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, url, box: boxFor(launch) });
+      setEditor({ id: null, url, ...boxFor(launch) });
     };
     open(Intake.takeSharedText(), true);
     const offText = Intake.onSharedText((t) => open(t));
@@ -255,7 +258,7 @@ export default function App() {
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, file, box: boxFor(launch) });
+      setEditor({ id: null, file, ...boxFor(launch) });
     };
     openFile(Intake.takeSharedFile(), true);
     const offFile = Intake.onSharedFile((f) => openFile(f));
@@ -266,7 +269,7 @@ export default function App() {
       offFile();
       offIos();
     };
-  }, [opened, launchBox]);
+  }, [opened, launchBox, launchBoxName]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -462,6 +465,7 @@ export default function App() {
                 ? null
                 : {
                     wanted: editor.box ?? currentBox.value,
+                    wantedName: editor.box !== undefined ? (editor.boxName ?? null) : currentBoxName.value,
                     signedIn: user !== null && cloud !== null,
                     familyBox: cloud?.familyBox ?? null,
                     friendGroups: cloud?.friendGroups ?? null,

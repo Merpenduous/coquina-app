@@ -157,6 +157,21 @@ test('lastCookedIsTheLatestLog', () => {
   expect(c.recipes.get(r.id)!.cookedCount).toBe(2);
 });
 
+test('moveAllCooks: every cook of a recipe moved into a family box follows it to its id there (and back)', () => {
+  const c = container();
+  const r = c.recipes.save(recipe('Eggs'));
+  const other = c.recipes.save(recipe('Toast'));
+  c.recipes.logCook(cookLog('', r.id, 5));
+  c.recipes.logCook(cookLog('', r.id, 9));
+  c.recipes.logCook(cookLog('', other.id, 7));
+  c.recipes.moveAllCooks(r.id, 'boxA');
+  expect(c.recipes.lastCooked()).toEqual(new Map([['boxA', 9], [other.id, 7]]));
+  c.recipes.moveAllCooks('boxA', 'copy1');
+  expect(c.recipes.lastCooked().get('copy1')).toBe(9);
+  c.recipes.moveAllCooks('nothing', 'x');
+  expect(c.recipes.lastCooked().has('x')).toBe(false);
+});
+
 // ---------------------------------------------------------------------------------------------- extras
 
 test('a signed-in save queues the row and its changes with one timestamp', () => {

@@ -136,7 +136,9 @@ export interface FamilyBoxRemote {
   listenIndex(familyId: string, onEntries: (entries: BoxEntry[]) => void): Closeable;
   /** fromBox (2026-12-01): a copy from another family or friend group box the person is in; its photo comes along. */
   /** tidy (2026-12-01): Tidy up's flags on the person's own copy go along, so the family box knows it is done. */
-  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string }; tidy?: Record<string, number> }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
+  /** ownId (2026-12-02, with move): the recipe's id in the person's box, so the server moves their Rate answers on it
+   * to the box recipe along with their marks and cook history (lib/moveCarry.js). */
+  add(familyId: string, recipes: readonly { fields: Record<string, unknown>; photoRef: string | null; move: boolean; photoJpeg?: string; fromBox?: { familyId: string; id: string }; tidy?: Record<string, number>; ownId?: string }[]): Promise<{ outcome: AddOutcome; id: string | null }[]>;
   listPending(familyId: string): Promise<{ owner: boolean; pending: PendingFamilyRecipe[] }>;
   decide(familyId: string, o: { ids?: readonly string[]; all?: boolean; approve: boolean }): Promise<DecideResult & { left: number }>;
   remove(familyId: string, ids: readonly string[]): Promise<void>;
@@ -367,6 +369,10 @@ export interface FamilyBoxDeps {
    * pull flags and everything as-is"): merged into the recipe's own and synced (RecipeTidyMarks.adopt). */
   readonly adoptTidy?: (id: string, tidy: TidyRecord) => void;
   readonly pendingMoves?: PendingMoves;
+  /** This phone's cooks of recipe [from] (I made this, Cook mode, Cooking lab notes, cook photos) now belong to [to]
+   * (Todd, 2026-12-02: "moving to family box should move everything"): a moved recipe's cooks follow it to its id in
+   * the box, and come back to the copy when the person leaves with Copy all. */
+  readonly moveCooks?: (from: string, to: string) => void;
   /** A photo that is only on this phone, as a JPEG small enough to send (null when it can't be read). */
   readonly encodePhoto?: (photo: string) => Promise<Uint8Array | null>;
 }
@@ -497,19 +503,22 @@ export class FamilyBox {
     if (Object.keys(moves).length === 0 || !this.loadedFlow.value) return;
     const waiting = new Set(got.pending.map((p) => p.id));
     const mine = new Set(this.entries.filter((e) => e.by === me).map((e) => e.i));
-    const gone: string[] = [];
+    const gone: [string, string][] = [];
     for (const [boxId, value] of Object.entries(moves)) {
       if (waiting.has(boxId)) continue;
       const photoSent = value.endsWith(SENT_PHOTO);
       const ownId = photoSent ? value.slice(0, -SENT_PHOTO.length) : value;
       const own = this.d.recipes.get(ownId);
-      if (mine.has(boxId) && own !== null && (photoSent || !FamilyBoxLists.photoOnlyHere(own))) gone.push(ownId);
+      if (mine.has(boxId) && own !== null && (photoSent || !FamilyBoxLists.photoOnlyHere(own))) gone.push([ownId, boxId]);
       delete moves[boxId];
     }
     if (gone.length > 0) {
       const run = this.d.transaction ?? (<R>(b: () => R): R => b());
       run(() => {
-        for (const id of gone) this.d.recipes.delete(id);
+        for (const [id, boxId] of gone) {
+          this.d.moveCooks?.(id, boxId);
+          this.d.recipes.delete(id);
+        }
       });
     }
     this.moves.set(fid, moves);
@@ -606,7 +615,9 @@ export class FamilyBox {
           fid,
           batch.map(({ r, photo }) => {
             const tidy = this.d.tidyOf?.(r.id) ?? null;
-            return { fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}), ...(tidy !== null ? { tidy: TidyRecords.toJson(tidy) } : {}) };
+            // A move sends the whole recipe, the person's own marks and cook history too (the server keeps those out
+            // of the box copy and puts them on their marks for it), and its id here (their Rate answers follow).
+            return { fields: FamilyBoxLists.fieldsOf(r), photoRef: r.photoRef, move: o.move === true, ...(photo !== null ? { photoJpeg: photo } : {}), ...(tidy !== null ? { tidy: TidyRecords.toJson(tidy) } : {}), ...(o.move === true ? { ownId: r.id } : {}) };
           }),
         );
       } catch (e) {
@@ -615,6 +626,7 @@ export class FamilyBox {
         break;
       }
       const gone: string[] = [];
+      const cooksTo = new Map<string, string>();
       batch.forEach(({ r, photo }, k) => {
         const res = results[k]?.outcome ?? 'invalid';
         // Safe to take out of the person's box: the photo went with it, or there is none only here.
@@ -628,8 +640,11 @@ export class FamilyBox {
         } else if (res === 'duplicate') duplicates.push(r.title);
         else failed++;
         if (o.move === true && (res === 'added' || res === 'updated')) {
-          if (photoSafe) gone.push(r.id);
-          else photoKept.push(r.title);
+          if (photoSafe) {
+            gone.push(r.id);
+            const boxId = results[k]?.id ?? null;
+            if (boxId !== null) cooksTo.set(r.id, boxId);
+          } else photoKept.push(r.title);
         } else if (o.move === true && o.imported === true && res === 'duplicate') {
           // The box kept the other copy (and its photo), so a photo only on this phone would be lost: it stays then.
           if (!FamilyBoxLists.photoOnlyHere(r)) gone.push(r.id);
@@ -639,7 +654,11 @@ export class FamilyBox {
       if (gone.length > 0) {
         const run = this.d.transaction ?? (<R>(b: () => R): R => b());
         run(() => {
-          for (const id of gone) this.d.recipes.delete(id);
+          for (const id of gone) {
+            const to = cooksTo.get(id);
+            if (to !== undefined) this.d.moveCooks?.(id, to);
+            this.d.recipes.delete(id);
+          }
         });
         moved += gone.length;
       }
@@ -783,7 +802,8 @@ export class FamilyBox {
 
   /** Leaving: every family recipe the person doesn't already have, copied into their box (no photos: a few hundred
    * photo downloads at once would be slow and use the free download allowance). Returns how many were copied. Each
-   * copy is the recipe as it stands, with its Tidy up flags and the person's own marks on it ([marksOf], by box id). */
+   * copy is the recipe as it stands, with its Tidy up flags and the person's own marks on it ([marksOf], by box id:
+   * stars, face, heart, notes and the cook history a move brought), and this phone's cooks of it. */
   async copyAll(onProgress?: (copied: number) => void, marksOf?: (boxId: string) => PersonalMarks | null): Promise<number> {
     const fid = this.fid();
     const have = new Set(this.d.recipes.all().map(FamilyBoxLists.fingerprint));
@@ -793,6 +813,7 @@ export class FamilyBox {
       const page = await this.d.remote.exportPage(fid, after);
       const fresh: Recipe[] = [];
       const flags: [string, TidyRecord][] = [];
+      const cooks: [string, string][] = [];
       for (const x of page.recipes) {
         const r = FamilyBoxLists.decode(x.id, x.fields);
         if (r === null) continue;
@@ -804,6 +825,7 @@ export class FamilyBox {
         fresh.push(marks === null ? copy : SharedMarkKeys.apply(copy, marks));
         const tidy = TidyRecords.clean(x.tidy ?? null);
         if (tidy !== null) flags.push([copy.id, tidy]);
+        cooks.push([x.id, copy.id]);
       }
       // One transaction a page: 951 recipes are 5 writes to the box, not 951.
       if (fresh.length > 0) {
@@ -811,6 +833,8 @@ export class FamilyBox {
         run(() => {
           this.d.recipes.addNew(fresh, (this.d.now ?? Date.now)());
           for (const [id, t] of flags) this.d.adoptTidy?.(id, t);
+          // The person's cooks of the box recipe (a recipe they moved in, or cooked from the box) come with the copy.
+          for (const [from, to] of cooks) this.d.moveCooks?.(from, to);
         });
       }
       copied += fresh.length;
