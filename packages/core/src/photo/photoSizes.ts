@@ -53,6 +53,12 @@ export function photoSizesFrom(size: PhotoSize): PhotoSize[] {
   return PHOTO_SIZES.slice(PHOTO_SIZES.indexOf(size));
 }
 
+/** The sizes smaller than [size], largest first: what may stand in for it while it loads (the recipe page shows the
+ * list's small thumbnail at once, if it is already on the device, until its medium one is ready). */
+export function photoSizesBelow(size: PhotoSize): PhotoSize[] {
+  return PHOTO_SIZES.slice(0, PHOTO_SIZES.indexOf(size)).reverse();
+}
+
 const ORIGINAL = /^((?:users\/[A-Za-z0-9_-]{1,128}\/(?:recipes|cooks)\/[A-Za-z0-9_-]{1,128})|(?:families\/[A-Za-z0-9_-]{1,128}\/familyBox\/[0-9a-f]{24}))\/([0-9a-f]{32})\.jpg$/;
 const THUMB = /\/[0-9a-f]{32}_(?:384|768)\.webp$/;
 
