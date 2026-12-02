@@ -71,6 +71,8 @@ import { firestoreFamilyBoxRemote } from './familyBoxRemote';
 import { FriendGroupsService, showingBox } from './friendGroups';
 import { saveRecipePhotoBytes } from '../data/recipePhotoFiles';
 import { startAdvancedAccountSync } from './advancedAccount';
+import { storeBook } from './storeBook';
+import { startStoreBookSync } from './storeSync';
 import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
@@ -302,6 +304,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   });
   // Todd's change (2026-11-30): the Advanced features switches follow the account; the family can turn them off.
   startAdvancedAccountSync(auth, data.settings);
+  // Todd (2026-12-01, "is there a reason stores aren't setup-able in web?"): the stores follow the account too.
+  startStoreBookSync(auth, storeBook());
   const familyNotify = new FamilyNotifyDevices(firebasePushTokens(), firestoreDeviceDocs(), auth.signedInUser, data.settings, Platform.OS === 'ios' ? 'ios' : 'android', family.routed);
   familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.
