@@ -116,6 +116,7 @@ export const SettingsKeys = {
   readingTextPercent: 'reading_text_percent',
   cloudSyncEntitledUid: 'cloud_sync_entitled_uid',
   syncCursors: 'sync_cursors',
+  familyDeltaCursors: 'family_delta_cursors',
   familyNotifyOn: 'family_notify_on',
   familyNotifyRegistered: 'family_notify_registered',
   cookVoice: 'cook_voice',
@@ -124,6 +125,7 @@ export const SettingsKeys = {
   lastBackupAt: 'last_backup_at',
   backupNudgedAt: 'backup_nudged_at',
   defaultBox: 'default_box',
+  lastBox: 'last_box',
   simplifiedBy: 'simplified_by',
   experienceHidden: 'experience_hidden',
   featureUsage: 'feature_usage',
@@ -363,6 +365,9 @@ export class SettingsStore {
   /** Delta sync (1.0.36): the per-collection read cursors as one JSON string, or null. */
   syncCursors = (): string | null => PrefRead.string(this.p, SettingsKeys.syncCursors);
   setSyncCursors = (json: string | null): void => this.put(SettingsKeys.syncCursors, json === null ? null : pref.string(json));
+  /** db review CP-4: the family recipe snapshots' and meal wishes' read cursors (FamilyDeltaCursors) as one JSON string. */
+  familyDeltaCursors = (): string | null => PrefRead.string(this.p, SettingsKeys.familyDeltaCursors);
+  setFamilyDeltaCursors = (json: string | null): void => this.put(SettingsKeys.familyDeltaCursors, json === null ? null : pref.string(json));
 
   /** Family shopping notify (1.0.37): the Settings switch, default on, and the last device doc written. */
   familyNotifyOn = (): boolean => PrefRead.boolean(this.p, SettingsKeys.familyNotifyOn) ?? true;
@@ -382,6 +387,11 @@ export class SettingsStore {
    * group id. Per phone; a family or group the person has left reads as My box. */
   readonly defaultBox = this.view((p) => PrefRead.string(p, SettingsKeys.defaultBox) ?? '');
   setDefaultBox = (box: string): void => this.put(SettingsKeys.defaultBox, box === '' ? null : pref.string(box));
+
+  /** Todd (2026-12-02): the box the Recipes tab showed last ('' = My box, 'family', 'friends:<fid>' or a group id),
+   * so a recipe shared into the app while it was closed goes where the person last was. Per phone. */
+  readonly lastBox = this.view((p) => PrefRead.string(p, SettingsKeys.lastBox) ?? '');
+  setLastBox = (box: string): void => this.put(SettingsKeys.lastBox, box === '' ? null : pref.string(box));
 
   /** Todd 2026-12-01 (item 6): which strength made each recipe's simplified steps, per phone (ai/simplifiedBy.ts); '' = none. */
   readonly simplifiedBy = this.view((p) => PrefRead.string(p, SettingsKeys.simplifiedBy) ?? '');

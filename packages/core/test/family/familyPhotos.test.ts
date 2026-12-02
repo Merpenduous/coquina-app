@@ -76,3 +76,54 @@ test('a family recipe tile with a photo points at it; others carry none', () => 
   expect(FamilyBoxLists.tileRecipe({ key: id(8), entry: { i: id(8), t: 'Tea', by: 'u' }, addedByName: 'Todd' } as never).photoRef).toBeNull();
   expect(FamilyBoxLists.photoIdOf('users/u/recipes/r/' + 'a'.repeat(32) + '.jpg')).toBeNull();
 });
+
+// ------------------------------------------------------------------ sizes (2026-12-02, photos ready for scale)
+
+test('a grid asks the server for small thumbnails, kept apart; the recipe page asks medium; a larger one is reused', async () => {
+  const sizes: (string | undefined)[] = [];
+  const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1]);
+  const sized = {
+    fetchPhotos: async (_f: string, ids: readonly string[], size?: 'small' | 'medium') => {
+      calls.push([...ids]);
+      sizes.push(size);
+      return Object.fromEntries(ids.map((x) => [x, size === undefined ? { jpeg: jpeg(1), hash: 'h' } : { jpeg: webp, hash: 'h', size }]));
+    },
+  } as unknown as FamilyBoxRemote;
+  const p = new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => sized, () => fid, { clock: () => now, gatherMs: 1 });
+  const grid = await Promise.all([1, 2, 3].map((k) => p.fetch(id(k), 'small')));
+  expect(grid.every((g) => g !== null && g.endsWith('_384.webp'))).toBe(true);
+  expect(sizes).toEqual(['small']);
+  const page = await p.fetch(id(1), 'medium');
+  expect(page).toMatch(/_768\.webp$/);
+  expect(sizes).toEqual(['small', 'medium']);
+  // The medium one now does for the grid too; the original was never downloaded.
+  expect(p.cached(id(1), 'small')).toBe(grid[0]); // its own small one first
+  expect(p.cached(id(1), 'original')).toBeNull();
+  expect(await p.fetch(id(2), 'medium')).toMatch(/_768\.webp$/);
+  expect(calls.length).toBe(3);
+  // A screen asking for the original (the default) gets the JPEG.
+  expect(await p.fetch(id(3))).toMatch(/\.jpg$/);
+  expect(sizes[3]).toBeUndefined();
+});
+
+test('a server from before thumbnails sends the original: kept as the JPEG and shown for every size', async () => {
+  const p = photos(); // answers {jpeg, hash} without size, whatever was asked
+  const f = await p.fetch(id(1), 'small');
+  expect(f).toMatch(/\.jpg$/);
+  expect(await p.fetch(id(1), 'medium')).toBe(f);
+  expect(p.cached(id(1), 'small')).toBe(f);
+  expect(calls.length).toBe(1);
+});
+
+test('asks for different sizes made together go in separate calls', async () => {
+  const sizes: (string | undefined)[] = [];
+  const sized = {
+    fetchPhotos: async (_f: string, ids: readonly string[], size?: string) => {
+      sizes.push(size);
+      return Object.fromEntries(ids.map((x) => [x, { jpeg: jpeg(1), hash: 'h' }]));
+    },
+  } as unknown as FamilyBoxRemote;
+  const p = new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => sized, () => fid, { clock: () => now, gatherMs: 1 });
+  await Promise.all([p.fetch(id(1), 'small'), p.fetch(id(2), 'medium'), p.fetch(id(3), 'small')]);
+  expect(sizes.sort()).toEqual(['medium', 'small']);
+});

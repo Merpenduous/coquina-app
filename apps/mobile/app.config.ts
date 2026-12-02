@@ -20,11 +20,20 @@ const HANDS_FREE_MIC = "Coquina uses the microphone only for hands-free Cook mod
 const VERSION = '2.0.0';
 const BUILD = 1012;
 
+// APP_ENV=staging -> the STAGING app (2026-12-02; Merpenduous/coquina docs/STAGING.md): its own id
+// digital.bluegrass.coquina.staging (installs beside the store and .dev apps), the staging Firebase project's config
+// files, the "staging" update channel and no packs on sale. Unset (the default) is production, and then this file gives
+// exactly the config it gave before, so store builds keep the same runtime fingerprint.
+const isStaging = process.env.APP_ENV === 'staging';
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
-const isDev = process.env.APP_VARIANT === 'development';
-const id = isDev ? 'digital.bluegrass.coquina.dev' : 'digital.bluegrass.coquina';
+const isDev = !isStaging && process.env.APP_VARIANT === 'development';
+const id = isStaging ? 'digital.bluegrass.coquina.staging' : isDev ? 'digital.bluegrass.coquina.dev' : 'digital.bluegrass.coquina';
 
-const googleServicesJson = process.env.GOOGLE_SERVICES_JSON ?? './google-services.json';
+// Staging reads its own files (EAS file variables GOOGLE_SERVICES_JSON_STAGING / GOOGLE_SERVICES_PLIST_STAGING), never
+// the production ones.
+const googleServicesJson = isStaging
+  ? process.env.GOOGLE_SERVICES_JSON_STAGING ?? './google-services.staging.json'
+  : process.env.GOOGLE_SERVICES_JSON ?? './google-services.json';
 
 /** The OAuth web client (client_type 3) Google sign-in asks for an id token for, as Kotlin's BuildConfig.WEB_CLIENT_ID
  * and Flutter's firebase config did. Not a secret (it is in google-services.json); empty = sign-in "being set up". */
@@ -39,18 +48,36 @@ function webClientId(): string {
   return process.env.WEB_CLIENT_ID ?? '';
 }
 
-const googleServicesPlist = process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
+const googleServicesPlist = isStaging
+  ? process.env.GOOGLE_SERVICES_PLIST_STAGING ?? './GoogleService-Info.staging.plist'
+  : process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist';
 
 /** The iPhone's Google sign-in URL scheme: REVERSED_CLIENT_ID of the iOS app in Firebase recipe-14bb2, as it is in
  * GoogleService-Info.plist (and as codemagic.yaml added it for Flutter). Not a secret: every iPhone build carries it as
  * a URL scheme. A CONSTANT on purpose, never read from the plist: the plugin entry it goes into is part of the runtime
  * fingerprint on BOTH platforms, and the plist is present for EAS (file variable GOOGLE_SERVICES_PLIST) but not for
  * this PC's Android builds, so reading it made every published update miss every locally built store app. */
-const IOS_URL_SCHEME = 'com.googleusercontent.apps.235618445593-4t1daq5t9ro796dtoqfr74bh8v0f5fo6';
+const IOS_URL_SCHEME = isStaging ? stagingUrlScheme() : 'com.googleusercontent.apps.235618445593-4t1daq5t9ro796dtoqfr74bh8v0f5fo6';
+
+/** The staging iPhone app's REVERSED_CLIENT_ID: IOS_URL_SCHEME_STAGING, else read from the staging plist (staging
+ * updates are published by hand with that plist present, so the fingerprint stays the same), else a placeholder that
+ * only breaks Google sign-in on a staging iPhone build. */
+function stagingUrlScheme(): string {
+  if (process.env.IOS_URL_SCHEME_STAGING) return process.env.IOS_URL_SCHEME_STAGING;
+  try {
+    if (existsSync(googleServicesPlist)) {
+      const m = /<key>REVERSED_CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(googleServicesPlist, 'utf8'));
+      if (m?.[1]) return m[1];
+    }
+  } catch {
+    // fall through
+  }
+  return 'com.googleusercontent.apps.staging-not-set';
+}
 
 export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOptionalHardware({
   ...config,
-  name: isDev ? 'Coquina Dev' : 'Coquina',
+  name: isStaging ? 'Coquina Staging' : isDev ? 'Coquina Dev' : 'Coquina',
   slug: 'coquina',
   // Expo organization that owns the EAS project (builds, updates).
   owner: 'bluegrass-digital-strategies',
@@ -59,7 +86,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
   orientation: 'portrait',
   // The chef hat on tomato red, the app's original icon (Todd, 2026-11-30, after trying a terracotta and a marble tile).
   // The .dev app gets it on charcoal.
-  icon: isDev ? './assets/icon-dev.png' : './assets/icon.png',
+  icon: isDev || isStaging ? './assets/icon-dev.png' : './assets/icon.png',
   userInterfaceStyle: 'automatic',
   runtimeVersion: { policy: 'fingerprint' },
   // EAS project @bluegrass-digital-strategies/coquina (created 2026-11-29 by eas init).
@@ -67,10 +94,13 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
   extra: {
     eas: { projectId: '64d7a0fa-0e3c-4358-b320-b1b62f4e37c4' },
     webClientId: webClientId(),
-    revenueCatAndroidKey: process.env.REVENUECAT_ANDROID_KEY ?? '',
+    // Staging: its own RevenueCat keys if any (*_STAGING), else none, so a staging build never sells real packs.
+    revenueCatAndroidKey: isStaging ? process.env.REVENUECAT_ANDROID_KEY_STAGING ?? '' : process.env.REVENUECAT_ANDROID_KEY ?? '',
     // The iPhone key is a constant, not an env variable: an env value that CI has and the PC does not would give the
     // same app two runtime fingerprints (the whole config is hashed). RevenueCat app "Coquina (iPhone)".
-    revenueCatIosKey: process.env.REVENUECAT_IOS_KEY ?? 'appl_nlapnarDNmTPXbbSeIngBdwQsHC',
+    revenueCatIosKey: isStaging ? process.env.REVENUECAT_IOS_KEY_STAGING ?? '' : process.env.REVENUECAT_IOS_KEY ?? 'appl_nlapnarDNmTPXbbSeIngBdwQsHC',
+    // Only a staging build has this key (production's extra stays exactly as it was).
+    ...(isStaging ? { appEnv: 'staging' } : {}),
   },
   // Over-the-air updates (EAS Update). The channel is baked in HERE because store builds are made locally with Gradle
   // (tools\build-short-path.ps1), not by EAS Build, which is what normally writes it: without it a build asks for
@@ -80,7 +110,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
   // differs, so a native change needs a new store build and the update waits for it.
   updates: {
     url: 'https://u.expo.dev/64d7a0fa-0e3c-4358-b320-b1b62f4e37c4',
-    requestHeaders: { 'expo-channel-name': isDev ? 'preview' : 'production' },
+    requestHeaders: { 'expo-channel-name': isStaging ? 'staging' : isDev ? 'preview' : 'production' },
   },
   ios: {
     bundleIdentifier: id,
@@ -112,7 +142,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
     adaptiveIcon: {
       // The Flutter/Kotlin chef hat: a transparent foreground on tomato red (charcoal for the .dev app), and the same
       // foreground as the themed-icon layer, exactly as the Flutter Android app has it.
-      backgroundColor: isDev ? '#2B2B2B' : '#EC4A3E',
+      backgroundColor: isDev || isStaging ? '#2B2B2B' : '#EC4A3E',
       foregroundImage: './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },

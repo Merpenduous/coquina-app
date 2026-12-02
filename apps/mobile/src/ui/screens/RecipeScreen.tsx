@@ -3,7 +3,7 @@
 import { copyRecipe, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
-import { SimplifyPrep } from '@coquina/core';
+import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
@@ -137,7 +137,8 @@ export function RecipeScreen({
   // switch hides Adapt; saved simplified steps can still be shown, as with Advanced features off.
   const simplifyOn = advanced && !advancedOff.has('simplify');
   const [servings, setServings] = useState<number | null>(null);
-  const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO);
+  // The recipe page's photo: the medium thumbnail (768 px) when it is downloaded, not the original (2026-12-02).
+  const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
   const [simplified, setSimplified] = useState(false);
   const [simplifying, setSimplifying] = useState(false);
   // Todd 2026-12-01 (item 5): after a Simplify, Keep or Undo; Undo brings back the steps it replaced (null = none).

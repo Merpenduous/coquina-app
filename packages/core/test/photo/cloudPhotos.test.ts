@@ -161,3 +161,95 @@ test('what cannot be kept is not downloaded over and over, and leaves nothing be
   expect(store.gets.length).toBe(2);
   expect(readdirSync(tmp).length).toBe(1);
 });
+
+// ------------------------------------------------------------------ sizes (2026-12-02, photos ready for scale)
+
+const webp = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, ...new Array<number>(40).fill(1)]);
+const thumbOf = (r: string, px: 384 | 768): string => r.replace(/\.jpg$/, `_${px}.webp`);
+
+test('a grid asks for the small thumbnail only: no original downloaded; kept apart and found again', async () => {
+  const r = put('a');
+  store.objects.set(thumbOf(r, 384), webp);
+  const ph = photos();
+  const f = await ph.fetch(r, undefined, 'small');
+  expect(f).toMatch(/_384\.webp$/);
+  expect(Buffer.from(readFileSync(f!)).equals(Buffer.from(webp))).toBe(true);
+  expect(store.gets).toEqual([thumbOf(r, 384)]);
+  expect(photos().cached(r, 'small')).toBe(f);
+  expect(photos().cached(r)).toBeNull(); // the original is not here: export still downloads it
+  expect(await photos().fetch(r, undefined, 'small')).toBe(f);
+  expect(store.gets.length).toBe(1);
+});
+
+test('a larger size already here is shown, never a download of a smaller one', async () => {
+  const r = put('a');
+  store.objects.set(thumbOf(r, 384), webp);
+  store.objects.set(thumbOf(r, 768), webp);
+  const ph = photos();
+  const orig = await ph.fetch(r); // the backup zip took the original
+  expect(await ph.fetch(r, undefined, 'small')).toBe(orig);
+  expect(await ph.fetch(r, undefined, 'medium')).toBe(orig);
+  expect(store.gets).toEqual([r]);
+  const ph2 = photos(1000000, () => store, `${tmp}/d`);
+  const medium = await ph2.fetch(r, undefined, 'medium');
+  expect(await ph2.fetch(r, undefined, 'small')).toBe(medium);
+  expect(ph2.cached(r, 'medium')).toBe(medium);
+  expect(ph2.cached(r, 'original')).toBeNull();
+});
+
+test('no thumbnail yet: the original at once, kept, and shown for every size after', async () => {
+  const r = put('a');
+  const ph = photos();
+  const f = await ph.fetch(r, undefined, 'small');
+  expect(f).toMatch(/\.jpg$/);
+  expect(store.gets).toEqual([thumbOf(r, 384), r]);
+  expect(await ph.fetch(r, undefined, 'medium')).toBe(f);
+  expect(await ph.fetch(r, undefined, 'small')).toBe(f);
+  expect(store.gets.length).toBe(2);
+});
+
+test('Storage refusing thumbnails (rules from before) never blocks the originals, and stops asking for a while', async () => {
+  const refused: PhotoStore = {
+    put: (r, j) => store.put(r, j),
+    get: async (r, m) => (r.endsWith('.webp') ? (store.gets.push(r), PhotoStoreResults.notAvailable) : store.get(r, m)),
+    delete: (r) => store.delete(r),
+  };
+  const ph = photos(1000000, () => refused);
+  const a = put('a');
+  const b = put('b');
+  expect(await ph.fetch(a, undefined, 'small')).toMatch(/\.jpg$/);
+  expect(await ph.fetch(b, undefined, 'small')).toMatch(/\.jpg$/);
+  expect(store.gets).toEqual([thumbOf(a, 384), a, b]); // the second never asked for a thumbnail
+  now += 11 * 60000;
+  const c = put('c');
+  await ph.fetch(c, undefined, 'small');
+  expect(store.gets.slice(3)).toEqual([thumbOf(c, 384), c]);
+});
+
+test('offline while asking for a thumbnail: nothing, and it waits like any download', async () => {
+  const r = put('a');
+  const ph = photos();
+  store.failWith = PhotoStoreResults.tryLater;
+  expect(await ph.fetch(r, undefined, 'small')).toBeNull();
+  expect(await ph.fetch(r, undefined, 'small')).toBeNull();
+  expect(store.gets.length).toBe(1);
+});
+
+test("a thumbnail that is not a picture falls back to the original; only one's own", async () => {
+  const r = put('a');
+  store.objects.set(thumbOf(r, 384), new TextEncoder().encode('<html>'));
+  expect(await photos().fetch(r, undefined, 'small')).toMatch(/\.jpg$/);
+  const bobs = ref('b', 'bob');
+  store.objects.set(thumbOf(bobs, 384), webp);
+  expect(await photos().fetch(bobs, undefined, 'small')).toBeNull();
+  expect(store.gets.includes(thumbOf(bobs, 384))).toBe(false);
+});
+
+test('many tiles asking for the same small one share one download', async () => {
+  const r = put('a');
+  store.objects.set(thumbOf(r, 384), webp);
+  const ph = photos();
+  const got = await Promise.all(Array.from({ length: 10 }, () => ph.fetch(r, new FetchTicket(), 'small')));
+  expect(new Set(got).size).toBe(1);
+  expect(store.gets.length).toBe(1);
+});

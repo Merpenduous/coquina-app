@@ -1,0 +1,131 @@
+{
+  "_about": "Shared check of the sync clock rules (SY-1): packages/core/src/sync/syncClock.ts in coquina-app and web/src/sync_clock.js in the website must give exactly these answers. The website keeps a byte-identical copy at web/test/fixtures/sync_clock_golden.json. Edit both together. Times are epoch millis; W = 1800000000000, DAY = 86400000.",
+  "stampAfter": [
+    { "now": 1800000000000, "floor": null, "expect": 1800000000000 },
+    { "now": 1800000000000, "floor": 1799999999000, "expect": 1800000000000 },
+    { "now": 1800000000000, "floor": 1800000000000, "expect": 1800000000001 },
+    { "now": 1800000000000, "floor": 1800086400000, "expect": 1800086400001 },
+    { "now": 1000, "floor": 9000000000000, "expect": 9000000000001 },
+    { "now": 50, "floor": 0, "expect": 50 }
+  ],
+  "offsetWithin": [
+    { "lower": null, "upper": null, "expect": 0 },
+    { "lower": -3600000, "upper": null, "expect": 0 },
+    { "lower": 600000, "upper": null, "expect": 600000 },
+    { "lower": null, "upper": -86399950, "expect": -86399950 },
+    { "lower": null, "upper": 5000, "expect": 0 },
+    { "lower": -200, "upper": 300, "expect": 0 },
+    { "lower": 86399950, "upper": 86400050, "expect": 86399950 },
+    { "lower": -86400050, "upper": -86399950, "expect": -86399950 },
+    { "lower": 100, "upper": -100, "expect": 0 },
+    { "lower": 1000, "upper": 0, "expect": 500 },
+    { "lower": 0.4, "upper": null, "expect": 1 }
+  ],
+  "scenarios": [
+    {
+      "name": "a good clock is left alone; ticks never repeat",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "tick", "expect": 1800000000000 },
+        { "op": "tick", "expect": 1800000000001 },
+        { "op": "tick", "expect": 1800000000002 },
+        { "op": "wall", "value": 1800000000010 },
+        { "op": "tick", "expect": 1800000000010 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null }
+      ]
+    },
+    {
+      "name": "a phone one day behind learns the server's time from its own write",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "tick", "expect": 1800000000000 },
+        { "op": "wall", "value": 1800000000100 },
+        { "op": "ownWrite", "server": 1800086400050, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": 86399950 },
+        { "op": "tick", "expect": 1800086400050 },
+        { "op": "skew", "expect": 86399950 }
+      ]
+    },
+    {
+      "name": "a phone one day ahead is pulled back, and its ticks start again from the server's time",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "tick", "expect": 1800000000000 },
+        { "op": "wall", "value": 1800000000100 },
+        { "op": "ownWrite", "server": 1799913600050, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": -86399950 },
+        { "op": "tick", "expect": 1799913600150 },
+        { "op": "tick", "expect": 1799913600151 },
+        { "op": "skew", "expect": -86399950 }
+      ]
+    },
+    {
+      "name": "other devices' _m: an old one proves nothing, one from the future proves this clock is slow",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "serverTime", "server": 1799996400000, "received": 1800000000000 },
+        { "op": "offset", "expect": 0 },
+        { "op": "serverTime", "server": 1800000600000, "received": 1800000000000 },
+        { "op": "offset", "expect": 600000 },
+        { "op": "tick", "expect": 1800000600000 }
+      ]
+    },
+    {
+      "name": "observe adopts a stamp a little ahead, never one far ahead",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "observe", "stamp": 1800000060000 },
+        { "op": "tick", "expect": 1800000060001 },
+        { "op": "observe", "stamp": 1800086400000 },
+        { "op": "tick", "expect": 1800000060002 },
+        { "op": "observe", "stamp": 1700000000000 },
+        { "op": "tick", "expect": 1800000060003 },
+        { "op": "plausible", "stamp": 1800086400000, "expect": true },
+        { "op": "plausible", "stamp": 1800086400001, "expect": false }
+      ]
+    },
+    {
+      "name": "an edit is stamped after the newest stamp known for its document; historic stamps stay",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "stampFor", "at": 1800000000000, "floor": null, "expect": 1800000000000 },
+        { "op": "stampFor", "at": 1800000000000, "floor": 1799999990000, "expect": 1800000000000 },
+        { "op": "stampFor", "at": 1800000000000, "floor": 1800000000000, "expect": 1800000000001 },
+        { "op": "stampFor", "at": 1800000000000, "floor": 1800086400000, "expect": 1800086400001 },
+        { "op": "stampFor", "at": 1700000000000, "floor": 1800000000000, "expect": 1700000000000 }
+      ]
+    },
+    {
+      "name": "evidence expires after 30 minutes",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "ownWrite", "server": 1800000600050, "sent": 1799999999900, "received": 1800000000000 },
+        { "op": "offset", "expect": 600050 },
+        { "op": "wall", "value": 1800001800000 },
+        { "op": "offset", "expect": 600050 },
+        { "op": "wall", "value": 1800001800001 },
+        { "op": "offset", "expect": 0 }
+      ]
+    },
+    {
+      "name": "a late echo still bounds from below but not from above",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "ownWrite", "server": 1799913600000, "sent": 1799999000000, "received": 1800000000000 },
+        { "op": "offset", "expect": 0 },
+        { "op": "ownWrite", "server": 1800000300000, "sent": 1799999000000, "received": 1800000000000 },
+        { "op": "offset", "expect": 300000 }
+      ]
+    },
+    {
+      "name": "skew under two minutes is not reported",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "ownWrite", "server": 1800000060000, "sent": 1799999999900, "received": 1800000000000 },
+        { "op": "offset", "expect": 60000 },
+        { "op": "skew", "expect": null }
+      ]
+    }
+  ]
+}
