@@ -1,7 +1,7 @@
 // Advanced features: the balance and the packs (Flutter features/plus/plus_screen.dart, app 1.0.13). The app is free;
 // advanced features run on actions, sold as consumable packs through the store in services/packStore.ts. The balance is
 // the server's (getQuota); the app never writes it. "See an example" shows the made-ahead demo (DemoScreen below).
-import { ACTION_PACKS, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
+import { ACTION_PACKS, ActionCosts, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../typography';
@@ -14,11 +14,21 @@ import { radius, space, useTheme } from '../theme';
 export const ADVANCED_TITLE = 'Advanced features';
 const SITE = 'https://recipe-14bb2.web.app';
 
-/** What one action buys (functions/config.js ACTION_COSTS). */
-const ACTION_COSTS: readonly (readonly [string, string])[] = [
+/** What one action buys (functions/config.js ACTION_COSTS). AI economics review (2026-12-02): Adapt and Snap at the
+ * server's current price (getQuota `costs`: Adapt is 2 actions while it runs on Opus, 1 on Sonnet). */
+function snapRow(quota: PacksUiState['quota']): readonly [string, string] {
+  const two = ActionCosts.of(quota, 'scan');
+  const three = ActionCosts.of(quota, 'scan3');
+  const what = 'Read a handwritten recipe card from a photo';
+  return [ActionCosts.words(two), three === two ? what : `${what} (${three} for three photos)`];
+}
+
+const actionCosts = (quota: PacksUiState['quota']): readonly (readonly [string, string])[] => [
   ['1 action', 'Clean up one recipe, simplify its steps, or one small help (swaps, tags, ideas)'],
   ['3 actions', 'Organize 20 recipes (courses, tags and cuisine)'],
-  ['2 actions', 'Read a handwritten recipe card from a photo'],
+  // "2 actions (3 for three photos)": the price in the narrow column, the three-photo price after the words.
+  snapRow(quota),
+  [ActionCosts.words(ActionCosts.of(quota, 'adapt')), 'Adapt a recipe to your preferences'],
 ];
 
 function balanceLine(s: PacksUiState): string {
@@ -97,7 +107,7 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
         <Text style={{ color: t.onSurface, fontWeight: '700', letterSpacing: 0.5, marginTop: space.md }} accessibilityRole="header">
           WHAT AN ACTION BUYS
         </Text>
-        {ACTION_COSTS.map(([cost, what]) => (
+        {actionCosts(s.quota).map(([cost, what]) => (
           <View key={what} style={styles.cost}>
             <Text style={{ color: t.primary, fontWeight: '700', width: 84 }}>{cost}</Text>
             <Text style={{ color: t.onSurface, flex: 1 }}>{what}</Text>

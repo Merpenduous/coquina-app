@@ -40,7 +40,7 @@ import {
   where,
 
 } from '@react-native-firebase/firestore';
-import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+import { getFunctions, httpsCallable } from './callables';
 
 const WRITE_WAIT_MS = 4000;
 const CALL_TIMEOUT_S = 20;
