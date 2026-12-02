@@ -109,6 +109,7 @@ export * from './photo/photoPath';
 export * from './snap/snap';
 export * from './cloud/cloudFakes';
 export * from './data/recipeDatabase';
+export * from './data/sideMigrations';
 export * from './data/syncOutboxWriter';
 export * from './data/repositories';
 export * from './data/filePort';

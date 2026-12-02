@@ -13,6 +13,7 @@ import type { Closeable } from '../cooktogether/cookTogether';
 import { PANTRY_LEVELS, topFraction, type MealSlot, type PantryCategory, type PantryLevel, type PlanKind } from '../model/models';
 import { MEAL_SLOTS } from '../model/plan';
 import type { SqlPort, SqlRow, SqlValue } from './sqlPort';
+import { runSideMigrations, type SideMigrationResult } from './sideMigrations';
 
 // ---------------------------------------------------------------------------------------------- entities
 
@@ -319,7 +320,12 @@ export class RecipeDatabase {
   readonly mealTrains: MealTrainDao;
   readonly syncOutbox: SyncOutboxDao;
 
+  /** What the side-table migrations did when this database was opened (sideMigrations.ts). */
+  readonly sideMigrations: SideMigrationResult;
+
   constructor(readonly sql: SqlPort) {
+    // The side tables first (Room's ten are prepareRoomDatabase's): every DAO below may read them.
+    this.sideMigrations = runSideMigrations(sql);
     this.recipes = new RecipeDao(this);
     this.pantry = new PantryDao(this);
     this.plan = new PlanDao(this);
@@ -555,8 +561,9 @@ export class RecipeDao {
  * The `pantry` table is left exactly as Room's version 6 has it: a new column would fail Room's and Flutter's schema
  * check and lock an older build out of the file, while a table they don't know is ignored by both.
  */
-export const PANTRY_COUNTS_TABLE =
-  'CREATE TABLE IF NOT EXISTS `pantry_counts` (`id` TEXT NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`id`))';
+// Every side table (this one and the ones below) is made by its baseline migration in sideMigrations.ts, which runs
+// before any DAO is built; later changes to them go through that file too.
+export { PANTRY_COUNTS_TABLE } from './sideMigrations';
 
 /**
  * Several containers of one thing (Todd 2026-12-01, "two containers of pepper"): an item with two or more keeps the
@@ -564,8 +571,7 @@ export const PANTRY_COUNTS_TABLE =
  * pantry_counts (Room's `pantry` table keeps its version-6 shape; older builds ignore a table they don't know). One row
  * per item, not per container: nothing reads one container alone, and the list syncs as one field.
  */
-export const PANTRY_CONTAINERS_TABLE =
-  'CREATE TABLE IF NOT EXISTS `pantry_containers` (`id` TEXT NOT NULL, `amounts` TEXT NOT NULL, PRIMARY KEY(`id`))';
+export { PANTRY_CONTAINERS_TABLE } from './sideMigrations';
 
 /**
  * The brand and the package size (Todd 2026-12-01, "Store it properly", "have a field for quantity and another for
@@ -574,11 +580,7 @@ export const PANTRY_CONTAINERS_TABLE =
  * table it doesn't know). One table for both: they are read and written together, and more per-item text can join.
  */
 /** Same text as pantry/familyPantry.ts FAMILY_PANTRY_TABLE (kept here so this file needs no import from pantry/). */
-export const FAMILY_PANTRY_TABLE_SQL =
-  'CREATE TABLE IF NOT EXISTS `family_pantry` (`familyId` TEXT NOT NULL, `id` TEXT NOT NULL, `fields` TEXT NOT NULL, `ts` TEXT NOT NULL, `pending` INTEGER NOT NULL, PRIMARY KEY(`familyId`, `id`))';
-
-export const PANTRY_DETAILS_TABLE =
-  'CREATE TABLE IF NOT EXISTS `pantry_details` (`id` TEXT NOT NULL, `brand` TEXT, `quantity` TEXT, PRIMARY KEY(`id`))';
+export { FAMILY_PANTRY_TABLE_SQL, PANTRY_DETAILS_TABLE } from './sideMigrations';
 
 /** An item's brand and package size (null = none). */
 export interface PantryDetails {
@@ -600,13 +602,8 @@ function amountsFromText(text: string): number[] | null {
 }
 
 export class PantryDao {
-  constructor(private readonly db: RecipeDatabase) {
-    db.sql.exec(PANTRY_COUNTS_TABLE);
-    db.sql.exec(PANTRY_CONTAINERS_TABLE);
-    db.sql.exec(PANTRY_DETAILS_TABLE);
-    // Family pantry (2026-12-01): made here too, so it is there whenever the pantry is (clearAllTables empties it).
-    db.sql.exec(FAMILY_PANTRY_TABLE_SQL);
-  }
+  // pantry_counts, pantry_containers, pantry_details and family_pantry come from their baseline side migrations.
+  constructor(private readonly db: RecipeDatabase) {}
 
   /** id -> brand and package size, for the items that have either. */
   details(): Map<string, PantryDetails> {
@@ -807,12 +804,11 @@ export class CookLogDao {
  * own, `cook_lab`, beside Room's `cook_log`, for the same reason as pantry_counts: a new column would lock an older
  * build out of the file, while a table it doesn't know is ignored.
  */
-export const COOK_LAB_TABLE = 'CREATE TABLE IF NOT EXISTS `cook_lab` (`id` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`id`))';
+export { COOK_LAB_TABLE } from './sideMigrations';
 
 export class CookLabDao {
-  constructor(private readonly db: RecipeDatabase) {
-    db.sql.exec(COOK_LAB_TABLE);
-  }
+  // cook_lab comes from its baseline side migration (sideMigrations.ts).
+  constructor(private readonly db: RecipeDatabase) {}
 
   /** cook id -> its lab JSON. */
   all(): Map<string, string> {
@@ -835,12 +831,11 @@ export class CookLabDao {
  * recipe.db, while a table it doesn't know is ignored. `at` is when the row last changed here. Synced as the recipe's
  * `tidy` field (LocalSyncStore).
  */
-export const RECIPE_TIDY_TABLE = 'CREATE TABLE IF NOT EXISTS `recipe_tidy` (`id` TEXT NOT NULL, `tools` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`id`))';
+export { RECIPE_TIDY_TABLE } from './sideMigrations';
 
 export class RecipeTidyDao {
-  constructor(private readonly db: RecipeDatabase) {
-    db.sql.exec(RECIPE_TIDY_TABLE);
-  }
+  // recipe_tidy comes from its baseline side migration (sideMigrations.ts).
+  constructor(private readonly db: RecipeDatabase) {}
 
   /** recipe id -> its tools JSON. */
   all(): Map<string, string> {

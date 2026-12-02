@@ -16,6 +16,9 @@ Update this file at every milestone. Newest status first.
 - **Server, web and OTA-to-production deploys** run only when Todd presses Run workflow. Never trigger them.
 - **Never uninstall Coquina** on a phone that has it from Play (data lost). `adb install -r` only.
 - **recipe.db stays at user_version 6.** A bump locks older builds out (DatabaseTooNewException).
+  Phone data that Room's ten tables can't hold goes in a **side table**, and every side-table change (new table,
+  column, index or data fix) is a new entry appended to `SIDE_MIGRATIONS` in `packages/core/src/data/sideMigrations.ts`
+  (recorded in the `schema_migrations` table; idempotent, additive, JS only). The rules are at the top of that file.
 - Android builds go through `tools\gradle-locked.ps1` (shared mutex with the Kotlin and Flutter builds).
 - Version: 2.0.0 (1000) and up; Flutter is at 1.0.44 (144).
 
