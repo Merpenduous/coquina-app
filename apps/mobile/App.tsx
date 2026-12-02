@@ -28,7 +28,7 @@ import { setPacksLink } from './src/ui/getActions';
 import { EditRecipeScreen } from './src/ui/screens/EditRecipeScreen';
 import { RecipeScreen } from './src/ui/screens/RecipeScreen';
 import { CleanUpScreen, OrganizeScreen, TidyEverythingScreen } from './src/ui/screens/AiTidyScreens';
-import { DuplicatesScreen, PantryTidyScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
+import { DuplicatesScreen, TidyUpScreen, type TidyTool } from './src/ui/screens/TidyScreens';
 import { LibraryScreen } from './src/ui/screens/LibraryScreen';
 import { FoodCourtScreen } from './src/ui/screens/FoodCourtScreen';
 import { CollectionScreen } from './src/ui/screens/CollectionScreen';
@@ -505,12 +505,10 @@ export default function App() {
           />
         ) : tidy === 'DUPLICATES' ? (
           <DuplicatesScreen data={data} onBack={() => setTidy('HOME')} />
-        ) : tidy === 'PANTRY' ? (
-          <PantryTidyScreen data={data} onBack={() => setTidy('HOME')} />
         ) : tidy === 'ORGANIZE' && cloud !== null && tidyRuns !== null ? (
           <OrganizeScreen vm={tidyRuns.organize} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'EVERYTHING' && cloud !== null && tidyRuns !== null ? (
-          <TidyEverythingScreen vm={tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
+          <TidyEverythingScreen vm={tidyRuns.everything} safety={cloud.safety} preferred={data.settings.simplifyStrength.value} simplifyOn={!AdvancedFeatures.parse(data.settings.advancedOff.value).has('simplify')} pantryData={boxTidy === null ? data : null} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy === 'CLEAN_UP' && cloud !== null && tidyRuns !== null ? (
           <CleanUpScreen vm={tidyRuns.cleanUp} safety={cloud.safety} onBack={() => setTidy('HOME')} onSignIn={openAccount} />
         ) : tidy !== null ? (

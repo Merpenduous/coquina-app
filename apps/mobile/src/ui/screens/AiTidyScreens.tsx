@@ -2,7 +2,18 @@
 // keeps going if the screen is left) -> review -> apply -> undo. The controllers are the app's (cloud.ts tidyRuns), so a
 // run outlives this screen and a killed run comes back as a review. The words are Flutter's.
 import {
+  applyPantryCleanUpOn,
   batchProgressLabel,
+  EverythingPantryWords,
+  everythingPantryStep,
+  everythingPantryStepDue,
+  PantryCleanUpWords,
+  shownPantry,
+  type DataContainer,
+  type EverythingState,
+  type PantryCleanUpApplied,
+  type PantryItem,
+  type UndoResult,
   EverythingPlans,
   EverythingStates,
   MANY_BATCHES_MESSAGE,
@@ -32,13 +43,15 @@ import {
 } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
-import { useStateFlow } from '../hooks';
+import { useObserved, useStateFlow } from '../hooks';
+import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 import { radius, space, useTheme } from '../theme';
-import { undoText } from './TidyScreens';
+import { undoText } from './TidyScreens';
+
 import { Checkbox } from '../faces';
 import { Icon } from '../icons';
 
@@ -430,9 +443,78 @@ const KEEPS_GOING_EVERYTHING =
   'You can leave this screen. It keeps going, and what is done so far is kept even if Coquina is closed. Each part is its own step, so a large box can take a while.';
 const stepsLabel = (n: number): string => (n === 1 ? '1 step' : `${n} steps`);
 
-/** Todd's change (1.0.39): Clean up, Organize and Simplify every new or edited recipe in one go, with one review. */
-export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferred = '', safety = null }: {
+/**
+ * Tidy everything's last step (Todd 2026-12-02: "include pantry in tidy everything"): once the recipe steps are over,
+ * Clean up pantry's preview (the same sheet as Pantry > Clean up pantry) for the pantry on screen, Me or Family, when
+ * it has anything to change; nothing at all when it hasn't. Free, no AI; its own Undo (core tidy/tidyPantry.ts).
+ */
+function EverythingPantryStep({ data, s }: { data: DataContainer; s: EverythingState }) {
+  const t = useTheme();
+  const side = useStateFlow(data.pantryPlaces.place).side;
+  const pantry = data.pantryPlaces.pantryFor(side);
+  const items = useObserved<PantryItem[]>((cb) => pantry.observe(cb), () => pantry.all(), [pantry]);
+  const plan = useMemo(() => everythingPantryStep(items), [items]);
+  const due = everythingPantryStepDue(s);
+  const [open, setOpen] = useState<{ note?: string } | null>(null);
+  const [done, setDone] = useState<{ applied: PantryCleanUpApplied; undone: UndoResult | null } | null>(null);
+  // The preview opens by itself once per run, when the recipe steps are over (not on the first screen).
+  const offered = useRef(false);
+  useEffect(() => {
+    if (s.stage === 'PICK' || s.stage === 'RUNNING') {
+      offered.current = false;
+      if (s.stage === 'RUNNING') setDone(null);
+      return;
+    }
+    if (!due || plan === null || offered.current) return;
+    offered.current = true;
+    setOpen({});
+  }, [s.stage, due, plan]);
+  const apply = (p: Parameters<typeof applyPantryCleanUpOn>[2], off: ReadonlySet<string>): void => {
+    setOpen(null);
+    let r: PantryCleanUpApplied;
+    try {
+      r = applyPantryCleanUpOn(data, shownPantry(data).side, p, off);
+    } catch {
+      setOpen({ note: "Couldn't save that. Try again." });
+      return;
+    }
+    if (r.stale) {
+      setOpen({ note: PantryCleanUpWords.stale });
+      return;
+    }
+    if (r.changes.length > 0) setDone({ applied: r, undone: null });
+  };
+  if (!due || (plan === null && done === null)) return null;
+  const n = plan === null ? 0 : plan.edits.length + plan.merges.length;
+  return (
+    <View style={{ gap: space.sm }}>
+      <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{EverythingPantryWords.heading}</Text>
+      {done !== null && (
+        <>
+          <Note
+            bold={done.undone !== null ? 'Undone.' : PantryCleanUpWords.applied(done.applied.edited + done.applied.merged)}
+            text={done.undone !== null ? undoText(done.undone) : ''}
+          />
+          {done.undone === null && <Button label={EverythingPantryWords.undo} kind="outlined" onPress={() => setDone({ ...done, undone: done.applied.undo() })} />}
+        </>
+      )}
+      {plan !== null && (
+        <>
+          <Text style={{ color: t.onSurface }}>{EverythingPantryWords.line(n)}</Text>
+          <Muted>{EverythingPantryWords.note}</Muted>
+          <Button label={EverythingPantryWords.review} kind={done === null ? 'filled' : 'outlined'} onPress={() => setOpen({})} />
+        </>
+      )}
+      {open !== null && <PantryCleanUpSheet pantry={items} note={open.note} onClose={() => setOpen(null)} onApply={apply} />}
+    </View>
+  );
+}
+
+/** Todd's change (1.0.39): Clean up, Organize and Simplify every new or edited recipe in one go, with one review; then
+ * the pantry (2026-12-02). [pantryData] null: no pantry step (a family or group box's Tidy up). */
+export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferred = '', safety = null, pantryData = null }: {
   vm: TidyEverythingController; onBack: () => void; onSignIn: () => void; simplifyOn: boolean; safety?: Safety | null;
+  pantryData?: DataContainer | null;
   /** The recipe page's remembered Simplify strength ("Remember my preference"): the level picked here to start with. */
   preferred?: string;
 }) {
@@ -510,6 +592,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
       <>
         <Text style={{ color: t.onSurface }}>
           <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
+          {pantryData !== null ? ' Last, it offers the same clean-up for your pantry, free.' : ''}
         </Text>
         {simplifyOn && (
           <>
@@ -624,6 +707,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
   return (
     <Scaffold title="Tidy everything" onBack={leave} footer={footer}>
       {children}
+      {pantryData !== null && <EverythingPantryStep data={pantryData} s={s} />}
     </Scaffold>
   );
 }

@@ -1,38 +1,40 @@
 // Tidy up (Flutter features/tidy tidy_up_screen.dart, local_tidy_screen.dart, local_tidy_controller.dart): the
-// Advanced features (Organize, Clean up; AiTidyScreens.tsx), the free tools that run on this phone (Find duplicates,
-// Tidy pantry) and the recent changes, each with Undo. Tidy everything and Restore missing photos are still to come.
+// Advanced features (Tidy everything, Organize, Clean up; AiTidyScreens.tsx), the free tools that run on this phone
+// (Find duplicates, Tidy pantry) and the recent changes, each with Undo.
+// Tidy pantry (Todd 2026-12-02: "make the app's Tidy up include the full pantry clean-up") opens Clean up pantry, as on
+// the website: the same preview as Pantry > Clean up pantry (PantryCleanUpSheet, core planPantryCleanUp) on the pantry
+// the Pantry tab shows, applied by core tidy/tidyPantry.ts. It used to merge the same item listed twice and nothing else.
 import {
+  applyPantryCleanUpOn,
   DuplicateFinder,
   duplicateGroupKey,
-  pantryMergeKey,
-  PantryTidy,
-  pantryMergeSummary,
   MutableStateFlow,
+  PantryCleanUpWords,
+  shownPantry,
+  TidyUpWords,
   type ApplyResult,
   type BoxTidy,
   type BoxTidyState,
   type DataContainer,
   type DuplicateGroup,
+  type PantryCleanUpApplied,
   type PantryItem,
-  type PantryLevel,
-  type PantryMerge,
+  type TidyUpOption,
   type Recipe,
   type UndoBatch,
   type UndoResult,
 } from '@coquina/core';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useStateFlow } from '../hooks';
+import { useObserved, useStateFlow } from '../hooks';
 import { Text } from '../typography';
 import { BackBar, Button, RecipeTile } from '../components';
 import { radius, space, useTheme } from '../theme';
 
 import { Icon } from '../icons';
-import { Checkbox } from '../faces';
+import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 
-export type TidyTool = 'DUPLICATES' | 'PANTRY' | 'ORGANIZE' | 'CLEAN_UP' | 'EVERYTHING';
-
-const FREE = 'Free, works offline';
+export type TidyTool = 'DUPLICATES' | 'ORGANIZE' | 'CLEAN_UP' | 'EVERYTHING';
 
 /** Flutter tidy_parts.dart undoText. */
 export function undoText(r: UndoResult): string {
@@ -87,6 +89,10 @@ function Option({ title, body, cost, onPress }: { title: string; body: string; c
   );
 }
 
+function WordsOption({ words, onPress }: { words: TidyUpOption; onPress: () => void }) {
+  return <Option title={words.title} body={words.body} cost={words.cost} onPress={onPress} />;
+}
+
 // ------------------------------------------------------------------------------------------------ Tidy up
 
 /** What a shared box's Tidy up has sent back so far. */
@@ -121,6 +127,49 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
     data.tidy.dismiss(ids);
     setVersion(version + 1);
   };
+  // Tidy pantry = Clean up pantry on the pantry the Pantry tab shows (Me or Family). Never on a box: it has no pantry.
+  const shown = useStateFlow(data.pantryPlaces.place).side;
+  const pantry = data.pantryPlaces.pantryFor(shown);
+  const items = useObserved<PantryItem[]>((cb) => pantry.observe(cb), () => pantry.all(), [pantry]);
+  const [cleaning, setCleaning] = useState<{ note?: string } | null>(null);
+  const [cleaned, setCleaned] = useState<{ applied: PantryCleanUpApplied; undone: UndoResult | null } | null>(null);
+  const applyPantry = (plan: Parameters<typeof applyPantryCleanUpOn>[2], off: ReadonlySet<string>): void => {
+    setCleaning(null);
+    let r: PantryCleanUpApplied;
+    try {
+      r = applyPantryCleanUpOn(data, shownPantry(data).side, plan, off);
+    } catch {
+      setCleaning({ note: "Couldn't save that. Try again." });
+      return;
+    }
+    if (r.stale) {
+      setCleaning({ note: PantryCleanUpWords.stale });
+      return;
+    }
+    if (r.changes.length === 0) return;
+    setUndone(null);
+    setCleaned({ applied: r, undone: null });
+    setVersion(version + 1);
+  };
+  const undoPantry = (): void => {
+    if (cleaned === null || cleaned.undone !== null) return;
+    setCleaned({ ...cleaned, undone: cleaned.applied.undo() });
+    setVersion(version + 1);
+  };
+  const tidyPantry = (
+    <>
+      <WordsOption words={TidyUpWords.pantry} onPress={() => setCleaning({})} />
+      {cleaned !== null && (
+        <Card>
+          <Note
+            bold={cleaned.undone !== null ? 'Undone.' : PantryCleanUpWords.applied(cleaned.applied.edited + cleaned.applied.merged)}
+            text={cleaned.undone === null ? '' : undoText(cleaned.undone)}
+          />
+          {cleaned.undone === null && <Button label={PantryCleanUpWords.undo} kind="outlined" onPress={undoPantry} />}
+        </Card>
+      )}
+    </>
+  );
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title={box === null ? 'Tidy up' : `Tidy up ${box.source.name}`} onBack={onBack} />
@@ -150,19 +199,11 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
               Advanced features
             </Text>
-            <Option
-              title="Tidy everything: all three in one"
-              body="Runs Clean up, Organize and Simplify together on every new or edited recipe, in one go, with one review at the end. No need to run them one at a time."
-              cost="Shows the uses before it starts"
-              onPress={() => onOpen('EVERYTHING')}
-            />
-            <Option title="Organize recipes" body="Suggests courses, tags and cuisine." cost="1 advanced feature use for every 20 recipes" onPress={() => onOpen('ORGANIZE')} />
-            <Option
-              title="Clean up recipes"
-              body="Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay."
-              cost="1 advanced feature use per recipe"
-              onPress={() => onOpen('CLEAN_UP')}
-            />
+            <WordsOption words={TidyUpWords.everything(box === null)} onPress={() => onOpen('EVERYTHING')} />
+            <WordsOption words={TidyUpWords.organize} onPress={() => onOpen('ORGANIZE')} />
+            <WordsOption words={TidyUpWords.cleanUp} onPress={() => onOpen('CLEAN_UP')} />
+            {/* Directly below Clean up recipes (Todd 2026-12-02), free: it needs no advanced features. */}
+            {box === null && tidyPantry}
           </>
         )}
         {box === null && (
@@ -170,8 +211,8 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
             <Text style={[styles.heading, { color: t.onSurfaceVariant }]} accessibilityRole="header">
               On this phone
             </Text>
-            <Option title="Find duplicates" body="Finds copies of the same recipe and merges them." cost={FREE} onPress={() => onOpen('DUPLICATES')} />
-            <Option title="Tidy pantry" body="Merges the same item listed twice, like Egg and Eggs." cost={FREE} onPress={() => onOpen('PANTRY')} />
+            {!(advanced && boxReady) && tidyPantry}
+            <WordsOption words={TidyUpWords.duplicates} onPress={() => onOpen('DUPLICATES')} />
           </>
         )}
         {undone !== null && <Note bold="Undone." text={undoText(undone)} />}
@@ -204,6 +245,9 @@ export function TidyUpScreen({ data, onBack, onOpen, advanced, box = null }: { d
           </>
         )}
       </ScrollView>
+      {box === null && cleaning !== null && (
+        <PantryCleanUpSheet pantry={items} note={cleaning.note} onClose={() => setCleaning(null)} onApply={applyPantry} />
+      )}
     </View>
   );
 }
@@ -323,77 +367,6 @@ export function DuplicatesScreen({ data, onBack }: { data: DataContainer; onBack
           );
         })}
       </ScrollView>
-    </View>
-  );
-}
-
-// ------------------------------------------------------------------------------------------------ Tidy pantry
-
-const LEVEL_WORDS: Record<PantryLevel, string> = { FULL: 'full', HALF: 'half', LOW: 'low', OUT: 'out' };
-// The brand and size (2026-12-01) with the note, so two rows of one thing can be told apart.
-const line = (i: PantryItem): string =>
-  `${i.name} (${[LEVEL_WORDS[i.level], ...[i.brand, i.quantity, i.note].filter((x): x is string => x !== null && x.trim() !== '')].join(', ')})`;
-
-export function PantryTidyScreen({ data, onBack }: { data: DataContainer; onBack: () => void }) {
-  const t = useTheme();
-  const [version, setVersion] = useState(0);
-  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
-  const [last, setLast] = useState<LastAction | null>(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const merges = useMemo((): PantryMerge[] => PantryTidy.merges(data.pantry.all()), [data, version]);
-  const n = merges.filter((m) => !unticked.has(pantryMergeKey(m))).length;
-  const merge = (): void => {
-    if (n === 0) return;
-    const r = data.tidy.mergePantry(merges.filter((m) => !unticked.has(pantryMergeKey(m))));
-    setLast({ text: r.changed === 1 ? 'Merged 1 item.' : `Merged ${r.changed} items.`, result: r, undone: null, moreBatchIds: [] });
-    setVersion(version + 1);
-  };
-  const undo = (): void => {
-    if (last === null || last.result.batchId === null) return;
-    setLast({ ...last, undone: data.tidy.undo(last.result.batchId) });
-    setVersion(version + 1);
-  };
-  return (
-    <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Tidy pantry" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.body}>
-        {last !== null && <AppliedCard last={last} onUndo={undo} />}
-        <Text style={{ color: t.onSurface }}>
-          {merges.length === 0 ? 'Nothing listed twice.' : 'These look like the same thing. Different kinds, like smoked and sweet paprika, stay apart.'}
-        </Text>
-        {merges.map((m) => {
-          const key = pantryMergeKey(m);
-          const on = !unticked.has(key);
-          return (
-            <Pressable
-              key={key}
-              onPress={() => {
-                const next = new Set(unticked);
-                if (on) next.add(key);
-                else next.delete(key);
-                setUnticked(next);
-              }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              style={[styles.card, styles.pick, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}
-            >
-              <Checkbox checked={on} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: t.onSurface, fontWeight: '700' }}>{pantryMergeSummary(m)}</Text>
-                <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Now</Text>
-                <Text style={{ color: t.onSurfaceVariant }}>{m.items.map(line).join(' + ')}</Text>
-                <Text style={{ color: t.primary, fontSize: 12 }}>After</Text>
-                <Text style={{ color: t.onSurface }}>{line(m.merged)}</Text>
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-      {merges.length > 0 && (
-        <View style={styles.footer}>
-          <Button label={n === 1 ? 'Merge 1 item' : `Merge ${n} items`} onPress={merge} />
-        </View>
-      )}
     </View>
   );
 }
