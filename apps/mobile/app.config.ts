@@ -14,9 +14,11 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const IOS_DOCUMENT_TYPES = JSON.parse(readFileSync('./ios-document-types.json', 'utf8')) as Record<string, unknown>;
 /** The Share Extension (targets/share) and the app share this App Group, as in the Flutter app's entitlements. */
 const APP_GROUP = 'group.digital.bluegrass.coquina';
-const HANDS_FREE_MIC = 'Hands-free Cook mode listens for "next step", "step 3" or "read step 2" while you cook.';
+// The one microphone text (iOS NSMicrophoneUsageDescription, also given to expo-camera and expo-image-picker so they
+// don't overwrite it): hands-free Cook mode, saying a scanned item's name, and recording your own scan beep.
+const HANDS_FREE_MIC = "Coquina uses the microphone only for hands-free Cook mode, for saying a pantry item's name when you scan it, and for recording your own scan beep.";
 const VERSION = '2.0.0';
-const BUILD = 1011;
+const BUILD = 1012;
 
 // APP_VARIANT=development -> the .dev app (installs beside the store app, never replaces it).
 const isDev = process.env.APP_VARIANT === 'development';
@@ -95,7 +97,7 @@ export default ({ config }: ConfigContext): ExpoConfig => withPlainNavBar(withOp
       'com.apple.security.application-groups': [APP_GROUP],
       'aps-environment': 'production',
     },
-    // Hands-free Cook mode (modules/coquina-voice; the Flutter app's own words), "Open in" and push.
+    // The mic (modules/coquina-voice: hands-free Cook mode, the scanner's mic and own beep), "Open in" and push.
     infoPlist: {
       NSMicrophoneUsageDescription: HANDS_FREE_MIC,
       ...IOS_DOCUMENT_TYPES,
