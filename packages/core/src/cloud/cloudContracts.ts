@@ -245,12 +245,12 @@ export const AiQuotas = {
  * gave the use back; givenBack (1.0.38) = recipes a batch Clean up left unchanged. LimitReached.outOfActions (1.0.13) =
  * the ledger refused. Error.reason/detail (1.0.22) = the server's refusal reason ('notAdaptable', 'consent', ...). */
 export type AiResult =
-  | { readonly kind: 'Ok'; readonly text: string; readonly remaining: number | null; readonly counted: boolean; readonly givenBack: number; readonly brand?: string }
+  | { readonly kind: 'Ok'; readonly text: string; readonly remaining: number | null; readonly counted: boolean; readonly givenBack: number; readonly brand?: string; readonly category?: string }
   | { readonly kind: 'LimitReached'; readonly message: string; readonly resetsOn: LocalDate | null; readonly outOfActions: boolean }
   | { readonly kind: 'Error'; readonly message: string; readonly reason: string | null; readonly detail: string | null };
 
 export const AiResults = {
-  ok: (text: string, remaining: number | null, f: { counted?: boolean; givenBack?: number; brand?: string } = {}): AiResult => ({
+  ok: (text: string, remaining: number | null, f: { counted?: boolean; givenBack?: number; brand?: string; category?: string } = {}): AiResult => ({
     kind: 'Ok',
     text,
     remaining,
@@ -258,6 +258,8 @@ export const AiResults = {
     givenBack: f.givenBack ?? 0,
     // The `label` kind's brand (the server sends it beside `text`); left out when there is none, as an older server.
     ...(f.brand !== undefined && f.brand !== '' ? { brand: f.brand } : {}),
+    // The label read's pantry category (Todd 2026-12-01); "" (unsure) and an older server leave it out.
+    ...(f.category !== undefined && f.category !== '' ? { category: f.category } : {}),
   }),
   limitReached: (message: string, resetsOn: LocalDate | null, outOfActions = false): AiResult => ({ kind: 'LimitReached', message, resetsOn, outOfActions }),
   error: (message: string, f: { reason?: string | null; detail?: string | null } = {}): AiResult => ({

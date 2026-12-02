@@ -20,7 +20,7 @@ import {
   type Recipe,
 } from '../model/models';
 import { PantryDraw } from './draw';
-import { PantryLogic } from './logic';
+import { PantryLogic, SpiceStarter } from './logic';
 import { PantryPackage } from './package';
 import { WhatCanIMake, type PantryMatch } from './whatCanIMake';
 
@@ -209,3 +209,35 @@ export class WhatCanIMakeRunner {
     this.run++;
   }
 }
+
+/** One proposed move from "Fix categories". */
+export interface CategoryMove {
+  readonly item: PantryItem;
+  readonly from: PantryCategory;
+  readonly to: PantryCategory;
+}
+
+/**
+ * "Fix categories". Todd (2026-12-01): "will tidy up put things in the right category?" The improved guess for every
+ * item, proposed only where the item is still on the shelf the OLD guess put it on (so it was auto-placed and the
+ * guesser has changed its mind). An item the person moved by hand is on some other shelf and is never proposed.
+ */
+export function proposedCategoryMoves(pantry: readonly PantryItem[]): CategoryMove[] {
+  const moves: CategoryMove[] = [];
+  for (const item of pantry) {
+    const to = SpiceStarter.categoryOf(item.name);
+    if (to !== item.category && item.category === SpiceStarter.legacyCategoryOf(item.name)) moves.push({ item, from: item.category, to });
+  }
+  return moves;
+}
+
+/** The moves' words, in the app and on the web. */
+export const FixCategoriesWords = {
+  menu: 'Fix categories',
+  title: (n: number): string => `Move ${n} item${n === 1 ? '' : 's'}?`,
+  none: 'Everything looks right.',
+  line: (m: CategoryMove): string => `${m.item.name}: ${pantryCategoryLabel(m.from)} \u2192 ${pantryCategoryLabel(m.to)}`,
+  move: 'Move',
+  cancel: 'Cancel',
+  done: (n: number): string => `Moved ${n} item${n === 1 ? '' : 's'}.`,
+};
