@@ -2,7 +2,7 @@
 // Dart JVM-probe checks), recipe_filters_test.dart, library_filters_test.dart and library_sort_test.dart. The protein
 // test's JSON round trip is left out until Recipe JSON writing is ported (sync).
 import { beforeEach, describe, expect, test } from 'vitest';
-import { copyRecipe, recipe, type Recipe } from '../../src/model/models';
+import { copyRecipe, recipe, type Course, type Recipe } from '../../src/model/models';
 import { ingredient, step } from '../../src/model/units';
 import { IngredientParser } from '../../src/parse/parsing';
 import { DietTags, SearchText } from '../../src/search/dietTags';
@@ -432,3 +432,29 @@ const FOLD_CASES: readonly [string, string][] = [
   ['ǅungla', 'ǆungla'], ['ĲSSEL', 'ĳssel'], ['Ꝺ', 'ꝺ'], ['Ⴀ', 'ⴀ'], ['ǉ', 'ǉ'],
   ['ẞß', 'ssss'], ['ΐ', 'ι'], ['ﬃ', 'ﬃ'], ['Ꮳ', 'ꮳ'], ['ꭰ', 'ꭰ'],
 ];
+
+// Todd (2026-12-01): "when I hit the filter and 'lunch' it doesn't find anything". URL and file imports write the site's
+// category ("Lunch", "Lunch Recipes", "dinner ideas") into the tags and leave courses empty, so the Course chips found nothing.
+describe('Course filter finds recipes whose course is only a tag', () => {
+  const r = (id: string, tags: string[], courses: Course[] = []): Recipe => recipe(id, id, { tags, courses });
+  const books = [
+    r('wrap', ['Lunch', 'Quick']),
+    r('sandwich', ['lunch recipes']),
+    r('lunches', ['LUNCHES']),
+    r('stored', [], ['LUNCH']),
+    r('eggs', ['Brunch']),
+    r('toast', ['Breakfast Ideas']),
+    r('roast', ['Supper', 'Main Dish']),
+    r('dip', ['Appetizers']),
+    r('cookie', ['Snack']),
+    r('party', ['Dinner Party']),
+    r('swap', ['Breakfast for Dinner']),
+    r('plain', ['Italian']),
+  ];
+  const found = (c: Course): string[] => finder.find(books, q({ filters: [RecipeFilters.byCourse(c)] })).visible.map((x) => x.id);
+
+  test('Lunch', () => expect(found('LUNCH')).toEqual(['wrap', 'sandwich', 'lunches', 'stored']));
+  test('Breakfast', () => expect(found('BREAKFAST')).toEqual(['eggs', 'toast']));
+  test('Dinner', () => expect(found('DINNER')).toEqual(['roast']));
+  test('Snacks', () => expect(found('SNACKS')).toEqual(['dip', 'cookie']));
+});
