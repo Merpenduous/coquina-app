@@ -35,6 +35,11 @@ export function copyOptions(here: CopyHere, familyActive: boolean, groups: reado
 }
 
 const NO_GROUPS = new MutableStateFlow<readonly Group[]>([]);
+
+/** The classes [list] the signed-in person may copy into: the ones they teach (Groups.canAdd). */
+export function classesICanAddTo(list: readonly Group[], groups: GroupsRepository | null): Group[] {
+  return groups === null ? [] : list.filter((g) => groups.canAddTo(g.id));
+}
 const NOT_ACTIVE = new MutableStateFlow(false);
 
 /** The destinations, live (groups joined or left, family joined or left). */
@@ -42,7 +47,8 @@ export function useCopyOptions(here: CopyHere, familyBox: FamilyBox | null, grou
   const list = useStateFlow(groups?.groups ?? NO_GROUPS);
   const active = useStateFlow(familyBox?.active ?? NOT_ACTIVE);
   const friends = useStateFlow(friendGroupsNow);
-  return copyOptions(here, active, list, friends);
+  // A Cooking Class only for its teacher (Todd, 2026-12-02: adding to a class is teacher only).
+  return copyOptions(here, active, classesICanAddTo(list, groups), friends);
 }
 
 export function familyOutcomeText(o: AddOutcome, where = 'the family box'): string {

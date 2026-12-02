@@ -327,7 +327,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
     const startup = (): void => (onSetStartupBox?.(g.id), go());
     Alert.alert(
       `Welcome to ${g.name}!`,
-      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. To add yours, open the group and use Share recipes.` +
+      `You're in. Its recipes are in Recipes under ${g.name}, and you can vote on them there. The teacher adds them; copy any you like to My box.` +
         (onSetStartupBox !== undefined ? `\n\nOpen Coquina on ${g.name}'s recipes every time it starts? You can change this in Settings > Recipe box on startup.` : ''),
       onSetStartupBox !== undefined
         ? [{ text: 'Not now', style: 'cancel', onPress: go }, { text: 'Yes, on startup', onPress: startup }]
@@ -610,7 +610,9 @@ export function GroupDetailScreen({
       </View>
     );
   }
-  if (sharing) return <ShareRecipesScreen groups={groups} data={data} group={g} shared={recipes} onBack={() => setSharing(false)} onDone={(m) => (setSharing(false), setMessage(m))} />;
+  // Only the class's teacher adds recipes (Todd, 2026-12-02); a Make owner hands that on.
+  const teacher = Groups.canAdd(g, user.uid);
+  if (sharing && teacher) return <ShareRecipesScreen groups={groups} data={data} group={g} shared={recipes} onBack={() => setSharing(false)} onDone={(m) => (setSharing(false), setMessage(m))} />;
 
   const owner = Groups.isOwner(g, user.uid);
   const valid = Groups.inviteValid(g, Date.now());
@@ -631,12 +633,12 @@ export function GroupDetailScreen({
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {g !== null && top?.(g)}
         {message !== null && <Note text={message} />}
-        <Button label="Share recipes" onPress={() => setSharing(true)} />
+        {teacher ? <Button label="Share recipes" onPress={() => setSharing(true)} /> : <Text style={{ color: t.onSurfaceVariant }}>{Groups.TEACHER_ONLY}</Text>}
         {/* Groups make cookbooks too (Todd, 2026-12-01): anyone in the group, from every shared recipe or one tag. */}
         {recipes.length > 0 && <Button label={GROUP_COOKBOOK_LABEL} kind="outlined" onPress={() => setCookbook(true)} />}
         {cookbook && <CookbookDialog group={groupRecipesCookbook(recipes.map((r) => r.recipe), g.name)} onClose={() => setCookbook(false)} />}
         {recipes.length === 0 ? (
-          <Text style={{ color: t.onSurfaceVariant }}>No recipes shared yet. Tap Share recipes to add some of yours.</Text>
+          <Text style={{ color: t.onSurfaceVariant }}>{teacher ? 'No recipes shared yet. Tap Share recipes to add some of yours.' : 'No recipes yet.'}</Text>
         ) : (
           recipes.map((r) => (
             <Pressable key={r.recipe.id} onPress={() => onOpenRecipe(r.recipe.id)} accessibilityRole="button" style={styles.recipeRow}>
