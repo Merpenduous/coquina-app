@@ -132,7 +132,7 @@ export interface Cloud {
   readonly friendGroups: FriendGroupsService;
   /** Your own stars, face, heart and notes on family and group recipes (users/{uid}/sharedMarks). */
   readonly sharedMarks: SharedMarks;
-  /** Food "Court" (2026-12-01): your votes on shared recipes, 15 a day (users/{uid}/foodCourt). */
+  /** Food "Court" (2026-12-01): your thumbs up or down on recipes, about 15 a round (users/{uid}/foodCourt). */
   readonly foodCourt: FoodCourt;
   /** Todd's change (1.0.37): this phone's push address for family grocery notifications. */
   readonly familyNotify: FamilyNotifyDevices;

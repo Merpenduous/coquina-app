@@ -1,11 +1,14 @@
-// Rate (Todd, 2026-12-01; first built as Food "Court"): short summaries of recipes, one at a time; swipe up if it sounds
-// good, down if not; 15 votes a day each. The cards are "the next 15 things that don't have a star rating" in the box
-// showing on the Recipes tab (My box, the family box or a group's), in that tab's order.
+// Rate (Todd, 2026-12-01; first built as Food "Court"): short summaries of recipes, one at a time; thumbs up if it sounds
+// good, thumbs down if not. The cards are "the next 15 things that don't have a star rating" in the box showing on the
+// Recipes tab (My box, the family box or a group's), in that tab's order.
+// Todd (2026-12-01): "drop swipes, and go thumbs up, thumbs down only... don't put a hard limit of 15... just something
+// around there." So a round is about 15 (FoodCourtRound below), with "Rate a few more" after it; no daily limit here
+// (the server rule keeps only a generous anti-abuse ceiling).
 //
 // What a vote records:
 // - Every vote: users/{uid}/foodCourt/{yyyy-mm-dd}.votes.{cardKey} = 'up' | 'down' (the person's own folder, which
 //   the existing users/{uid} rule lets only them read and write). That day's doc is the day's count, so two phones of
-//   the same person share the 15 (writes merge, one field per card), and a judged card stays out of the deck.
+//   the same person share the day (writes merge, one field per card), and a judged card stays out of the deck.
 // - Up, in a family: also the family's existing "Sounds good" vote (FamilyService.wish, one per person per recipe).
 //   The app does that part; this file only keeps the verdicts.
 //
@@ -20,8 +23,10 @@ import { LocalDate } from '../kotlin/time';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { Recipe } from '../model/models';
 
-/** Todd: "limited to 15 votes a day per person". */
-export const FOOD_COURT_DAILY_VOTES = 15;
+/** Todd (2026-12-01): "don't put a hard limit of 15... just something around there". About this many per round. */
+export const FOOD_COURT_ROUND_SIZE = 15;
+/** When this few or fewer are left once a round reaches its size, the round carries on to finish them (so 15 to 18). */
+export const FOOD_COURT_ROUND_TAIL = 3;
 /** How far back a verdict keeps a card out of the deck (a recipe judged longer ago than this gets another look). */
 export const FOOD_COURT_MEMORY_DAYS = 90;
 
@@ -48,13 +53,6 @@ export interface CourtCard {
 export interface CourtDay {
   readonly day: string;
   readonly votes: ReadonlyMap<string, Verdict>;
-}
-
-export class FoodCourtLimitError extends Error {
-  constructor() {
-    super(`That's your ${FOOD_COURT_DAILY_VOTES} votes for today. Come back tomorrow for more.`);
-    this.name = 'FoodCourtLimitError';
-  }
 }
 
 const minutesOf = (r: Recipe): number | null => {
@@ -120,18 +118,23 @@ export const FoodCourtCards = {
     return rest > 0 ? `${line} and ${rest} more` : line;
   },
 
-  /** The next ones to rate, in the order given: no star rating, not voted on lately, one per key, at most `limit`. */
-  deck(cards: readonly CourtCard[], judged: ReadonlySet<string>, limit: number): CourtCard[] {
+  /** The ones to rate, in the order given: no star rating, not voted on lately, one per key. */
+  deck(cards: readonly CourtCard[], judged: ReadonlySet<string>): CourtCard[] {
     const out: CourtCard[] = [];
     const seen = new Set<string>();
     for (const c of cards) {
-      if (out.length >= limit) break;
       if (c.recipe.rating !== null || judged.has(c.key) || seen.has(c.key)) continue;
       seen.add(c.key);
       out.push(c);
     }
     return out;
   },
+};
+
+/** Todd (2026-12-01): about 15 a round, not a hard 15. */
+export const FoodCourtRound = {
+  /** Whether this round is over: `done` rated so far, `remaining` still in the deck. 15 done ends it, unless only a few (3) are left, which it finishes. */
+  over: (done: number, remaining: number): boolean => remaining <= 0 || (done >= FOOD_COURT_ROUND_SIZE && remaining > FOOD_COURT_ROUND_TAIL),
 };
 
 export const CourtDays = {
@@ -150,13 +153,6 @@ export const CourtDays = {
     }
     return { day: id, votes };
   },
-
-  votesOn(days: readonly CourtDay[], epochDay: number): number {
-    const id = CourtDays.idOf(epochDay);
-    return days.find((d) => d.day === id)?.votes.size ?? 0;
-  },
-
-  left: (days: readonly CourtDay[], epochDay: number): number => Math.max(0, FOOD_COURT_DAILY_VOTES - CourtDays.votesOn(days, epochDay)),
 
   judged(days: readonly CourtDay[], epochDay: number): Set<string> {
     const since = CourtDays.sinceId(epochDay);
@@ -183,7 +179,7 @@ export interface FoodCourtRemote {
   put(uid: string, dayId: string, key: string, verdict: Verdict | null): Promise<void>;
 }
 
-/** The person's verdicts, listened to only while the Food court is open. */
+/** The person's verdicts, listened to only while Rate is open. */
 export class FoodCourt {
   private readonly daysFlow = new MutableStateFlow<readonly CourtDay[]>([]);
   private readonly loadedFlow = new MutableStateFlow(false);
@@ -247,25 +243,17 @@ export class FoodCourt {
     };
   }
 
-  /** Votes left today. */
-  left(): number {
-    return CourtDays.left(this.daysFlow.value, this.today());
-  }
-
-  /** The next ones to rate out of these cards: as many as today's votes left (Todd: "the next 15"). */
+  /** The ones to rate out of these cards (the screen deals about 15 at a time). */
   deck(cards: readonly CourtCard[]): CourtCard[] {
-    const day = this.today();
-    return FoodCourtCards.deck(cards, CourtDays.judged(this.daysFlow.value, day), CourtDays.left(this.daysFlow.value, day));
+    return FoodCourtCards.deck(cards, CourtDays.judged(this.daysFlow.value, this.today()));
   }
 
-  /** Records a vote: shown at once, saved in the background. Throws FoodCourtLimitError past today's 15. */
+  /** Records a vote: shown at once, saved in the background. */
   vote(key: string, verdict: Verdict): { day: string; saved: Promise<void> } {
     const uid = this.listening;
     if (uid === null) throw new Error('Sign in to rate recipes.');
     const day = this.today();
     const id = CourtDays.idOf(day);
-    const votes = this.daysFlow.value.find((d) => d.day === id)?.votes;
-    if (votes?.has(key) !== true && CourtDays.left(this.daysFlow.value, day) <= 0) throw new FoodCourtLimitError();
     this.daysFlow.value = CourtDays.with(this.daysFlow.value, id, key, verdict);
     return { day: id, saved: this.remote.put(uid, id, key, verdict) };
   }
