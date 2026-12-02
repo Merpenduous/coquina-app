@@ -33,6 +33,7 @@ import type { SettingsStore } from '../settings/settingsStore';
 import { FieldMerge, StampedDocs, type StampedDoc } from '../sync/fieldMerge';
 import type { ListenHandle, RemoteDoc, SyncRemote } from '../sync/syncSupport';
 import { reconciled } from './draw';
+import { PantryTidy } from '../tidy/pantryTidy';
 
 const TABLE = 'family_pantry';
 
@@ -462,6 +463,21 @@ export const FamilyPantryWords = {
   copied(n: number): string {
     return n === 0 ? 'The family pantry already had everything in yours.' : `Copied ${n === 1 ? '1 item' : `${n} items`} to the family pantry.`;
   },
+  // Todd (2026-12-02): "Move my pantry to the family pantry" (the whole pantry, with a confirm saying how many).
+  moveAllMenu: 'Move my pantry to the family pantry',
+  moveAllTitle: 'Move your pantry to the family pantry?',
+  moveAllConfirm(n: number, combined: number): string {
+    const all = n === 1 ? 'The 1 item in your pantry goes' : `All ${n} items in your pantry go`;
+    const join = combined === 0 ? '' : combined === 1 ? ' 1 the family pantry already has is combined with its own.' : ` ${combined} the family pantry already has are combined with its own.`;
+    return `${all} into the family pantry, where everyone in the family sees them.${join} Nothing is lost, and your own pantry is left empty.`;
+  },
+  moveAllButton: 'Move',
+  movedAll(n: number): string {
+    return `Moved ${n === 1 ? '1 item' : `${n} items`} to the family pantry.`;
+  },
+  moveSelected(n: number): string {
+    return `Move ${n} to the family pantry`;
+  },
 } as const;
 
 // ------------------------------------------------------------------ moving between the two pantries
@@ -471,6 +487,14 @@ export interface PantryMove {
   readonly moved: PantryItem;
   /** What it became in the other pantry (null: that pantry already had it, so nothing was added). */
   readonly placed: PantryItem | null;
+}
+
+/** A whole pantry (or the picked items) moved into the other one: what left, what was added there, and what there was
+ * combined with an item that moved (as it was before, for Undo). */
+export interface PantryMoveAll {
+  readonly moved: readonly PantryItem[];
+  readonly placed: readonly PantryItem[];
+  readonly combined: readonly { readonly before: PantryItem; readonly after: PantryItem }[];
 }
 
 export const PantryMoves = {
@@ -501,6 +525,51 @@ export const PantryMoves = {
       out.push(copy);
     }
     return out;
+  },
+
+  /** Pure: what moving [items] into [to] does. An item the other pantry already has (the add dialog's duplicate check)
+   * is combined with it as Tidy pantry combines duplicates (core tidy/pantryTidy.ts: counts add up, containers each
+   * keep their amount, notes, brand and size kept): that item keeps its id there, so it is one edit; anything else is
+   * added with a new id. Nothing is lost. */
+  planMoveAll(items: readonly PantryItem[], to: readonly PantryItem[]): PantryMoveAll {
+    const there = [...to];
+    const placed: PantryItem[] = [];
+    const firstBefore = new Map<string, PantryItem>();
+    const after = new Map<string, PantryItem>();
+    for (const it of items) {
+      const dup = pantryDuplicateOf(there, it.name, it.category);
+      const m = dup === null ? null : PantryTidy.merges([dup, it]).find((x) => x.items.some((y) => y.id === dup.id) && x.items.some((y) => y.id === it.id));
+      if (dup !== null && m !== undefined && m !== null) {
+        const next: PantryItem = { ...m.merged, id: dup.id };
+        if (!firstBefore.has(dup.id) && !placed.some((p) => p.id === dup.id)) firstBefore.set(dup.id, dup);
+        there.splice(there.indexOf(dup), 1, next);
+        const i = placed.findIndex((p) => p.id === dup.id);
+        if (i >= 0) placed[i] = next;
+        else after.set(dup.id, next);
+        continue;
+      }
+      const fresh = { ...it, id: newId() };
+      there.push(fresh);
+      placed.push(fresh);
+    }
+    const combined = [...after.entries()].map(([id, a]) => ({ before: firstBefore.get(id)!, after: a }));
+    return { moved: [...items], placed, combined };
+  },
+
+  /** Moves [items] (default: all of [from]) into [to] (planMoveAll), then takes them out of [from]. */
+  moveAll(from: PantryRepository, to: PantryRepository, items: readonly PantryItem[] = from.all()): PantryMoveAll {
+    const plan = PantryMoves.planMoveAll(items, to.all());
+    const writes = [...plan.placed, ...plan.combined.map((c) => c.after)];
+    if (writes.length > 0) to.upsert(writes);
+    for (const it of plan.moved) from.delete(it.id);
+    return plan;
+  },
+
+  /** Undo of moveAll: what was added there goes, what was combined there is as it was, and the items are back. */
+  undoAll(from: PantryRepository, to: PantryRepository, m: PantryMoveAll): void {
+    for (const p of m.placed) to.delete(p.id);
+    if (m.combined.length > 0) to.upsert(m.combined.map((c) => c.before));
+    if (m.moved.length > 0) from.upsert([...m.moved]);
   },
 
   /** "Copy my pantry to Family": copies (new ids) of everything the family pantry doesn't have. Returns how many. */
