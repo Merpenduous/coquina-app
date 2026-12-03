@@ -5,7 +5,8 @@
 // settings/experience.ts. The same preset list is the first-start question (WelcomeScreen).
 import { AdvancedFeatures, Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS, PartnerLinkWords, type DataContainer, type ExperienceFeature, type ExperiencePreset } from '@coquina/core';
 import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { BackBar } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';

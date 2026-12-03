@@ -14,6 +14,7 @@ import { BackBar, Button } from '../components';
 import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
 import { useImmersive } from '../shellBar';
+import { cookingNow } from '../cookingNow';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 import { EaseRow, easeWord } from '../faces';
@@ -34,7 +35,7 @@ export interface CookTogetherHooks {
 }
 
 
-export function CookScreen({ data, recipe, factor, onDone, together, original = false }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean }) {
+export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = 0 }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back from the timer chip: the step its timer was started on (ui/cookingNow.ts). */ startAt?: number }) {
   const t = useTheme();
   // Full screen: the shell's tab bar steps aside (Cook together's cooking along is this screen too).
   useImmersive(together !== undefined ? 'cookTogether' : 'cook');
@@ -42,7 +43,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   const textPercent = useStateFlow(data.settings.readingTextPercent);
   const steps = original ? recipe.steps : recipe.simplifiedSteps ?? recipe.steps;
   // 0..n-1 are the steps; n is the "You made it!" page (Flutter's last pager page).
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Math.max(0, Math.min(startAt, steps.length - 1)));
   const [ease, setEase] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -103,6 +104,8 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       notificationPermission.request().then(() => redraw((n) => n + 1), () => {});
     }
     const result = timerManager.start(f.label, f.seconds, { pendingKey: key, stepNumber: index + 1 });
+    // Left running when Cook mode closes: the recipe page and the tab bar show it (ui/cookingNow.ts, TimerChip).
+    if (together === undefined) cookingNow.value = { recipeId: recipe.id, title: recipe.title, step: index, own: data.recipes.get(recipe.id) !== null };
     setHighlight(result.timer.id);
     setTimeout(() => setHighlight((h) => (h === result.timer.id ? null : h)), 2500);
     if (result.alreadyRunning) ToastAndroid.show(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, ToastAndroid.SHORT);

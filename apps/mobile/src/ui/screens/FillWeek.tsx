@@ -39,7 +39,8 @@ import {
   SOUNDS_GOOD_ANYONE,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';

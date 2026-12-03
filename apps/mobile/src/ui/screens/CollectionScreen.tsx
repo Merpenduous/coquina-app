@@ -175,13 +175,16 @@ function TimeMachinePane({ recipes, cooks, onOpen }: { recipes: readonly Recipe[
   ];
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      {/* Bug hunt 2026-12-02: two horizontal ScrollViews in this column took a share of its height each (a ScrollView
+          grows by default), so the chips stretched into ovals about 400 px tall and "Not made in 5 years" ran off the
+          edge. The four kinds wrap; the years scroll sideways at their own height. */}
+      <View style={styles.wrapChips}>
         {kinds.map(([k, label]) => (
           <Chip key={k} label={label} selected={kind === k} onPress={() => setKind(k)} />
         ))}
-      </ScrollView>
-      {kind !== 'notMade' && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      </View>
+      {kind !== 'notMade' && years.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
           {years.map((y) => (
             <Chip key={y} label={String(y)} selected={y === shownYear} onPress={() => setYear(y)} />
           ))}
@@ -226,7 +229,9 @@ const styles = StyleSheet.create({
   barLabel: { flexDirection: 'row', alignItems: 'center', marginTop: space.xs },
   track: { height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 4 },
   fill: { height: 8, borderRadius: 4 },
-  chips: { gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
+  chips: { gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs, alignItems: 'center' },
+  chipScroll: { flexGrow: 0, flexShrink: 0 },
+  wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   shareButton: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: space.md },
 });

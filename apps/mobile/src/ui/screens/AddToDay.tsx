@@ -8,7 +8,8 @@
 // recipe tile on the Recipes tab or on the recipe page's photo and title, and the Plan tab's hold menu.
 import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';

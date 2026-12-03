@@ -7,9 +7,10 @@ import { AdvancedFeatures, Experience, EXPERIENCE_PRESETS, Mealtime, MutableStat
 const NO_BLOCKED = new MutableStateFlow<ReadonlyMap<string, string>>(new Map());
 import type { Cloud } from '../../services/cloud';
 import { versionLine } from '../../services/runningVersion';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as Updates from 'expo-updates';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { AppleSignInButton } from '../AppleSignInButton';
@@ -106,6 +107,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [reviewer, setReviewer] = useState(false);
+  const versionTaps = useRef(0);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   /** Settings > Family; opened at once by a family invite link. */
@@ -170,33 +172,6 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
             {busy ? (<ActivityIndicator color={t.primary} />) : (<><AppleSignInButton auth={auth} onPress={() => void run(() => auth.signInWithApple(null))} /><Button label="Sign in with Google" onPress={() => void run(() => auth.signInWithGoogle(null))} /></>)}
             {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
             {problem !== null && message === null && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Last try: {problem}</Text>}
-            <Pressable onPress={() => setReviewer(!reviewer)} accessibilityRole="button">
-              <Text style={{ color: t.primary }}>{reviewer ? 'Hide reviewer sign-in' : 'Reviewer sign-in'}</Text>
-            </Pressable>
-            {reviewer && (
-              <View style={{ gap: space.sm }}>
-                <TextInput
-                  value={email}
-                  onChangeText={setEmail}
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  placeholder="Email"
-                  placeholderTextColor={t.onSurfaceVariant}
-                  style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
-                />
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  autoComplete="password"
-                  placeholder="Password"
-                  placeholderTextColor={t.onSurfaceVariant}
-                  style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
-                />
-                <Button label="Sign in" kind="outlined" onPress={() => void run(() => auth.signInWithEmailAndPassword(email, password))} />
-              </View>
-            )}
           </View>
         )}
 
@@ -302,7 +277,45 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           </Pressable>
         )}
         <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
-        <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>{versionLine()}</Text>
+        {/* Reviewer sign-in (email and password, for App Review and Play's reviewers) was shown to everyone under Sign in
+            with Google (bug hunt 2026-12-02). Now it is out of sight: tap the version line five times, signed out (the
+            review notes in App Store Connect and Play Console give reviewers that step). */}
+        <Pressable
+          onPress={() => {
+            versionTaps.current += 1;
+            if (versionTaps.current >= 5 && user === null) setReviewer(true);
+          }}
+          accessible={false}
+        >
+          <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>{versionLine()}</Text>
+        </Pressable>
+        {user === null && reviewer && (
+          <View style={{ gap: space.sm }}>
+            <Text style={[styles.h2, { color: t.onSurface }]}>Reviewer sign-in</Text>
+            {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              placeholder="Email"
+              placeholderTextColor={t.onSurfaceVariant}
+              style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
+            />
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="password"
+              placeholder="Password"
+              placeholderTextColor={t.onSurfaceVariant}
+              style={[styles.input, { backgroundColor: t.surface, color: t.onSurface, borderColor: t.outlineVariant }]}
+            />
+            <Button label="Sign in" kind="outlined" onPress={() => void run(() => auth.signInWithEmailAndPassword(email, password))} />
+          </View>
+        )}
+
         <LatestUpdate syncing={syncStatus.kind === 'Syncing'} />
       </ScrollView>
     </View>
