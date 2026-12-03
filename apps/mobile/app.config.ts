@@ -18,7 +18,7 @@ const APP_GROUP = 'group.digital.bluegrass.coquina';
 // don't overwrite it): hands-free Cook mode, saying a scanned item's name, and recording your own scan beep.
 const HANDS_FREE_MIC = "Coquina uses the microphone only for hands-free Cook mode, for saying a pantry item's name when you scan it, and for recording your own scan beep.";
 const VERSION = '2.0.0';
-const BUILD = 1013;
+const BUILD = 1014;
 
 // APP_ENV=staging -> the STAGING app (2026-12-02; Merpenduous/coquina docs/STAGING.md): its own id
 // digital.bluegrass.coquina.staging (installs beside the store and .dev apps), the staging Firebase project's config

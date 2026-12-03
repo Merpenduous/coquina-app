@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -54,6 +55,7 @@ object TimerAlarms {
     val app = context.applicationContext
     app.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(app, id, label = null))
     NotificationManagerCompat.from(app).cancel(id.hashCode())
+    forget(app, id)
   }
 
   fun clearNotification(context: Context, id: String) {
@@ -64,6 +66,7 @@ object TimerAlarms {
     val app = context.applicationContext
     val am = app.getSystemService(AlarmManager::class.java) ?: return
     val pending = alarmIntent(app, id, label)
+    remember(app, id, label, endsAt)
     if (canScheduleExact(app)) {
       try {
         am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAt, pending)
@@ -73,6 +76,44 @@ object TimerAlarms {
       }
     }
     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAt, pending)
+  }
+
+  // ---- Running timers, kept on the phone so their alarms can be set again as exact (launch audit S1) -------------
+  // Android 14+ denies SCHEDULE_EXACT_ALARM by default for new installs, so schedule() falls back to an inexact alarm
+  // that can ring a couple of minutes late. When the person then allows "Alarms & reminders", Android sends
+  // ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED (ExactAlarmPermissionReceiver below), even with the app closed,
+  // and every timer still running is set again here, now exact. (With the app open, the JS side also sets them again
+  // when it comes back to the front: core TimerManager.rearmRunning.) One entry per timer id: "<endsAt>\n<label>".
+  private const val PREFS = "coquina_timer_alarms"
+
+  private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  private fun remember(context: Context, id: String, label: String, endsAt: Long) {
+    prefs(context).edit().putString(id, "$endsAt\n$label").apply()
+  }
+
+  /** The timer's alarm went off or was cancelled: nothing to set again. */
+  internal fun forget(context: Context, id: String) {
+    prefs(context).edit().remove(id).apply()
+  }
+
+  /** Sets every remembered timer that has not ended yet again (exact now, if allowed); drops the ended ones. */
+  fun rearmRunning(context: Context): Int {
+    val app = context.applicationContext
+    val now = System.currentTimeMillis()
+    var n = 0
+    for ((id, value) in prefs(app).all) {
+      val text = value as? String
+      val cut = text?.indexOf('\n') ?: -1
+      val endsAt = if (text != null && cut > 0) text.substring(0, cut).toLongOrNull() else null
+      if (text == null || endsAt == null || endsAt <= now) {
+        forget(app, id)
+        continue
+      }
+      schedule(app, id, text.substring(cut + 1), endsAt)
+      n++
+    }
+    return n
   }
 
   internal fun alarmIntent(context: Context, id: String, label: String?): PendingIntent {
@@ -131,12 +172,28 @@ class TimerAlarmReceiver : BroadcastReceiver() {
     val id = intent.getStringExtra(TimerAlarms.EXTRA_ID) ?: return
     val label = intent.getStringExtra(TimerAlarms.EXTRA_LABEL)
     val app = context.applicationContext
+    TimerAlarms.forget(app, id)
     if (CoquinaNotifyModule.forwardTimerAlarm(id, label) { ringNatively(app, id, label ?: "Kitchen") }) return
     ringNatively(app, id, label ?: "Kitchen")
   }
 
   private fun ringNatively(context: Context, id: String, label: String) {
     if (!TimerAlarms.canNotify(context)) TimerRinger.ring(context) else TimerAlarms.notify(context, id, label)
+  }
+}
+
+/**
+ * Android 12+ sends AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED to this app when the person turns
+ * on "Alarms & reminders" for it (only on a grant: a revoke stops the app instead). Running timers' alarms were set
+ * inexact until then; they are set again here, exact, even when the app is not running (launch audit S1). Declared in
+ * this module's AndroidManifest.xml. The action is a protected broadcast only the system can send.
+ */
+class ExactAlarmPermissionReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (intent.action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) return
+    if (!TimerAlarms.canScheduleExact(context)) return
+    TimerAlarms.rearmRunning(context)
   }
 }
 
