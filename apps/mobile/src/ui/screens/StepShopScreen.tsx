@@ -11,14 +11,17 @@
 // at which address the panel is on (core AzureGate: Azure's account page stays put when signed in and moves to its
 // sign-in page when not). Signed out, the first step is Azure's own sign-in page, going on to item 1's search, with
 // "I'm signed in, start shopping". The password is typed into Azure's page; Coquina never reads, keeps or fills it.
+//
+// Not an open browser (Todd 2026-12-03): pages load in the panel only on the store's own site and its subdomains (its
+// sign-in too); a link to any other site opens in the phone's browser (core stepShopStep).
 import {
   AzureGate,
   AzureSignIn,
   STEP_SHOP_SITES,
   StepShop,
-  navigationFor,
   partnerNote,
   plainLink,
+  stepShopStep,
   stepShopStops,
   type AzureGatePhase,
   type ShopLinkContext,
@@ -97,6 +100,8 @@ export function StepShopScreen({
       </View>
     );
   }
+  // The link the panel opens (Azure's account or sign-in page first, else this item's search).
+  const opened = azurePage !== null ? plainLink(azurePage, { store: 'azure' }) : stop.url;
 
   // The address the panel is on, from every page change (Azure's in-page moves too). Only the address: nothing on the page.
   const onAddress = (url: string): void => {
@@ -157,19 +162,18 @@ export function StepShopScreen({
         <WebView
           key={`panel-${reloads}`}
           ref={web}
-          source={{ uri: azurePage !== null ? plainLink(azurePage, { store: 'azure' }) : stop.url }}
+          source={{ uri: opened }}
           javaScriptEnabled
           domStorageEnabled
           thirdPartyCookiesEnabled
           setSupportMultipleWindows={false}
           originWhitelist={['http://*', 'https://*', 'about:*']}
+          // The store's own site only (core stepShopStep): any other site goes to the phone's browser.
           onShouldStartLoadWithRequest={(r) => {
-            const n = navigationFor(r.url);
-            if (n === 'openOutside') {
-              if (r.isTopFrame !== false) void Linking.openURL(r.url).catch(() => {});
-              return false;
-            }
-            return n === 'allow';
+            const top = r.isTopFrame !== false;
+            const step = stepShopStep(r.url, chain, top, opened);
+            if (step.kind === 'outside' && top) void Linking.openURL(step.url).catch(() => {});
+            return step.kind === 'load';
           }}
           onLoadStart={() => {
             setLoading(true);

@@ -13,6 +13,8 @@ import { MeijerSearch } from './meijerSearch';
 import type { StoreChain } from './storeBook';
 import { KrogerSearch } from './groceryList';
 import { partnerLinkInfo, type PartnerLinkResult } from '../shop/partnerLinks';
+import { navigationFor, webHost, type BrowserStep } from '../add/browserLogic';
+import { hostIsUnder } from '../importer/recipeSites';
 
 /** Walmart's public search page. `https://www.walmart.com/search?q=roma%20tomatoes` is the site's own results page. */
 export const WalmartSearch = {
@@ -51,6 +53,25 @@ export const STEP_SHOP_SITES: Readonly<Record<StepShopChain, { readonly name: st
   walmart: { name: 'Walmart', site: 'walmart.com' },
   azure: { name: 'Azure Standard', site: 'azurestandard.com' },
 };
+
+/**
+ * The shopping panel's rule for every page it is asked to open (Todd 2026-12-03: Coquina's web views are not open
+ * browsers, so the App Store's "Unrestricted web access" answer stays No). A whole page loads in the panel only on the
+ * store's own site ("walmart.com" and its subdomains, so its sign-in page too), or when it is [opened], the link the
+ * panel itself was given; any other site (a footer link to social media, another shop) opens in the phone's browser.
+ * Frames inside a page follow only navigationFor. tel: and mailto: go to the phone's apps; other schemes are ignored.
+ */
+export function stepShopStep(url: string, chain: StepShopChain, topFrame: boolean, opened: string | null): BrowserStep {
+  const n = navigationFor(url);
+  if (!topFrame) return n === 'allow' ? { kind: 'load' } : { kind: 'block' };
+  if (n === 'openOutside') return { kind: 'outside', url };
+  if (n === 'block') return { kind: 'block' };
+  if (/^about:/i.test(url.trim())) return { kind: 'load' };
+  if (opened !== null && url === opened) return { kind: 'load' };
+  const host = webHost(url);
+  if (host !== null && hostIsUnder(host, STEP_SHOP_SITES[chain].site)) return { kind: 'load' };
+  return { kind: 'outside', url };
+}
 
 export const isStepShopChain = (c: StoreChain): c is StepShopChain => c === 'meijer' || c === 'walmart' || c === 'azure';
 
