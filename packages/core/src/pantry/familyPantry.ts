@@ -143,6 +143,20 @@ export class FamilyPantryRepository extends PantryRepository {
     return this.familyId();
   }
 
+  private readonly fixed = new Map<string, FamilyPantryRepository>();
+
+  /** Family [familyId]'s pantry, whichever one the Pantry tab shows (the family list's check-offs fill it). This one
+   * when it is that family's; else one kept per family, so its write stamps stay in order. */
+  forFamily(familyId: string): FamilyPantryRepository {
+    if (this.familyId() === familyId) return this;
+    let r = this.fixed.get(familyId);
+    if (r === undefined) {
+      r = new FamilyPantryRepository(this.db, this.clock, () => familyId);
+      this.fixed.set(familyId, r);
+    }
+    return r;
+  }
+
   override observe(onValue: (items: PantryItem[]) => void): Closeable {
     let has = false;
     let last: PantryItem[] = [];
