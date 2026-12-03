@@ -97,6 +97,7 @@ export * from './grocery/barcode';
 export * from './grocery/spokenName';
 export * from './grocery/scanBeep';
 export * from './grocery/groceryList';
+export * from './grocery/pastedLines';
 export * from './grocery/krogerApi';
 export * from './grocery/krogerMatch';
 export * from './grocery/meijerSearch';

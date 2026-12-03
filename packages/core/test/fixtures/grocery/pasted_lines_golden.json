@@ -1,0 +1,19 @@
+{
+  "_about": "Shared check of the List / Pantry paste split (bug hunt p4): packages/core/src/grocery/pastedLines.ts in coquina-app and the website's add boxes must give exactly these answers. The website keeps a byte-identical copy at web/test/fixtures/pasted_lines_golden.json. Edit both together.",
+  "split": [
+    { "name": "one typed line stays one item", "text": "  2 lb chicken thighs ", "expect": ["2 lb chicken thighs"] },
+    { "name": "nothing", "text": "  \n \n", "expect": [] },
+    { "name": "the bug: a pasted list of lines (from the Family list)", "text": "Cereal\nGround turkey\nRed onions\n\nOranges\n", "expect": ["Cereal", "Ground turkey", "Red onions", "Oranges"] },
+    { "name": "Windows and old Mac line ends", "text": "Milk\r\nEggs\rBread", "expect": ["Milk", "Eggs", "Bread"] },
+    { "name": "bullets", "text": "• Milk\n•Eggs\n- Bread\n* Butter\n+ Jam\n– Tea\n◦ Rice", "expect": ["Milk", "Eggs", "Bread", "Butter", "Jam", "Tea", "Rice"] },
+    { "name": "numbered", "text": "1. Milk\n2) Eggs\n10. 2 lb chicken\n(3) Bread", "expect": ["Milk", "Eggs", "2 lb chicken", "Bread"] },
+    { "name": "checklists (a notes app, Markdown)", "text": "- [ ] Milk\n- [x] Eggs\n☐ Bread\n☑ Butter", "expect": ["Milk", "Eggs", "Bread", "Butter"] },
+    { "name": "amounts and words that only look like bullets stay", "text": "2.5 lb flour\n-Eggs\n3 eggs\nhalf-and-half", "expect": ["2.5 lb flour", "-Eggs", "3 eggs", "half-and-half"] },
+    { "name": "a line that is only a bullet is dropped", "text": "Milk\n•\n- \nEggs", "expect": ["Milk", "Eggs"] }
+  ],
+  "confirm": [
+    { "lines": ["Milk"], "needs": false },
+    { "lines": ["Milk", "Eggs", "Bread"], "needs": false },
+    { "lines": ["Milk", "Eggs", "Bread", "Butter"], "needs": true, "title": "Add 4 items?", "body": "Milk, Eggs, Bread and 1 more", "button": "Add 4" }
+  ]
+}

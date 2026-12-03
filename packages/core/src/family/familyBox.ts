@@ -156,6 +156,9 @@ export interface FamilyBoxRemote {
   markTidy?(familyId: string, marks: readonly { id: string; tidy: TidyRecord }[]): Promise<void>;
   /** The first version's titles list of this person's own box (families/{fid}/boxes/{uid}_{part}), taken down. */
   deleteOldList(familyId: string, uid: string, part: number): Promise<void>;
+  /** The parts of that list still on the server (read from the server, never the cache; throws when it can't tell).
+   * Missing on a remote that can't: then every part 0..3 is tried once. */
+  findOldList?(familyId: string, uid: string): Promise<readonly number[]>;
   /** Up to FAMILY_PHOTOS_BATCH family recipes' photos to show (familyBoxPhotos): a stored JPEG or a website photo.
    * A recipe left out has no photo the server can give. size (2026-12-02): 'small' or 'medium' asks for that WebP
    * thumbnail, which a server that has it sends instead (with size set); without it, always the original. */
@@ -370,6 +373,9 @@ export interface FamilyBoxDeps {
    * pull flags and everything as-is"): merged into the recipe's own and synced (RecipeTidyMarks.adopt). */
   readonly adoptTidy?: (id: string, tidy: TidyRecord) => void;
   readonly pendingMoves?: PendingMoves;
+  /** Bug hunt p4 (2026-12-03): which boxes' first-version titles lists ("<familyId>/<uid>") are already gone, kept on
+   * the phone (SettingsStore.oldListsRetired), so the take-down runs once per box, not at every start. */
+  readonly oldListsRetired?: { has(key: string): boolean; add(key: string): void };
   /** This phone's cooks of recipe [from] (I made this, Cook mode, Cooking lab notes, cook photos) now belong to [to]
    * (Todd, 2026-12-02: "moving to family box should move everything"): a moved recipe's cooks follow it to its id in
    * the box, and come back to the copy when the person leaves with Copy all. */
@@ -474,12 +480,43 @@ export class FamilyBox {
     this.refresh();
   }
 
-  /** The first version posted a titles list of the person's whole box; it goes (titles only, never a recipe). */
+  /** The first version posted a titles list of the person's whole box; it goes (titles only, never a recipe). Once per
+   * box and phone (bug hunt p4, 2026-12-03: it used to delete all four parts at every start, and a delete of a part
+   * that isn't there is refused by the rules, so each start logged eight PERMISSION_DENIED writes): only the parts
+   * still on the server are deleted, and the box is then remembered as done. Can't tell (offline): tried next start. */
   private retireOldList(fid: string, uid: string): void {
     const key = `${fid}/${uid}`;
-    if (this.cleaned.has(key)) return;
+    if (this.cleaned.has(key) || this.d.oldListsRetired?.has(key) === true) return;
     this.cleaned.add(key);
-    for (let p = 0; p < 4; p++) this.d.remote.deleteOldList(fid, uid, p).catch(() => {});
+    void this.retire(fid, uid, key);
+  }
+
+  private async retire(fid: string, uid: string, key: string): Promise<void> {
+    const r = this.d.remote;
+    let parts: readonly number[];
+    try {
+      parts = r.findOldList === undefined ? [0, 1, 2, 3] : await r.findOldList(fid, uid);
+    } catch {
+      this.cleaned.delete(key); // offline or refused: the next start tries again
+      return;
+    }
+    // Only a box the person is still in (the family or group changed while reading: nothing to do there now).
+    if (this.listening !== fid || this.d.uid.value !== uid) {
+      this.cleaned.delete(key);
+      return;
+    }
+    let failed = false;
+    for (const p of parts) {
+      try {
+        await r.deleteOldList(fid, uid, p);
+      } catch {
+        // A part found on the server is the person's own, so a refusal here is a connection problem: try again later.
+        // Without findOldList a refusal means the part isn't there (the rules refuse deleting nothing).
+        if (r.findOldList !== undefined) failed = true;
+      }
+    }
+    if (failed) this.cleaned.delete(key);
+    else this.d.oldListsRetired?.add(key);
   }
 
   private refresh(): void {

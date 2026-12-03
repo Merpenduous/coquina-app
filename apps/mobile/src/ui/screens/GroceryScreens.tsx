@@ -68,6 +68,7 @@ import {
   type ShopLinkContext,
   type StepShopChain,
   type StoreBookFile,
+  PastedLines,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
@@ -303,6 +304,22 @@ function AddItemRow({ lead, onAdd, suggest, hint = 'Add an item' }: { lead?: Rea
   const submit = (v?: string): void => {
     const s = (v ?? text).trim();
     if (s === '') return;
+    // A pasted list is one item per line (bug hunt p4: a single-line box on Android keeps the line breaks it is pasted
+    // with); a long one asks first.
+    const lines = PastedLines.split(s);
+    if (PastedLines.needsConfirm(lines)) {
+      Alert.alert(PastedLines.confirmTitle(lines.length), PastedLines.confirmBody(lines), [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: PastedLines.confirmButton(lines.length),
+          onPress: () => {
+            onAdd(s);
+            setText('');
+          },
+        },
+      ]);
+      return;
+    }
     onAdd(s);
     setText('');
   };

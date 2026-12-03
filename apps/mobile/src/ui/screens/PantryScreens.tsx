@@ -15,6 +15,8 @@ import {
   ContainerWords,
   editedPantryItem,
   newPantryItem,
+  newPantryItems,
+  PastedLines,
   PANTRY_CATEGORY_LABELS,
   PANTRY_AMOUNTS,
   PANTRY_BARS,
@@ -604,6 +606,13 @@ export function PantryScreen({
           editing={dialog.editing}
           duplicateOf={(name, c) => pantryDuplicateOf(items ?? [], name, c, dialog.editing?.id)}
           onClose={() => setDialog(null)}
+          onSaveMany={(text, picked, bars) =>
+            act(() => {
+              const got = newPantryItems(text, picked, bars, (name, c) => pantryDuplicateOf(items ?? [], name, c) !== null);
+              if (got.items.length > 0) pantry.upsert(got.items);
+              say(PantryPasteWords.added(got.items.length, got.already));
+            })
+          }
           onSave={(name, c, bars, pack, brand, note, counted) =>
             act(() => {
               const editing = dialog.editing;
@@ -636,15 +645,21 @@ function PantryItemDialog({
   editing,
   duplicateOf,
   onSave,
+  onSaveMany,
   onClose,
 }: {
   editing: PantryItem | null;
   duplicateOf: (name: string, c: PantryCategory) => PantryItem | null;
   onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null, brand: string, note: string, counted: boolean) => void;
+  /** A pasted list in the name box (bug hunt p4): one item per line, each on its own guessed shelf unless picked. */
+  onSaveMany: (text: string, picked: PantryCategory | null, bars: number) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [name, setName] = useState(editing?.name ?? '');
+  // Adding, a pasted list (several lines) adds one item per line (bug hunt p4); the button says how many.
+  const lines = editing === null ? PastedLines.split(name) : [];
+  const many = lines.length > 1;
   // Picked by hand (or the item's own, editing); null: the guess from the name.
   const [picked, setPicked] = useState<PantryCategory | null>(editing?.category ?? null);
   const category = pantryAddCategory(name, picked);
@@ -654,7 +669,7 @@ function PantryItemDialog({
   const [brand, setBrand] = useState(editing?.brand ?? '');
   // An older note that still starts with the size shows without it (the size has its own box).
   const [note, setNote] = useState(editing === null ? '' : editing.quantity === null ? (PantryPackage.noteWithout(editing.note) ?? '') : (editing.note ?? ''));
-  const dup = duplicateOf(name, category);
+  const dup = many ? null : duplicateOf(name, category);
   const pack = PantryPackage.typed(packText);
   const packBad = packText.trim() !== '' && pack === null;
   const before = editing === null ? null : PantryPackage.ofItem(editing);
@@ -668,7 +683,7 @@ function PantryItemDialog({
     note.trim() !== (editing.note ?? '') ||
     counted !== (editing.count !== null);
   const ok = name.trim() !== '' && changed && !packBad;
-  const confirm = editing !== null ? (dup === null ? 'Save' : 'Save anyway') : dup === null ? 'Add' : 'Add anyway';
+  const confirm = many ? PastedLines.confirmButton(lines.length) : editing !== null ? (dup === null ? 'Save' : 'Save anyway') : dup === null ? 'Add' : 'Add anyway';
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       {/* The card shrinks to the room above the keyboard (by as much as the keyboard covers, so a window the phone
@@ -687,6 +702,7 @@ function PantryItemDialog({
             style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
           />
           {dup !== null && <Text style={{ color: t.tertiary, fontSize: 13 }}>{`You already have ${dup.name} in ${pantryCategoryLabel(dup.category)}.`}</Text>}
+          {many && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{PantryPasteWords.hint(lines.length, PastedLines.confirmBody(lines))}</Text>}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Category</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
             {PANTRY_CATEGORY_LABELS.map(([c, label]) => (
@@ -745,7 +761,8 @@ function PantryItemDialog({
             <Pressable
               disabled={!ok}
               onPress={() => {
-                onSave(name, category, bars, pack, brand, note, counted);
+                if (many) onSaveMany(name, picked, bars);
+                else onSave(name, category, bars, pack, brand, note, counted);
                 onClose();
               }}
               accessibilityRole="button"
@@ -760,6 +777,13 @@ function PantryItemDialog({
     </Modal>
   );
 }
+
+/** A pasted list in the pantry's Add (bug hunt p4, 2026-12-03). */
+const PantryPasteWords = {
+  hint: (n: number, first: string): string => `${n} items, one per line: ${first}. Each goes on its own shelf unless you pick one; brand, size and note are left out.`,
+  added: (n: number, already: number): string =>
+    `Added ${n} to the pantry${already > 0 ? `. ${already} ${already === 1 ? 'was' : 'were'} already there` : ''}.`,
+};
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

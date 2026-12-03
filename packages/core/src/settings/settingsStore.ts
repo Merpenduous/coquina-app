@@ -135,6 +135,7 @@ export const SettingsKeys = {
   mealtimeOpen: 'mealtime_open',
   mealtimeShown: 'mealtime_shown',
   partnerLinks: 'partner_links',
+  oldListsRetired: 'old_lists_retired',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -446,6 +447,20 @@ export class SettingsStore {
    * account while signed in (users/{uid}/settings/advanced `partnerLinks`, shop/partnerLinkSync.ts). */
   readonly partnerLinksOn = this.view((p) => PrefRead.boolean(p, SettingsKeys.partnerLinks) ?? true);
   setPartnerLinksOn = (on: boolean): void => this.put(SettingsKeys.partnerLinks, pref.boolean(on));
+
+  /** Bug hunt p4 (2026-12-03): the family boxes ("<familyId>/<uid>") whose first-version titles list
+   * (families/{fid}/boxes/{uid}_{part}) this phone has already taken down or found gone (family/familyBox.ts), so
+   * it isn't tried again at every start. Per phone. */
+  oldListsRetired = (): readonly string[] => {
+    const v = this.p.get(SettingsKeys.oldListsRetired);
+    return v?.kind === 'stringSet' ? v.value : [];
+  };
+  addOldListRetired = (key: string): void =>
+    this.store.edit((m) => {
+      const v = m.get(SettingsKeys.oldListsRetired);
+      const had = v?.kind === 'stringSet' ? v.value : [];
+      if (!had.includes(key)) m.set(SettingsKeys.oldListsRetired, pref.stringSet([...had, key]));
+    });
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

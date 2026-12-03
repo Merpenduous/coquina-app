@@ -159,9 +159,13 @@ export class FamilyPantryRepository extends PantryRepository {
 
   override all(): PantryItem[] {
     const fid = this.familyId();
-    if (fid === null) return [];
+    return fid === null ? [] : this.itemsOf(fid);
+  }
+
+  /** Family familyId's pantry on this phone (whichever pantry the Pantry tab shows): the family list's "at home". */
+  itemsOf(familyId: string): PantryItem[] {
     const out: PantryItem[] = [];
-    for (const r of this.rows.all(fid)) {
+    for (const r of this.rows.all(familyId)) {
       const p = familyPantryItem(r.id, r.doc);
       if (p !== null) out.push(p);
     }
