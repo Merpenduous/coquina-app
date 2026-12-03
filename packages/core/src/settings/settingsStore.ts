@@ -133,6 +133,7 @@ export const SettingsKeys = {
   featureUsage: 'feature_usage',
   mealtimeOpen: 'mealtime_open',
   mealtimeShown: 'mealtime_shown',
+  partnerLinks: 'partner_links',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -433,6 +434,12 @@ export class SettingsStore {
   /** The meal it last opened on this phone (Mealtime.key, "<epochDay>:<slot>"), so it opens once per meal window. */
   mealtimeShown = (): string | null => PrefRead.string(this.p, SettingsKeys.mealtimeShown);
   setMealtimeShown = (key: string): void => this.put(SettingsKeys.mealtimeShown, pref.string(key));
+
+  /** Todd (2026-12-03): Settings > Experience > Advanced features > "Shopping partner links" (shop/partnerLinks.ts).
+   * Default on. Off: every store link the app builds is plain (no partner tags, no partner redirects). Follows the
+   * account while signed in (users/{uid}/settings/advanced `partnerLinks`, shop/partnerLinkSync.ts). */
+  readonly partnerLinksOn = this.view((p) => PrefRead.boolean(p, SettingsKeys.partnerLinks) ?? true);
+  setPartnerLinksOn = (on: boolean): void => this.put(SettingsKeys.partnerLinks, pref.boolean(on));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

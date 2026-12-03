@@ -51,8 +51,9 @@ import {
   undoGroceryScan,
   undoPantryScan,
   storeChainOf,
-  WalmartSearch,
-  AzureSearch,
+  storeSearchLink,
+  itemFromAlcoholRecipe,
+  PartnerLinkWords,
   SUGGESTED_STORES,
   type DataContainer,
   type FamilyService,
@@ -63,6 +64,7 @@ import {
   type ScanResult,
   type ScanContainerChoice,
   type ScanTarget,
+  type ShopLinkContext,
   type StepShopChain,
   type StoreBookFile,
 } from '@coquina/core';
@@ -380,6 +382,13 @@ export function ListScreen({
   useEffect(() => () => vm.dispose(), [vm]);
   const state = useStateFlow(vm.state);
   useStateFlow(stores.history); // re-render the offers as names are typed
+  // Todd (2026-12-03): every store link goes through the partner-link wrapper (core shop/partnerLinks.ts) with the
+  // "Shopping partner links" switch, and Walmart's alcohol rule reads the person's recipes (read once per use).
+  const partnerOn = useStateFlow(data.settings.partnerLinksOn);
+  const links = useMemo((): ShopLinkContext => {
+    let recipes: ReturnType<DataContainer['recipes']['all']> | null = null;
+    return { enabled: partnerOn, alcohol: (item) => itemFromAlcoholRecipe(item, (recipes ??= data.recipes.all())) };
+  }, [partnerOn, data]);
   const [snack, setSnack] = useState<Snack | null>(null);
   const serial = useRef(0);
   const [menu, setMenu] = useState<{ title: string; options: MenuOption[] } | null>(null);
@@ -525,8 +534,7 @@ export function ListScreen({
     const chain = store === null ? 'other' : storeChainOf(store);
     const isKroger = chain === 'kroger' || (chain === 'other' && state.store === 'KROGER');
     const searchName = chain === 'azure' ? 'Azure Standard' : chain === 'walmart' ? 'Walmart' : isKroger ? 'Kroger' : 'Meijer';
-    const searchUrl =
-      chain === 'azure' ? AzureSearch.urlForItem(item) : chain === 'walmart' ? WalmartSearch.urlForItem(item) : isKroger ? vm.krogerUrl(item) : vm.meijerUrl(item);
+    const link = storeSearchLink(chain === 'azure' || chain === 'walmart' ? chain : isKroger ? 'kroger' : 'meijer', item, links);
     const options: MenuOption[] = [{ label: 'Put in a store…', onPick: () => pickStore([item]) }];
     if (state.view !== null) {
       options.push({ label: 'Select', onPick: () => vm.select(item) });
@@ -535,7 +543,8 @@ export function ListScreen({
     }
     // Todd (2026-12-01): the brand (used in store searches) and a note of the person's own.
     options.push({ label: 'Brand and note…', onPick: () => setDetails(item) });
-    options.push({ label: `Search at ${searchName}`, onPick: () => open(searchUrl, `No app on this phone can open ${searchName}.`) });
+    // "Partner link" beside it only when the link really carries a partner tag (none do today).
+    options.push({ label: `Search at ${searchName}${link.tagged ? ` · ${PartnerLinkWords.disclosure}` : ''}`, onPick: () => open(link.url, `No app on this phone can open ${searchName}.`) });
     options.push({ label: 'Remove from the list', onPick: () => remove(item) });
     setMenu({ title: item.name, options });
   };
@@ -847,6 +856,7 @@ export function ListScreen({
           <StepShopScreen
             chain={stepShop.chain}
             items={stepShop.items}
+            links={links}
             onClose={() => setStepShop(null)}
             onMarkBought={(bought) => {
               const before = vm.snapshot();

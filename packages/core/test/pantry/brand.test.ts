@@ -237,7 +237,7 @@ describe('shopping searches', () => {
     expect(MeijerSearch.urlForItem(branded)).toBe("https://www.meijer.com/shopping/search.html?text=lawry%27s%20seasoned%20salt");
     expect(WalmartSearch.urlForItem(branded)).toBe("https://www.walmart.com/search?q=lawry%27s%20seasoned%20salt");
     expect(AzureSearch.urlForItem(plain)).toBe('https://www.azurestandard.com/shop/search/seasoned%20salt');
-    expect(stepShopStops('meijer', [branded, plain]).map((s) => s.query)).toEqual(["lawry's seasoned salt", 'seasoned salt']);
+    expect(stepShopStops('meijer', [branded, plain], { enabled: true }).map((s) => s.query)).toEqual(["lawry's seasoned salt", 'seasoned salt']);
     expect(KrogerSearch.urlForItem(branded)).toBe("https://www.kroger.com/search?query=lawry%27s%20seasoned%20salt");
     const cart = new KrogerCartController(new FakeKrogerApi(new Map()), []);
     expect(cart.searchTermOf(branded)).toBe("lawry's seasoned salt");

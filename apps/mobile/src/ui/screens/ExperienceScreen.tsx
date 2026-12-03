@@ -3,7 +3,7 @@
 // have"; build plan https://claude.ai/artifact/Lhk1wV55CCe1HLmY2ry8p1). One question, four presets; under it, every
 // switch they set. Changing one switch makes it Custom. Hiding never deletes anything. Rules in core
 // settings/experience.ts. The same preset list is the first-start question (WelcomeScreen).
-import { AdvancedFeatures, Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS, type DataContainer, type ExperienceFeature, type ExperiencePreset } from '@coquina/core';
+import { AdvancedFeatures, Experience, EXPERIENCE_FEATURES, EXPERIENCE_PRESETS, PartnerLinkWords, type DataContainer, type ExperienceFeature, type ExperiencePreset } from '@coquina/core';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { BackBar } from '../components';
@@ -65,6 +65,7 @@ export function ExperienceScreen({ data, onBack }: { data: DataContainer; onBack
   const offStored = useStateFlow(data.settings.advancedOff);
   const off = useMemo(() => AdvancedFeatures.parse(offStored), [offStored]);
   const preset = Experience.presetOf({ hidden, advanced, advancedOff: off });
+  const partnerLinks = useStateFlow(data.settings.partnerLinksOn);
   const toggleFree = (f: ExperienceFeature, show: boolean): void => {
     const next = new Set(hidden);
     if (show) next.delete(f);
@@ -128,6 +129,16 @@ export function ExperienceScreen({ data, onBack }: { data: DataContainer; onBack
               />
             </View>
           ))}
+        {/* Todd (2026-12-03): "another 'Advanced Features' option that turns all the affiliate stuff off. For people that
+            want their privacy". Not an AI feature: always shown, whatever the switches above say, and no preset changes it.
+            Every store link goes through core shop/partnerLinks.ts, which honors it. */}
+        <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.onSurface, fontSize: 16 }}>{PartnerLinkWords.label}</Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{PartnerLinkWords.note}</Text>
+          </View>
+          <Switch value={partnerLinks} onValueChange={(on) => data.settings.setPartnerLinksOn(on)} accessibilityLabel={PartnerLinkWords.label} />
+        </View>
       </ScrollView>
     </View>
   );

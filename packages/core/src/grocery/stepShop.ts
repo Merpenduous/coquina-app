@@ -11,6 +11,8 @@ import type { GroceryItem } from '../model/models';
 import { brandedQuery } from './brandQuery';
 import { MeijerSearch } from './meijerSearch';
 import type { StoreChain } from './storeBook';
+import { KrogerSearch } from './groceryList';
+import { partnerLinkInfo, type PartnerLinkResult } from '../shop/partnerLinks';
 
 /** Walmart's public search page. `https://www.walmart.com/search?q=roma%20tomatoes` is the site's own results page. */
 export const WalmartSearch = {
@@ -57,6 +59,30 @@ export interface StepShopStop {
   readonly item: GroceryItem;
   readonly query: string;
   readonly url: string;
+  /** The link carries a partner tag (never today): the "Partner link" note shows (shop/partnerLinks.ts partnerNote). */
+  readonly tagged?: boolean;
+}
+
+/**
+ * What every store link needs to go through the partner-link wrapper (shop/partnerLinks.ts): the person's "Shopping
+ * partner links" switch, and whether an item comes from a recipe that mentions alcohol (Walmart's rule; see
+ * itemFromAlcoholRecipe). Todd 2026-12-03.
+ */
+export interface ShopLinkContext {
+  readonly enabled: boolean;
+  readonly alcohol?: (item: GroceryItem) => boolean;
+}
+
+/** A chain's plain public search page for an item: Kroger, Meijer, Walmart or Azure Standard. */
+export function storeSearchUrl(chain: Exclude<StoreChain, 'other'>, item: GroceryItem): string {
+  return chain === 'kroger' ? KrogerSearch.urlForItem(item) : stepShopUrl(chain, item);
+}
+
+/** The link to open for an item at a chain, through the partner-link wrapper (and whether it carries a tag). */
+export function storeSearchLink(chain: Exclude<StoreChain, 'other'>, item: GroceryItem, ctx: ShopLinkContext): PartnerLinkResult {
+  const plain = storeSearchUrl(chain, item);
+  const alcohol = chain === 'walmart' && ctx.alcohol !== undefined && ctx.alcohol(item);
+  return partnerLinkInfo(plain, { store: chain, enabled: ctx.enabled, alcohol, fallback: plain });
 }
 
 export function stepShopUrl(chain: StepShopChain, item: GroceryItem): string {
@@ -68,8 +94,12 @@ export function stepShopUrl(chain: StepShopChain, item: GroceryItem): string {
 export const stepShopQuery = (chain: StepShopChain, item: GroceryItem): string =>
   chain === 'azure' ? AzureSearch.query(item) : MeijerSearch.query(item);
 
-export function stepShopStops(chain: StepShopChain, items: readonly GroceryItem[]): StepShopStop[] {
-  return items.map((item) => ({ item, query: stepShopQuery(chain, item), url: stepShopUrl(chain, item) }));
+/** The trip's stops; every link goes through the partner-link wrapper with [ctx]. */
+export function stepShopStops(chain: StepShopChain, items: readonly GroceryItem[], ctx: ShopLinkContext): StepShopStop[] {
+  return items.map((item) => {
+    const link = storeSearchLink(chain, item, ctx);
+    return { item, query: stepShopQuery(chain, item), url: link.url, tagged: link.tagged };
+  });
 }
 
 /** Where a trip through the list stands. `added` is what the person said they added (Coquina can't check). */

@@ -101,6 +101,8 @@ export * from './grocery/aislePath';
 export * from './grocery/storeBook';
 export * from './grocery/storeSync';
 export * from './grocery/stepShop';
+export * from './shop/partnerLinks';
+export * from './shop/partnerLinkSync';
 export * from './suggest/suggestions';
 export * from './photo/photoBackup';
 export * from './photo/cloudPhotos';
