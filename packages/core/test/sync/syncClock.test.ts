@@ -58,6 +58,16 @@ async function phone(fake: FakeSyncRemote, wall: number, path?: string): Promise
   return Object.assign(p, { clock, c, sync });
 }
 
+/** Rule 5: n separate readings of this phone's own writes coming back (a write, a push, a pull; 1 ms apart). */
+async function ownWriteReadings(p: Phone, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    p.wall += 1;
+    p.c.grocery.addItems([groceryItem(`r${i}`, `item${i}`, `Item ${i}`)]);
+    expect(await p.sync.drainOnce()).toBe(true);
+    expect(await p.sync.pullAll()).toBe(true);
+  }
+}
+
 const eggs = groceryItem('g1', 'egg', 'Eggs');
 /** A whole grocery document as a phone writes it, every field stamped at. */
 const eggDoc = (checked: boolean, at: number): StampedDoc => StampedDocs.stamped(SyncMappers.groceryFields({ ...eggs, checked }, 0), at);
@@ -90,12 +100,17 @@ test('a phone a day BEHIND learns the server time from its own write, then stamp
   expect(slow.c.db.syncOutbox.next(1)[0]!.createdAt).toBe(SERVER - DAY);
   expect(await slow.sync.drainOnce()).toBe(true);
   expect(await slow.sync.pullAll()).toBe(true); // its write comes back with the server's `_m`
-  expect(Math.abs(slow.clock.offsetMs() - DAY)).toBeLessThanOrEqual(5);
+  // Rule 5: a day off is implausible, so one reading moves nothing and nothing is reported...
+  expect(slow.clock.offsetMs()).toBe(0);
+  expect(slow.clock.skewToReport()).toBeNull();
+  // ...until five readings agree.
+  await ownWriteReadings(slow, SyncClockLimits.IMPLAUSIBLE_CONFIRM_SAMPLES - 1);
+  expect(Math.abs(slow.clock.offsetMs() - DAY)).toBeLessThanOrEqual(10);
   expect(slow.clock.skewToReport()).not.toBeNull();
 
   slow.c.recipes.save(mkRecipe('', 'Soup'));
   const stamp = slow.c.db.syncOutbox.next(10).at(-1)!.createdAt;
-  expect(Math.abs(stamp - SERVER)).toBeLessThanOrEqual(10);
+  expect(Math.abs(stamp - SERVER)).toBeLessThanOrEqual(20);
 });
 
 test('a phone a day AHEAD is pulled back, so it stops pinning fields for a day', async () => {
@@ -104,12 +119,14 @@ test('a phone a day AHEAD is pulled back, so it stops pinning fields for a day',
   fast.c.grocery.addItems([eggs]);
   expect(await fast.sync.drainOnce()).toBe(true);
   expect(await fast.sync.pullAll()).toBe(true);
-  expect(Math.abs(fast.clock.offsetMs() + DAY)).toBeLessThanOrEqual(5);
+  expect(fast.clock.offsetMs()).toBe(0); // rule 5: one echo never moves the clock back
+  await ownWriteReadings(fast, SyncClockLimits.IMPLAUSIBLE_CONFIRM_SAMPLES - 1);
+  expect(Math.abs(fast.clock.offsetMs() + DAY)).toBeLessThanOrEqual(10);
 
   const saved = fast.c.recipes.save(mkRecipe('', 'Soup'));
   expect(await fast.sync.drainOnce()).toBe(true);
   const titleAt = tsOf(fake.doc(recipes, saved.id), 'title');
-  expect(Math.abs(titleAt - SERVER)).toBeLessThanOrEqual(10);
+  expect(Math.abs(titleAt - SERVER)).toBeLessThanOrEqual(20);
 
   // A good phone renames it a minute later and wins (before, it lost until the fast phone's day had passed).
   const good = await phone(fake, SERVER + 60_000);

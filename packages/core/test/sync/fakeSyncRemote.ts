@@ -114,7 +114,7 @@ export class FakeSyncRemote implements SyncRemote {
     const { merged, write } = Tombstones.forPush(collectionPath, before, local);
     this.put(collectionPath, docId, merged);
     if (!StampedDocs.isEmpty(write)) {
-      hooks?.onWrite?.();
+      hooks?.onWrite?.(this.modifiedOf(collectionPath, docId));
       if (stampsModified(collectionPath)) this.stamp(collectionPath, docId);
       if (this.notifyOnPush) this.notify(collectionPath, docId);
     }
@@ -154,6 +154,16 @@ export class FakeSyncRemote implements SyncRemote {
         if (ls !== undefined) ls.splice(ls.indexOf(l) >>> 0, ls.includes(l) ? 1 : 0);
       },
     };
+  }
+
+  /** The server's copy of a document as a listener would get it now (to deliver later, as a stale copy). */
+  copyOf(path: string, id: string): RemoteDoc {
+    return this.remoteDoc(path, id);
+  }
+
+  /** Delivers docs to path's listeners as they are (a stale copy, a cached one), whatever the server holds now. */
+  deliver(path: string, docs: RemoteDoc[]): void {
+    for (const l of [...(this.listeners.get(path) ?? [])]) l.onDocs(docs);
   }
 
   listenerCount(): number {

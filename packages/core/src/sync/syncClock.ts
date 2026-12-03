@@ -26,6 +26,15 @@
 //    edit made after seeing a value beats it even when that value came from a clock running ahead (an old app
 //    build). Only that document's edited fields go ahead with it: the clock itself never adopts such a stamp (rule
 //    3), and plausible() tells a stamp more than MAX_FUTURE_MS ahead (the day the server-side clamp of SY-2 uses).
+// 5. Evidence must agree before it moves the clock far (bug hunt p4, 2026-12-03: a phone with an exact clock was told
+//    "about 29 hours ahead" right after sign-in, because one old server copy was taken for its own write's echo). The
+//    evidence is grouped by reading (one batch of documents received at one moment; its tightest value counts) and:
+//    - moving the clock FORWARD (the device is behind) by up to SKEW_WARN_MS needs one reading; further needs
+//      CONFIRM_SAMPLES readings that each say at least that much;
+//    - moving it BACK (the device is ahead) needs CONFIRM_SAMPLES readings of own-write echoes, however little: a back
+//      shift stamps this device's edits earlier, so a wrong one would make them lose to other devices without a word;
+//    - a reading more than MAX_OFFSET_MS (12 h) off is ignored until IMPLAUSIBLE_CONFIRM_SAMPLES readings say so.
+//    So the Settings warning (more than SKEW_WARN_MS off) only ever shows on several readings that agree.
 import type { Clock } from '../data/syncOutboxWriter';
 
 export const SyncClockLimits = {
@@ -43,6 +52,12 @@ export const SyncClockLimits = {
   ECHO_WINDOW_MS: 2 * 60 * 1000,
   /** A stamp this much older than the clock's time is a historic one (seeded samples, a re-upload of an old row). */
   FRESH_MS: 60 * 1000,
+  /** Rule 5: readings that must agree before the clock moves back at all, or forward by more than SKEW_WARN_MS. */
+  CONFIRM_SAMPLES: 3,
+  /** Rule 5: an offset beyond this is implausible for a phone on automatic time; such readings need more agreement. */
+  MAX_OFFSET_MS: 12 * 60 * 60 * 1000,
+  /** Rule 5: readings that must agree before an implausible (beyond MAX_OFFSET_MS) one counts at all. */
+  IMPLAUSIBLE_CONFIRM_SAMPLES: 5,
 } as const;
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -52,6 +67,33 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 export function stampAfter(now: number, floor: number | null | undefined): number {
   if (!finite(floor)) return now;
   return Math.max(now, Math.floor(floor) + 1);
+}
+
+/** Rule 5, pure: the lower bound the readings support. values = each reading's tightest lower bound (any order);
+ * single = how far ONE reading may move the bound past 0 (SKEW_WARN_MS forward, 0 back). Readings beyond
+ * MAX_OFFSET_MS count only when IMPLAUSIBLE_CONFIRM_SAMPLES of them say so; past single, CONFIRM_SAMPLES must agree
+ * (the bound is the CONFIRM_SAMPLES-th largest, so a lone wrong reading can't set it). null = no readings. */
+export function confirmedLowerBound(values: readonly number[], single: number): number | null {
+  const L = SyncClockLimits;
+  let v = values.filter(finite);
+  const implausible = v.filter((x) => x > L.MAX_OFFSET_MS).length;
+  if (implausible > 0 && implausible < L.IMPLAUSIBLE_CONFIRM_SAMPLES) v = v.filter((x) => x <= L.MAX_OFFSET_MS);
+  if (v.length === 0) return null;
+  v = [...v].sort((a, b) => b - a);
+  let best = Number.NEGATIVE_INFINITY;
+  v.forEach((x, i) => {
+    best = Math.max(best, i + 1 >= L.CONFIRM_SAMPLES ? x : Math.min(x, single));
+  });
+  return best;
+}
+
+/** Rule 5 for upper bounds (the mirror of confirmedLowerBound): one reading never moves the clock back. */
+export function confirmedUpperBound(values: readonly number[]): number | null {
+  const low = confirmedLowerBound(
+    values.filter(finite).map((x) => -x),
+    0,
+  );
+  return low === null ? null : 0 - low; // 0 - low: never -0
 }
 
 /** Rule 1, pure: the offset closest to 0 within [lower, upper] (null = no bound). Conflicting bounds (lower > upper,
@@ -108,8 +150,8 @@ export class SyncClock {
   offsetMs(): number {
     const now = this.wallNow();
     this.expire(now);
-    const lower = this.lows.length === 0 ? null : Math.max(...this.lows.map((s) => s.value));
-    const upper = this.highs.length === 0 ? null : Math.min(...this.highs.map((s) => s.value));
+    const lower = confirmedLowerBound(SyncClock.readings(this.lows, 1), SyncClockLimits.SKEW_WARN_MS);
+    const upper = confirmedUpperBound(SyncClock.readings(this.highs, -1));
     return offsetWithin(lower, upper);
   }
 
@@ -173,6 +215,16 @@ export class SyncClock {
   forgetEvidence(): void {
     this.lows = [];
     this.highs = [];
+  }
+
+  /** Rule 5: one value per reading (samples received at the same moment): its tightest (sign 1 = largest). */
+  private static readings(samples: readonly Sample[], sign: 1 | -1): number[] {
+    const by = new Map<number, number>();
+    for (const s of samples) {
+      const had = by.get(s.at);
+      by.set(s.at, had === undefined ? s.value : sign > 0 ? Math.max(had, s.value) : Math.min(had, s.value));
+    }
+    return [...by.values()];
   }
 
   private expire(now: number): void {
