@@ -96,6 +96,7 @@ export const SettingsKeys = {
   starterDone: 'starter_done',
   seeded: 'seeded',
   firstRunDone: 'first_run_done',
+  firstRunStep: 'first_run_step',
   storePreference: 'store_preference',
   lastSyncAt: 'last_sync_at',
   syncOwnerUid: 'sync_owner_uid',
@@ -256,6 +257,11 @@ export class SettingsStore {
     (p) => PrefRead.boolean(p, SettingsKeys.firstRunDone) ?? ((PrefRead.boolean(p, SettingsKeys.seeded) ?? false) || (PrefRead.boolean(p, SettingsKeys.starterDone) ?? false)),
   );
   setFirstRunDone = (done: boolean): void => this.put(SettingsKeys.firstRunDone, pref.boolean(done));
+
+  /** The first-run step reached (core firstrun/firstRunSteps.ts), so leaving the app mid-way opens it there again;
+   * null once first run is done (or before it starts). */
+  readonly firstRunStep = this.view((p) => PrefRead.string(p, SettingsKeys.firstRunStep));
+  setFirstRunStep = (step: string | null): void => this.put(SettingsKeys.firstRunStep, step === null ? null : pref.string(step));
 
   /** Where the person shops. Default KROGER. */
   readonly storePreference = this.view<GroceryStorePreference>((p) => {

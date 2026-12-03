@@ -22,7 +22,7 @@ interface Section {
 const LAST_STEP = 3;
 const norm = (s: string): string => kotlinLowercase(kotlinTrim(s));
 
-export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; onDone: () => void; onClose: () => void }) {
+export function StarterScreen({ data, onDone, onClose, onSkip }: { data: DataContainer; onDone: () => void; onClose: () => void; /** First run: "Skip for now" under the button (its back arrow goes to the step before, 2026-12-02). */ onSkip?: () => void }) {
   const t = useTheme();
   const steps = useMemo((): Record<number, Section[]> => {
     return {
@@ -160,6 +160,11 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
       </ScrollView>
       <View style={styles.footer}>
         <Button label={button} onPress={next} />
+        {onSkip !== undefined && (
+          <Pressable onPress={onSkip} accessibilityRole="button" style={styles.skip}>
+            <Text style={{ color: t.primary }}>Skip for now</Text>
+          </Pressable>
+        )}
       </View>
       <Modal visible={scanning} animationType="slide" onRequestClose={closeScanner}>
         {scanning && <AboveNavBar><BarcodeScanScreen data={data} target="pantry" onBack={closeScanner} /></AboveNavBar>}
@@ -171,7 +176,8 @@ export function StarterScreen({ data, onDone, onClose }: { data: DataContainer; 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 2 },
-  footer: { padding: space.lg },
+  footer: { padding: space.lg, gap: space.xs },
+  skip: { alignSelf: 'center', padding: space.sm },
   h1: { fontSize: 24, fontWeight: '700' },
   h2: { fontSize: 16, fontWeight: '600' },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

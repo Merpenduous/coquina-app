@@ -7,8 +7,8 @@
 // Pop-ups: nothing is injected into pages but the one read-only script. setSupportMultipleWindows is off, so a
 // target=_blank link loads in this view and a script's window.open is dropped (as webview_flutter on Android).
 import { BrowserText, READ_PAGE_SCRIPT, addressToUrl, navigationFor, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
-import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import { BackHandler, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { useRef, useState, type ComponentType, type RefAttributes } from 'react';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
@@ -78,14 +78,12 @@ export function BrowserScreen({
   /** The page asked for, waiting for its HTML (Add tapped before the read came back). */
   const waiting = useRef<((h: string | null) => void) | null>(null);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!canBack) return false;
-      web.current?.goBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [canBack]);
+  // Android's Back (core misc/shellBack.ts): a page back in the browser's history, and from its first page back to
+  // Import a recipe (the arrow's own step), never out of the whole add flow.
+  const systemBack = (): void => {
+    if (canBack) web.current?.goBack();
+    else onClose();
+  };
 
   const submit = (): void => {
     const u = addressToUrl(address);
@@ -147,7 +145,7 @@ export function BrowserScreen({
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title={BrowserText.title} onBack={onClose} />
+      <BackBar title={BrowserText.title} onBack={onClose} onSystemBack={systemBack} />
       <View style={styles.bar}>
         <Pressable onPress={() => web.current?.goBack()} disabled={!canBack} accessibilityRole="button" accessibilityLabel="Back" style={styles.icon}>
           <Icon name="arrow_back_rounded" size={24} color={canBack ? t.onSurface : t.outlineVariant} />
