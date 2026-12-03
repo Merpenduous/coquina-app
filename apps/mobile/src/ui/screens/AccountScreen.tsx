@@ -268,14 +268,16 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         </View>
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
-            {/* Todd (2026-12-01): say whose advanced features this switch turns off: yours only. */}
+            {/* Todd (2026-12-01): say whose advanced features this switch turns off: yours only. Bug hunt (2026-12-03): the
+                line said "Turns advanced features off" beside a switch that is ON when they are on; it now says what On
+                and Off each do. */}
             <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features for me</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
               {familyBlock
                 ? 'Your family has turned advanced features off for you (Settings > Family). They can only be turned back on there.'
                 : user !== null
-                  ? "Turns advanced features off for you only: no AI help is offered and nothing is sent for it. Follows your account to every phone and the website. Your family's settings don't change."
-                  : 'Turns advanced features off on this phone: no AI help is offered and nothing is sent for it.'}
+                  ? "On: AI help is offered to you. Off: none is offered and nothing is sent for it. For you only: it follows your account to every phone and the website, and your family's settings don't change."
+                  : 'On: AI help is offered on this phone. Off: none is offered and nothing is sent for it.'}
             </Text>
           </View>
           <Switch value={chosen && !familyBlock} disabled={familyBlock} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
