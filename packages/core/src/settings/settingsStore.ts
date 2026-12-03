@@ -136,6 +136,7 @@ export const SettingsKeys = {
   mealtimeShown: 'mealtime_shown',
   partnerLinks: 'partner_links',
   oldListsRetired: 'old_lists_retired',
+  exactAlarmExplained: 'exact_alarm_explained',
 } as const;
 
 /** Typed reads, as DataStore's `prefs[key]`: a value of another kind than the key's reads as absent. */
@@ -461,6 +462,11 @@ export class SettingsStore {
       const had = v?.kind === 'stringSet' ? v.value : [];
       if (!had.includes(key)) m.set(SettingsKeys.oldListsRetired, pref.stringSet([...had, key]));
     });
+
+  /** Cook timers (launch audit S1): the one-time "For timers to ring on time, allow Alarms & reminders" explainer has
+   * been answered on this phone (Open settings or Not now), so it never shows again (cooking/exactAlarms.ts). */
+  exactAlarmExplained = (): boolean => PrefRead.boolean(this.p, SettingsKeys.exactAlarmExplained) === true;
+  setExactAlarmExplained = (): void => this.put(SettingsKeys.exactAlarmExplained, pref.boolean(true));
 
   /** Account deletion / "Delete data on this phone": every setting back to a fresh install. */
   clearAll(): void {

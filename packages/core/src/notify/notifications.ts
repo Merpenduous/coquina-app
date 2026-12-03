@@ -47,7 +47,10 @@ export interface NotificationsPort {
 /** One bridge for timers, reminders and the prompt (they share the native state). */
 export class NotificationsBridge {
   private _state: NotificationState = NotificationStates.unknown;
+  /** True once the phone has answered state() at least once (before that, _state is the optimistic `unknown`). */
+  private answered = false;
   private receiver: ((id: string, label: string | null) => void) | null = null;
+  private readonly exactAllowed = new Set<() => void>();
 
   constructor(private readonly port: NotificationsPort | null) {}
 
@@ -55,15 +58,36 @@ export class NotificationsBridge {
     return this._state;
   }
 
-  /** Asks the phone again; keeps the last answer when it cannot say. */
+  /** Asks the phone again; keeps the last answer when it cannot say. When the phone said "no exact alarms" before and
+   * now says yes (the person turned on Alarms & reminders), the onExactAllowed listeners run. */
   async refresh(): Promise<NotificationState> {
     if (this.port === null) return this._state;
+    const wasInexact = this.answered && !this._state.canScheduleExact;
     try {
       this._state = NotificationStates.fromMap(await this.port.state());
+      this.answered = true;
     } catch {
       // keep what we had
     }
+    if (wasInexact && this._state.canScheduleExact) {
+      for (const l of [...this.exactAllowed]) {
+        try {
+          l();
+        } catch {
+          // one listener's failure never stops the others
+        }
+      }
+    }
     return this._state;
+  }
+
+  /** Runs [listener] each time exact alarms go from not allowed to allowed (seen at a refresh: app start, back to the
+   * front, after a schedule). Returns the unsubscribe. */
+  onExactAllowed(listener: () => void): () => void {
+    this.exactAllowed.add(listener);
+    return () => {
+      this.exactAllowed.delete(listener);
+    };
   }
 
   /** Shows the POST_NOTIFICATIONS prompt (Android 13+, only while not granted). True = allowed afterwards. */

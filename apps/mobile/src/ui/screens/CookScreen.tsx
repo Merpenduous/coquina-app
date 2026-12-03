@@ -3,12 +3,13 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
-import { notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
+import { canOpenExactAlarmSettings, notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
+import { ExactAlarmExplainer } from '../ExactAlarmExplainer';
 import { naturalVoiceNow } from '../../services/cloud';
 import { BackBar, Button } from '../components';
 import { HandsFreeButton, useHandsFree } from '../handsFree';
@@ -72,6 +73,8 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   const asked = useRef(false);
   const [, redraw] = useState(0);
   const [exactWarning, setExactWarning] = useState<'none' | 'shown' | 'gone'>('none');
+  /** The one-time "allow Alarms & reminders" explainer (launch audit S1, core cooking/exactAlarms.ts). */
+  const [explainExact, setExplainExact] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [started] = useState(Date.now());
   /** This cook's seconds once "You made it!" shows, when it counts toward the average (MakeTime's limits). */
@@ -109,7 +112,20 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     setHighlight(result.timer.id);
     setTimeout(() => setHighlight((h) => (h === result.timer.id ? null : h)), 2500);
     if (result.alreadyRunning) ToastAndroid.show(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, ToastAndroid.SHORT);
-    else if (exactWarning === 'none' && !timerManager.canScheduleExact()) setExactWarning('shown');
+    else {
+      // Exact alarms off (Android 14+ new installs): the first time on this phone, the explainer; after that, the note.
+      const ask = ExactAlarmWords.decide({ platform: Platform.OS, canScheduleExact: timerManager.canScheduleExact(), explained: data.settings.exactAlarmExplained(), canOpenSettings: canOpenExactAlarmSettings });
+      if (ask === 'explain') setExplainExact(true);
+      else if (ask === 'note' && exactWarning === 'none') setExactWarning('shown');
+    }
+  };
+  const answerExact = (open: boolean): void => {
+    data.settings.setExactAlarmExplained();
+    setExplainExact(false);
+    // The note stays until the phone says exact alarms are allowed (checked again when the app comes back to the front,
+    // which also sets the running timers again as exact: services/notifications.ts).
+    setExactWarning('shown');
+    if (open) void timerManager.alarms.openExactAlarmSettings();
   };
   const prefix = !original && recipe.simplifiedSteps != null ? 's' : 'o';
   const keyOf = (f: DetectedTimer): string => `${prefix}:${index}:${f.start}`;
@@ -273,7 +289,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
         {!timerManager.canNotify() && timers.length > 0 && (
           <Warning text="Timers can't ring: allow notifications." detail="With the app open they still beep and buzz." onAllow={() => void timerManager.alarms.openNotificationSettings()} />
         )}
-        {exactWarning === 'shown' && (
+        {exactWarning === 'shown' && !timerManager.canScheduleExact() && (
           <Warning
             text="Timers may ring a little late."
             detail="Allow Alarms & reminders"
@@ -318,6 +334,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       </View>
         </>
       )}
+      <ExactAlarmExplainer visible={explainExact} onOpenSettings={() => answerExact(true)} onNotNow={() => answerExact(false)} />
     </View>
   );
 }
