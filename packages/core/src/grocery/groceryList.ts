@@ -14,6 +14,7 @@ import { addContainer } from '../pantry/containers';
 import { groceryDetailLine } from '../pantry/brand';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { javaUrlEncode, kotlinTrim } from '../kotlin/strings';
+import { PastedLines } from './pastedLines';
 import { AISLES, groceryItem, pantryItem, withCount, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
 import type { UnitSystem } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
@@ -392,12 +393,10 @@ export class GroceryController {
         this.emit();
       }),
     );
-    this.subs.push(
-      data.pantry.observe((v) => {
-        this.pantry = v;
-        this.emit();
-      }),
-    );
+    // Bug hunt p4 (2026-12-03): "at home" is checked against the pantry of the list's own place: the family's pantry
+    // for the family list, the person's own for theirs (it was always the person's own, so the Family list skipped
+    // things only the person had). An empty pantry skips nothing. Friend Groups have no list.
+    this.subs.push(data.familyRoute.active.subscribe((fid) => this.followPantry(fid)));
     this.subs.push(
       data.settings.unitSystem.subscribe((v) => {
         this.system = v;
@@ -416,6 +415,23 @@ export class GroceryController {
 
   get book(): StoreBook {
     return this.stores.book.value;
+  }
+
+  private pantrySub: Closeable | null = null;
+  private pantryOf: string | null | undefined = undefined;
+
+  /** Watches the pantry the list at fid (null = the person's own) checks "at home" against. */
+  private followPantry(fid: string | null): void {
+    if (fid === this.pantryOf || this.disposed) return;
+    this.pantryOf = fid;
+    this.pantrySub?.close();
+    this.pantry = null;
+    const take = (v: readonly PantryItem[]): void => {
+      if (this.pantryOf !== fid) return;
+      this.pantry = v;
+      this.emit();
+    };
+    this.pantrySub = fid === null ? this.data.pantry.observe(take) : this.data.familyPantry.rows.watch(() => this.data.familyPantry.itemsOf(fid), take);
   }
 
   private emit(): void {
@@ -581,13 +597,16 @@ export class GroceryController {
     });
   }
 
-  /** "2 lb chicken thighs" -> Chicken thighs, 2 lb. Added to All (and to the store being shown). */
-  addManual(text: string): void {
-    const raw = kotlinTrim(text);
-    if (raw === '') return;
-    const item = itemFromText(raw, this.book.find(this.view));
-    this.stores.typed(item.name);
-    this.run(() => this.data.grocery.addItems([item]));
+  /** "2 lb chicken thighs" -> Chicken thighs, 2 lb. Added to All (and to the store being shown). Several lines (a
+   * pasted list) are several items (PastedLines; the screen asks first when there are many). Returns how many. */
+  addManual(text: string): number {
+    const lines = PastedLines.split(text);
+    if (lines.length === 0) return 0;
+    const store = this.book.find(this.view);
+    const items = lines.map((l) => itemFromText(l, store));
+    for (const it of items) this.stores.typed(it.name);
+    this.run(() => this.data.grocery.addItems(items));
+    return items.length;
   }
 
   /** Brand and note of one line (Todd 2026-12-01); blank clears. */
@@ -691,6 +710,7 @@ export class GroceryController {
   dispose(): void {
     this.disposed = true;
     for (const s of this.subs) s.close();
+    this.pantrySub?.close();
   }
 }
 

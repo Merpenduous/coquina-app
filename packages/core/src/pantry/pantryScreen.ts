@@ -4,6 +4,7 @@
 // note, and the "Need cumin and lime" line. The pantry's "You can make" card and list were removed (Todd 2026-12-01:
 // "make 'You can make' go away"); WhatCanIMake stays in whatCanIMake.ts for the recipe box.
 import { AisleCategorizer, GroceryMerger, newId } from '../grocery/merger';
+import { PastedLines } from '../grocery/pastedLines';
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import {
   barsFraction,
@@ -136,6 +137,33 @@ export function newPantryItem(name: string, category: PantryCategory, bars: numb
   if (clean === '') return null;
   const fraction = barsFraction(bars);
   return pantryItem(newId(), clean, { category, level: levelOfFraction(fraction), fraction, quantity: pack?.quantity ?? null });
+}
+
+/** "Add to the pantry" with a pasted list in the name box (bug hunt p4, 2026-12-03): one item per line (PastedLines),
+ * each on the shelf its own name says unless a category was picked, at the amount chosen. Brand, size and note are for
+ * one item, so they aren't used. Lines already in the pantry (by pantryDuplicateOf's rule, passed as isThere) are
+ * left out and counted. */
+export function newPantryItems(
+  text: string,
+  picked: PantryCategory | null,
+  bars: number,
+  isThere: (name: string, category: PantryCategory) => boolean,
+): { items: PantryItem[]; already: number } {
+  const items: PantryItem[] = [];
+  let already = 0;
+  const seen = new Set<string>();
+  for (const line of PastedLines.split(text)) {
+    const c = pantryAddCategory(line, picked);
+    const key = kotlinLowercase(line);
+    if (seen.has(key) || isThere(line, c)) {
+      already++;
+      continue;
+    }
+    seen.add(key);
+    const it = newPantryItem(line, c, bars, null);
+    if (it !== null) items.push(it);
+  }
+  return { items, already };
 }
 
 export const samePackage = (a: PantryPackage | null, b: PantryPackage | null): boolean =>
