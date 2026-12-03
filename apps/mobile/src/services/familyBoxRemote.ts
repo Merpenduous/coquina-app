@@ -3,7 +3,7 @@
 // copy all). The family's recipes themselves are never read straight from Firestore by a phone.
 import { base64Bytes, FamilyBoxLists, type AddOutcome, type Closeable, type FamilyBoxRemote, type FamilyPhoto, type PendingFamilyRecipe, TidyRecords } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
-import { collection, deleteDoc, doc, getFirestore, onSnapshot } from '@react-native-firebase/firestore';
+import { collection, deleteDoc, doc, getDocsFromServer, getFirestore, onSnapshot, query, where } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from './callables';
 
 const FUNCTIONS_REGION = 'us-central1';
@@ -150,7 +150,20 @@ export function firestoreFamilyBoxRemote(): FamilyBoxRemote {
       return out;
     },
 
-    // The first version's list (families/{fid}/boxes/{uid}_{part}); a part that isn't there is refused, which is fine.
+    // The first version's list (families/{fid}/boxes/{uid}_{part}). Only parts found by findOldList are deleted: the
+    // rules refuse a delete of a part that isn't there (logged as PERMISSION_DENIED).
     deleteOldList: (familyId, uid, part) => deleteDoc(doc(db, `families/${familyId}/boxes`, `${uid}_${part}`)),
+
+    // One read (members may read the family's boxes): the person's own parts still there. From the server only, so an
+    // empty cache offline isn't taken for "already gone".
+    async findOldList(familyId, uid) {
+      const snap = await getDocsFromServer(query(collection(db, `families/${familyId}/boxes`), where('owner', '==', uid)));
+      const parts: number[] = [];
+      for (const d of snap.docs) {
+        const m = /_(\d{1,2})$/.exec(d.id);
+        if (m !== null && d.id === `${uid}_${m[1]}`) parts.push(Number(m[1]));
+      }
+      return parts;
+    },
   };
 }

@@ -352,6 +352,8 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
       recipes: data.recipes,
       transaction: (block) => data.db.transaction(block),
       pendingMoves,
+      // The first version's titles list is taken down once per box on this phone, not at every start (bug hunt p4).
+      oldListsRetired: { has: (key) => data.settings.oldListsRetired().includes(key), add: (key) => data.settings.addOldListRetired(key) },
       // A photo only on this phone goes along with the recipe, made small enough the same way photo backup does.
       encodePhoto: (photo) => familyPhotoEncoder(photo),
       savePhoto: saveRecipePhotoBytes,

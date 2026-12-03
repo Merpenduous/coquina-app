@@ -173,8 +173,9 @@ test('update: the edited recipe goes up without a phone photo ref; a pending ans
   expect(s.fb.pending.value.map((p) => p.edit)).toEqual([true]);
 });
 
-test("starting takes down the first version's titles list of this person's box", () => {
+test("starting takes down the first version's titles list of this person's box (a remote that can't look first)", async () => {
   const s = setup([]);
+  await new Promise((r) => setTimeout(r, 0));
   expect(s.remote.oldDeletes).toEqual(['ann_0', 'ann_1', 'ann_2', 'ann_3']);
 });
 
