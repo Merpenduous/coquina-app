@@ -87,10 +87,16 @@ export const StoreChoiceWords = {
   buttonLabel: (store: string | null, n: number): string => `Store: ${store ?? ALL_STORES}${n > 0 ? `, ${n} to buy` : ''}. Tap to change.`,
   /** A row of the Store menu ("Kroger · 4", as the pills said). */
   option: (store: string | null, n: number): string => (n === 0 ? (store ?? ALL_STORES) : `${store ?? ALL_STORES} · ${n}`),
-  newStore: 'New store…',
+  /** The "+ Store" pill's spoken label and the New store row (bug hunt p4, 2026-12-03: "New store…" was read out as
+   * "New store." with a stray period). */
+  newStore: 'New store',
   manage: (store: string): string => `More for ${store}: rename, move or delete`,
   leftToBuy: (n: number): string => `${n} left to buy`,
   allInStores: 'Everything is in a store. Tap a store above to see its list.',
+  /** All with nothing to buy because the pantry covers what is left (allListNote). */
+  allAtHome: 'Nothing left to buy. Everything left is something you have at home.',
+  /** All with nothing to buy because what is left is bought (allListNote). */
+  allChecked: 'Nothing left to buy. Everything on the list is bought.',
   // Todd (2026-12-02): "remove the pills from the white space and replace them with the stores". The store pills are
   // back under the header (All, each store with what is left to buy, + Store), always on show whatever is picked.
   /** The last pill: a new store (its list shows once it is made). */
@@ -109,6 +115,29 @@ export const StoreChoiceWords = {
   /** A store can't be called All (that is the whole list). */
   notAll: `"${ALL_STORES}" is the whole list. Give the store another name.`,
 } as const;
+
+/** How many of each kind the List has (GroceryUiState's lists, as counts). */
+export interface ListCounts {
+  /** Left to buy on All itself (in no store). */
+  readonly onAll: number;
+  /** Left to buy anywhere (All and every store). */
+  readonly toBuy: number;
+  /** Bought, still on the list. */
+  readonly checked: number;
+  /** What the pantry covers ("Skipped N things you have at home"). */
+  readonly skipped: number;
+}
+
+/** The line All shows when it has no rows of its own but the list is not empty (null: All has rows, or the list is
+ * empty and says so itself). Bug hunt p4 (2026-12-03): every item skipped as one you have at home, none in a store, and
+ * All still said "Everything is in a store. Tap a store above to see its list." */
+export function allListNote(n: ListCounts): string | null {
+  if (n.onAll > 0) return null;
+  if (n.toBuy > 0) return StoreChoiceWords.allInStores;
+  if (n.skipped > 0) return StoreChoiceWords.allAtHome;
+  if (n.checked > 0) return StoreChoiceWords.allChecked;
+  return null;
+}
 
 /** All first, then every store in the person's order, each with what is left to buy there. */
 export function storeChoices(stores: readonly string[], allCount: number, countOf: (store: string) => number): StoreChoice[] {

@@ -2,8 +2,8 @@
 // dashboard and the recipe time machine, two views of My box. Free: everything is counted on the phone from the recipe
 // box and the cook log (core library/collectionStats.ts); nothing is sent. Opened from the chart button on the Recipes
 // tab. A recipe tapped here opens on its own page, and Back comes here again.
-import { AdvancedFeatures, CollectionStatsOf, TimeMachine, type AiGateway, type DataContainer, type Recipe, type TimeMachineView } from '@coquina/core';
-import { useMemo, useRef, useState, type ComponentRef } from 'react';
+import { AdvancedFeatures, CollectionScope, CollectionStatsOf, countNoun, TimeMachine, type AiGateway, type DataContainer, type NameCount, type Recipe, type StateFlow, type TimeMachineView } from '@coquina/core';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -19,13 +19,42 @@ export const COLLECTION_TITLE = 'My collection';
 const n = (x: number): string => x.toLocaleString('en-US');
 const pct = (share: number): string => `${Math.round(share * 100)}%`;
 
+/** A box the person shares in (the family box, a friend group's), for the line that says how many it holds. */
+export interface SharedBoxCount {
+  readonly name: string;
+  readonly items: StateFlow<readonly unknown[]>;
+}
+
+/** How many recipes each shared box holds now (updated as the boxes change). */
+function useSharedCounts(boxes: readonly SharedBoxCount[]): readonly NameCount[] {
+  const read = (): NameCount[] => boxes.map((b) => ({ name: b.name, count: b.items.value.length }));
+  const [counts, setCounts] = useState<readonly NameCount[]>(read);
+  const now = useRef(boxes);
+  now.current = boxes;
+  const key = boxes.map((b) => b.name).join('\n');
+  useEffect(() => {
+    const update = (): void => {
+      const next = now.current.map((b) => ({ name: b.name, count: b.items.value.length }));
+      setCounts((prev) => (prev.length === next.length && prev.every((p, i) => p.name === next[i]!.name && p.count === next[i]!.count) ? prev : next));
+    };
+    const subs = now.current.map((b) => b.items.subscribe(update));
+    update();
+    return () => subs.forEach((x) => x.close());
+  }, [key]);
+  return counts;
+}
+
 export function CollectionScreen({
   data,
   onBack,
   onOpen,
   onSortUnsorted,
   ai = null,
+  shared = [],
 }: {
+  /** Bug hunt p4 (2026-12-03): the boxes the person shares in, named with their counts above the numbers, which are My
+   * box's ("Me: 1" while 953 of the account's recipes were in the family box read as if the collection were 1 recipe). */
+  shared?: readonly SharedBoxCount[];
   /** The advanced features gateway (consent, actions, server); null signed out or without Firebase. */
   ai?: AiGateway | null;
   data: DataContainer;
@@ -45,6 +74,8 @@ export function CollectionScreen({
   const compareAi = ai !== null && advancedOn && !off.has('compare') ? ai : null;
   // The log is read when the screen opens (and again when the recipes change), like Export my recipes does.
   const cooks = useMemo(() => (recipes === null ? [] : data.recipes.allCooks()), [data, recipes]);
+  const sharedCounts = useSharedCounts(shared);
+  const scope = recipes === null ? null : CollectionScope.line(recipes.length, sharedCounts);
   return (
     <View style={{ flex: 1, backgroundColor: t.surface }}>
       <BackBar title={COLLECTION_TITLE} onBack={onBack} />
@@ -54,6 +85,12 @@ export function CollectionScreen({
         <Chip label="Collections" selected={view === 'folders'} onPress={() => setView('folders')} />
         <Chip label="Compare" selected={view === 'compare'} onPress={() => setView('compare')} />
       </View>
+      {scope !== null && (
+        <View style={styles.scope} accessible accessibilityLabel={`${scope}. ${CollectionScope.note}`}>
+          <Text style={{ color: t.onSurface, fontWeight: '600' }}>{scope}</Text>
+          <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{CollectionScope.note}</Text>
+        </View>
+      )}
       {recipes === null ? null : recipes.length === 0 ? (
         <Empty title="Nothing to count yet" body="Recipes you add or import show up here." />
       ) : view === 'dashboard' ? (
@@ -88,7 +125,7 @@ function Dashboard({ recipes, cooks, onSortUnsorted }: { recipes: readonly Recip
     s.addedThisYear > 0 ? `${n(s.addedThisYear)} added this year.` : null,
     s.sameTitleGroups > 0 ? `${n(s.sameTitleGroups)} ${s.sameTitleGroups === 1 ? 'title appears' : 'titles appear'} more than once (Tidy up > Find duplicates looks closer).` : null,
     s.noSource > 0 ? `${n(s.noSource)} ${s.noSource === 1 ? 'recipe has' : 'recipes have'} no source.` : null,
-    s.topIngredient !== null ? `Your most collected ingredient is ${s.topIngredient.name} (${n(s.topIngredient.count)} recipes).` : null,
+    s.topIngredient !== null ? `Your most collected ingredient is ${s.topIngredient.name} (${countNoun(s.topIngredient.count, 'recipe')}).` : null,
   ].filter((x): x is string => x !== null);
   // Share as image (Todd, 2026-12-01, build plan phase 4): a picture of the dashboard for the share sheet, with the app's
   // name on it. Needs react-native-view-shot (native), so it comes with a store build.
@@ -119,7 +156,7 @@ function Dashboard({ recipes, cooks, onSortUnsorted }: { recipes: readonly Recip
         Cuisines
       </Text>
       {bars.map((b) => (
-        <View key={b.name} accessible accessibilityLabel={`${b.name}: ${n(b.count)} recipes, ${pct(b.share)}`}>
+        <View key={b.name} accessible accessibilityLabel={`${b.name}: ${countNoun(b.count, 'recipe')}, ${pct(b.share)}`}>
           <View style={styles.barLabel}>
             <Text style={{ color: t.onSurface, flex: 1 }}>{b.name}</Text>
             <Text style={{ color: t.onSurfaceVariant }}>
@@ -221,6 +258,7 @@ function TimeMachinePane({ recipes, cooks, onOpen }: { recipes: readonly Recipe[
 }
 
 const styles = StyleSheet.create({
+  scope: { paddingHorizontal: space.md, paddingBottom: space.xs, gap: 2 },
   switcher: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   body: { padding: space.md, gap: space.sm, paddingBottom: space.lg * 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

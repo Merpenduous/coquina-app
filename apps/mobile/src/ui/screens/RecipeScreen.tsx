@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleS
 import { Switch } from '../brandSwitch';
 import { Icon, type IconName } from '../icons';
 import { display, Text, TextInput } from '../typography';
-import { BackBar, Button, useRecipePhoto, useSmallerPhoto } from '../components';
+import { BackBar, Button, topInset, useRecipePhoto, useSmallerPhoto } from '../components';
 import { PhotoImage } from '../photoImage';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
@@ -25,7 +25,7 @@ import { useObserved, useStateFlow } from '../hooks';
 import { useHidden } from './ExperienceScreen';
 import { CookingLabSection } from './CookingLab';
 import { CookInvite, type CookInviteFor } from '../CookInvite';
-import { cookingNow } from '../cookingNow';
+import { cookingNow, type CookingBoxRecipe } from '../cookingNow';
 import { TimerChip } from '../timerChip';
 
 /** The last timer-chip tap Cook mode has opened for (RecipeScreen's resume). */
@@ -90,6 +90,17 @@ export interface SharedRecipeHost {
   /** Goes up when the host has a newer copy than the one on show (the server's, after the one kept on the phone or the
    * tile): the page takes it up. A host that never changes its copy leaves it out. */
   readonly revision?: number;
+  /** Bug hunt p4 (2026-12-03): the recipe could not be fetched and only the tile is on show (offline, say). The page
+   * keeps the title, photo and time and says why in place of the spinner, with Try again. Null or left out: loading. */
+  readonly loadFailed?: LoadFailed | null;
+  /** A family box or friend group recipe: where a Cook timer's chip opens it again from anywhere (ui/cookingNow.ts). */
+  readonly reopen?: CookingBoxRecipe | null;
+}
+/** Why a shared recipe's page has only its tile, and the way to ask again. */
+export interface LoadFailed {
+  readonly title: string;
+  readonly body: string;
+  retry(): void;
 }
 export interface OthersMarks {
   readonly uid: string;
@@ -157,6 +168,7 @@ export function RecipeScreen({
     setFamilyRecipe(family.recipe);
   }
   const loading = family?.loading === true;
+  const failed = loading ? (family?.loadFailed ?? null) : null;
   const recipe = family !== null ? (familyRecipe === null ? null : SharedMarkKeys.apply(familyRecipe, family.marks)) : own;
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const units = useStateFlow(data.settings.unitSystem);
@@ -203,10 +215,12 @@ export function RecipeScreen({
   const cookingHere = useStateFlow(cookingNow);
   const resumeStep = cookingHere !== null && cookingHere.recipeId === (recipe?.id ?? id) ? cookingHere.step : 0;
   useEffect(() => {
-    if (resume === undefined || resume <= handledResume) return;
+    // A family box recipe opened from the chip (bug hunt p4): Cook mode waits for its steps (the copy kept on the phone
+    // is there at once; otherwise the server's).
+    if (resume === undefined || resume <= handledResume || loading) return;
     handledResume = resume;
     setCooking(true);
-  }, [resume]);
+  }, [resume, loading]);
 
   if (recipe === null) {
     return (
@@ -334,6 +348,7 @@ export function RecipeScreen({
         factor={factor}
         original={!simplified}
         startAt={resumeStep}
+        box={family?.reopen ?? null}
         onDone={(made) => {
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');
@@ -367,9 +382,12 @@ export function RecipeScreen({
     : {};
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
-  const stats: Array<[string, number]> = [];
+  // While a shared recipe loads (only its tile is known: the total time), Prep and Cook hold their places with a blank
+  // bar (null), so nothing below moves when they come in (bug hunt p4, 2026-12-03).
+  const stats: Array<[string, number | null]> = [];
   for (const [label, m] of [['Prep', recipe.prepMinutes], ['Cook', recipe.cookMinutes], ['Total', effectiveTotalMinutes(recipe)]] as Array<[string, number | null]>) {
     if (m !== null && m > 0) stats.push([label, m]);
+    else if (loading && failed === null && label !== 'Total') stats.push([label, null]);
   }
 
   return (
@@ -396,6 +414,8 @@ export function RecipeScreen({
             <Pressable onLongPress={canHoldDay ? () => setHoldDay(true) : undefined} accessible={false}>
               <PhotoImage source={src} placeholder={heroSmall} style={styles.hero} priority="high" placeholderColor={t.surfaceContainer} accessibilityIgnoresInvertColors />
             </Pressable>
+            {/* The status bar's white icons over a light photo (bug hunt p4): a soft dark fade under them. */}
+            <View pointerEvents="none" style={[styles.scrim, { height: topInset + space.xl }]} testID="hero-scrim" />
             <View style={styles.heroButtons}>
               <HeroButton icon="arrow_back_rounded" label="Back" onPress={onBack} color={t.onSurface} />
               <View style={{ flex: 1 }} />
@@ -419,6 +439,9 @@ export function RecipeScreen({
           {recipe.sourceName !== null && recipe.sourceName.trim() !== '' && <SourceLine name={recipe.sourceName} link={sourceLinkOf(recipe)} />}
           {credit !== null && <Text style={[styles.credit, { color: t.onSurfaceVariant }]}>{SamplePhotos.creditLine(credit)}</Text>}
           {recipe.description !== '' && <About text={recipe.description} />}
+          {/* Bug hunt p4 (2026-12-03): the source line and the description came in 0.5-1 s after the page opened and
+              pushed Ingredients down; their room is kept while the recipe loads. */}
+          {loading && failed === null && <LoadingLines />}
 
           {family !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>{family.byline}</Text>}
           {/* Todd (2026-11-30): "Taste" and "Ease of Cooking", the faces in the same columns as the stars. */}
@@ -436,7 +459,11 @@ export function RecipeScreen({
               {stats.map(([label, m], i) => (
                 <View key={label} style={[styles.stat, i === 0 ? { paddingLeft: 0 } : { borderLeftWidth: 1, borderLeftColor: t.outlineVariant }]}>
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{label}</Text>
-                  <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{minutesText(m)}</Text>
+                  {m === null ? (
+                    <View style={[styles.skeleton, { width: 56, height: 19, marginVertical: 3, backgroundColor: t.surfaceContainer }]} />
+                  ) : (
+                    <Text style={{ color: t.onSurface, fontSize: 19, fontWeight: '700' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{minutesText(m)}</Text>
+                  )}
                 </View>
               ))}
             </View>
@@ -489,7 +516,16 @@ export function RecipeScreen({
               )
             )}
           </View>
-          {loading && <ActivityIndicator color={t.primary} accessibilityLabel="Loading the recipe" style={{ alignSelf: 'flex-start', marginVertical: space.md }} testID="recipe-loading" />}
+          {loading && failed === null && <ActivityIndicator color={t.primary} accessibilityLabel="Loading the recipe" style={{ alignSelf: 'flex-start', marginVertical: space.md }} testID="recipe-loading" />}
+          {failed !== null && (
+            <View style={[styles.failed, { backgroundColor: t.surfaceContainerLow }]} accessibilityLiveRegion="polite" testID="recipe-load-failed">
+              <Text style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{failed.title}</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>{failed.body}</Text>
+              <Pressable onPress={failed.retry} accessibilityRole="button" style={({ pressed }) => [styles.retry, { borderColor: t.primary, opacity: pressed ? 0.8 : 1 }]}>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>Try again</Text>
+              </Pressable>
+            </View>
+          )}
           {recipe.ingredients.map((ing, i) => {
             const on = ticked.has(i);
             const toggle = (): void => {
@@ -721,6 +757,22 @@ function HeroButton({ icon, label, onPress, color }: { icon: IconName; label: st
 
 /** Todd 2026-12-01 ("it pulled a ton of stuff into the top of the recipe"): a long intro shows three lines until
  * tapped, so the ratings and ingredients stay near the top. Edit the recipe to change or clear it. */
+/** Where the source line and the description go, held open while a shared recipe loads (grey bars, read as loading). */
+function LoadingLines() {
+  const t = useTheme();
+  const bar = (width: `${number}%`, height: number) => <View style={[styles.skeleton, { width, height, backgroundColor: t.surfaceContainer }]} />;
+  return (
+    <View style={{ gap: space.sm, paddingVertical: 2 }} accessible accessibilityLabel="Loading the recipe" testID="recipe-loading-lines">
+      {bar('45%', 15)}
+      <View style={{ gap: 7, marginTop: space.xs }}>
+        {bar('100%', 15)}
+        {bar('92%', 15)}
+        {bar('70%', 15)}
+      </View>
+    </View>
+  );
+}
+
 function About({ text }: { text: string }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
@@ -798,6 +850,11 @@ const styles = StyleSheet.create({
   // happiest face stay on screen (they were cut off at 320 dp). Both labels shrink alike, so the columns still line up.
   ratingLabel: { width: 128, fontSize: 15, flexShrink: 1 },
   statRow: { flexDirection: 'row', marginTop: space.md },
+  skeleton: { borderRadius: 4 },
+  failed: { borderRadius: radius.md, padding: space.md, gap: space.xs, marginVertical: space.sm },
+  retry: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: space.xs, minHeight: 44, justifyContent: 'center' },
+  // A fade from the status bar down; backgroundImage is React Native's own (0.88), nothing native is added.
+  scrim: { position: 'absolute', left: 0, right: 0, top: 0, backgroundImage: 'linear-gradient(to bottom, rgba(0,0,0,0.45), rgba(0,0,0,0))' },
   stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2, flexShrink: 1 },
   // flexWrap: where the servings stepper doesn't fit beside the heading, it moves under it instead of covering it.
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, flexWrap: 'wrap', rowGap: space.sm },

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { recipe } from '../../src/model/models';
 import { ingredient } from '../../src/model/units';
-import { CollectionStatsOf, ingredientKey, TimeMachine } from '../../src/library/collectionStats';
+import { CollectionScope, CollectionStatsOf, ingredientKey, TimeMachine } from '../../src/library/collectionStats';
 
 const at = (y: number, m = 1, d = 1): number => new Date(y, m - 1, d).getTime();
 const NOW = at(2026, 12, 1);
@@ -101,5 +101,15 @@ describe('time machine', () => {
     expect(TimeMachine.rows({ kind: 'cooked', year: 1969 }, withStarters, odd, NOW)).toEqual([]);
     expect(TimeMachine.rows({ kind: 'notMade', years: 5 }, withStarters, odd, NOW).map((r) => r.recipe.id)).toEqual(['b', 'a']);
     expect(CollectionStatsOf.of(withStarters, new Map(), NOW).total).toBe(box.length + 3);
+  });
+});
+
+describe('collection scope (bug hunt p4)', () => {
+  test('My box and each shared box, counted with the right noun', () => {
+    expect(CollectionScope.line(1, [{ name: 'Family box', count: 953 }])).toBe('My box: 1 recipe · Family box: 953 recipes');
+    expect(CollectionScope.line(2, [{ name: 'Family box', count: 1 }, { name: 'Book club', count: 1200 }])).toBe('My box: 2 recipes · Family box: 1 recipe · Book club: 1,200 recipes');
+  });
+  test('no shared box: no line', () => {
+    expect(CollectionScope.line(5, [])).toBeNull();
   });
 });

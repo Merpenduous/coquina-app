@@ -5,6 +5,7 @@
 import type { Recipe } from '../model/models';
 import { MealVariety } from '../plan/weekFill';
 import { SearchText } from '../search/dietTags';
+import { countNoun } from '../misc/words';
 
 export interface NameCount {
   readonly name: string;
@@ -127,6 +128,19 @@ export const CollectionStatsOf = {
     const rows = [...head, ...(other > 0 ? [{ name: 'Other', count: other }] : []), ...(s.noCuisine > 0 ? [{ name: 'Not sorted yet', count: s.noCuisine }] : [])];
     return rows.map((r) => ({ ...r, share: r.count / s.total }));
   },
+};
+
+/** Bug hunt p4 (2026-12-03): My collection said "1 recipe" for an account whose 953 other recipes are in the family
+ * box. Its numbers stay My box's (the cook log, favorites, collections and dates are your own), and a line above them
+ * says so, with how many each shared box holds. */
+export const CollectionScope = {
+  /** "My box: 1 recipe · Family box: 953 recipes", or null with no shared box to name (My box is all there is). */
+  line(mine: number, shared: readonly NameCount[]): string | null {
+    if (shared.length === 0) return null;
+    return [`My box: ${countNoun(mine, 'recipe')}`, ...shared.map((b) => `${b.name}: ${countNoun(b.count, 'recipe')}`)].join(' · ');
+  },
+  /** Under the line: which box the numbers count. */
+  note: 'Everything here is from My box.',
 };
 
 // ------------------------------------------------------------------------------------------------ time machine

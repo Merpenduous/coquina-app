@@ -22,6 +22,7 @@ import {
   ControlWords,
   STORE_SORT_CHOICES,
   StoreChoiceWords,
+  allListNote,
   storeChoices,
   storeSortLabel,
   type FamilyBox,
@@ -610,6 +611,9 @@ export function ListScreen({
 
   const master = (): ReactNode => {
     const skipped = state.skipped.length;
+    const atHomeMenu = (item: GroceryItem): void =>
+      setMenu({ title: item.name, options: [{ label: 'Add anyway', onPick: () => vm.addAnyway(item) }, { label: 'Remove from the list', onPick: () => remove(item) }] });
+    const allNote = allListNote({ onAll: state.onAll.length, toBuy: state.toBuy.length, checked: state.checked.length, skipped });
     return (
       <>
         {state.loaded && GroceryUi.isEmpty(state) && (
@@ -619,8 +623,9 @@ export function ListScreen({
             <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>Type above to add something, add a recipe from its page, or tap Make list on your plan.</Text>
           </View>
         )}
-        {state.loaded && !GroceryUi.isEmpty(state) && state.groups.length === 0 && (
-          <Text style={{ color: t.onSurfaceVariant, paddingVertical: space.lg }}>{StoreChoiceWords.allInStores}</Text>
+        {/* Bug hunt p4: what All says with no rows of its own (in a store, at home, or bought; core allListNote). */}
+        {state.loaded && !GroceryUi.isEmpty(state) && state.groups.length === 0 && allNote !== null && (
+          <Text style={{ color: t.onSurfaceVariant, paddingVertical: space.lg }}>{allNote}</Text>
         )}
         {skipped > 0 && (
           <Pressable onPress={() => vm.toggleSkipped()} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}>
@@ -647,7 +652,15 @@ export function ListScreen({
           <>
             <Text key="home-head" style={[styles.heading, { color: t.onSurfaceVariant, paddingVertical: space.sm }]}>AT HOME</Text>
             {state.skipped.map((r) => (
-              <View key={`skipped-${r.item.id}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
+              // Bug hunt p4: a line you have at home can be taken off the list too (hold: Add anyway / Remove).
+              <Pressable
+                key={`skipped-${r.item.id}`}
+                onLongPress={() => atHomeMenu(r.item)}
+                accessibilityHint={`Hold for more for ${r.item.name}`}
+                accessibilityActions={[{ name: 'longpress', label: 'More' }]}
+                onAccessibilityAction={(e) => e.nativeEvent.actionName === 'longpress' && atHomeMenu(r.item)}
+                style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}
+              >
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: t.onSurfaceVariant }}>{r.text}</Text>
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{r.item.fromRecipes.length > 0 ? `You have this at home · ${r.item.fromRecipes.join(', ')}` : 'You have this at home'}</Text>
@@ -655,7 +668,7 @@ export function ListScreen({
                 <Pressable onPress={() => vm.addAnyway(r.item)} accessibilityRole="button" style={{ padding: space.sm }}>
                   <Text style={{ color: t.primary, fontWeight: '600' }}>Add anyway</Text>
                 </Pressable>
-              </View>
+              </Pressable>
             ))}
           </>
         )}
@@ -708,7 +721,7 @@ export function ListScreen({
     actions = (
       <>
         <View style={{ flex: 1 }}>
-          <Button label={state.stores.length === 0 ? 'Add store' : 'Put all in…'} kind="outlined" onPress={() => (state.stores.length === 0 ? newStore(unpushed) : pickStore(unpushed))} />
+          <Button label={state.stores.length === 0 ? 'Add store' : 'Put all in a store'} kind="outlined" onPress={() => (state.stores.length === 0 ? newStore(unpushed) : pickStore(unpushed))} />
         </View>
         <View style={{ flex: 1 }}>
           <Button label={SHOP_THE_LIST} onPress={() => setShopping(true)} />
