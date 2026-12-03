@@ -1,0 +1,119 @@
+// The Plan tab's hold menu (Todd, 2026-12-02): Open recipe / Move to another day / Remove, with Undo.
+import { afterEach, expect, test } from 'vitest';
+import { RecipeDatabase } from '../../src/data/recipeDatabase';
+import { PlanRepository } from '../../src/data/repositories';
+import { prepareRoomDatabase } from '../../src/data/roomSchema';
+import { SyncMappers, SyncOutboxWriter } from '../../src/data/syncOutboxWriter';
+import { FieldMerge, StampedDocs } from '../../src/sync/fieldMerge';
+import { planEntry, type PlanEntry } from '../../src/model/plan';
+import { PlanEntryMenu } from '../../src/plan/entryMenu';
+import { kx } from '../../src/kotlin/jsonElement';
+import { nodeSql } from '../data/nodeSql';
+
+const open: { close(): void }[] = [];
+afterEach(() => open.splice(0).forEach((d) => d.close()));
+
+function plan(uid: string | null = null, familyId: string | null = null) {
+  const sql = nodeSql();
+  const scratch = nodeSql();
+  open.push(sql, scratch);
+  prepareRoomDatabase(sql, scratch, { wal: false });
+  const db = new RecipeDatabase(sql);
+  let t = 1000;
+  const clock = () => ++t;
+  return { db, plan: new PlanRepository(db, clock, new SyncOutboxWriter(db, () => uid, clock, familyId === null ? null : () => familyId)) };
+}
+
+// 20424 = Tuesday, Dec 2 2025.
+const TUE = 20424;
+const soup: PlanEntry = planEntry('e1', TUE, 'RECIPE', 'Chicken soup', { recipeId: 'r1', servings: 6, note: 'double the carrots', makesExtra: true, course: 'DINNER' });
+
+test('the menu: Open recipe only for a meal with a recipe, then Move to another day, then Remove', () => {
+  expect(PlanEntryMenu.choices(soup).map((c) => c.label)).toEqual(['Open recipe', 'Move to another day', 'Remove']);
+  const byName = planEntry('n1', TUE, 'NOTE', 'Grilled cheese', { course: 'LUNCH' });
+  expect(PlanEntryMenu.choices(byName).map((c) => c.action)).toEqual(['move', 'remove']);
+});
+
+test('the words: Removed Tuesday dinner, Moved to Thursday lunch; no meal set reads as dinner', () => {
+  expect(PlanEntryMenu.weekday(0)).toBe('Thursday');
+  expect(PlanEntryMenu.weekday(-1)).toBe('Wednesday');
+  expect(PlanEntryMenu.removedText(soup)).toBe('Removed Tuesday dinner');
+  expect(PlanEntryMenu.removedText({ epochDay: TUE + 5, course: 'BREAKFAST' })).toBe('Removed Sunday breakfast');
+  expect(PlanEntryMenu.removedText({ epochDay: TUE, course: null })).toBe('Removed Tuesday dinner');
+  expect(PlanEntryMenu.movedText(TUE + 2, 'LUNCH')).toBe('Moved to Thursday lunch');
+  expect(PlanEntryMenu.title(soup)).toBe('Tuesday dinner: Chicken soup');
+});
+
+test('remove then restore brings back the exact entry: same id, day, meal, recipe, servings, note, makes extra', () => {
+  const c = plan();
+  c.plan.upsert(soup);
+  c.plan.upsert(planEntry('e2', TUE, 'NOTE', 'Salad', { course: 'LUNCH' }));
+  const gone = c.plan.remove('e1');
+  expect(gone).toEqual(soup);
+  expect(c.plan.range(TUE, TUE).map((e) => e.id)).toEqual(['e2']);
+  expect(c.plan.remove('e1')).toBeNull();
+  c.plan.restore(gone!);
+  expect(c.plan.range(TUE, TUE).find((e) => e.id === 'e1')).toEqual(soup);
+});
+
+test('remove keeps an unset meal unset, so Undo writes back exactly what was stored', () => {
+  const c = plan();
+  const old = planEntry('o1', TUE, 'RECIPE', 'Old soup', { recipeId: 'r9', course: null });
+  c.plan.upsert(old);
+  // Read through the plan, it shows the recipe's default slot; the stored row has none.
+  expect(c.plan.range(TUE, TUE)[0]!.course).toBe('DINNER');
+  const gone = c.plan.remove('o1')!;
+  expect(gone.course).toBeNull();
+  c.plan.restore(gone);
+  expect(c.db.plan.get('o1')!.course).toBeNull();
+});
+
+test('move puts the same entry on another day and meal, leaves the meals there alone, and Undo puts it back', () => {
+  const c = plan();
+  c.plan.upsert(soup);
+  const thu = planEntry('e3', TUE + 2, 'RECIPE', 'Tacos', { recipeId: 'r3', course: 'LUNCH' });
+  c.plan.upsert(thu);
+  const before = c.plan.move('e1', TUE + 2, 'LUNCH');
+  expect(before).toEqual(soup);
+  expect(c.plan.range(TUE, TUE)).toEqual([]);
+  const there = c.plan.range(TUE + 2, TUE + 2);
+  expect(there.find((e) => e.id === 'e3')).toEqual(thu);
+  expect(there.find((e) => e.id === 'e1')).toEqual({ ...soup, epochDay: TUE + 2, course: 'LUNCH' });
+  c.plan.restore(before!);
+  expect(c.plan.range(TUE, TUE)).toEqual([soup]);
+  expect(c.plan.move('missing', TUE, 'DINNER')).toBeNull();
+});
+
+test('signed in: Remove queues a tombstone and Undo queues the whole entry after it, which revives it everywhere', () => {
+  const c = plan('u1');
+  c.plan.upsert(soup);
+  const sent = c.db.syncOutbox.nextAfter(0, 100).length;
+  const gone = c.plan.remove('e1')!;
+  c.plan.restore(gone);
+  const q = c.db.syncOutbox.nextAfter(0, 100).slice(sent);
+  expect(q.map((e) => [e.collection, e.docId])).toEqual([
+    ['users/u1/plan', 'e1'],
+    ['users/u1/plan', 'e1'],
+  ]);
+  expect(q[0]!.fieldsJson).toBe('{"isDeleted":true}');
+  expect(q[1]!.createdAt).toBeGreaterThan(q[0]!.createdAt);
+  // What the server and every phone compute from the three writes (FieldMerge, the same everywhere).
+  const fields = SyncMappers.planFields(gone);
+  let doc = StampedDocs.stamped(fields, 1);
+  doc = FieldMerge.merge(doc, StampedDocs.deleted(q[0]!.createdAt));
+  expect(StampedDocs.isDeleted(doc)).toBe(true);
+  doc = FieldMerge.merge(doc, StampedDocs.stamped(fields, q[1]!.createdAt));
+  expect(StampedDocs.isDeleted(doc)).toBe(false);
+  expect(kx.toString(doc.fields.get('servings')!)).toBe('6');
+});
+
+test("the family's shared plan: Remove and Undo go to the family's plan", () => {
+  const c = plan('u1', 'fam1');
+  c.plan.upsert(soup);
+  const sent = c.db.syncOutbox.nextAfter(0, 100).length;
+  c.plan.restore(c.plan.remove('e1')!);
+  const paths = c.db.syncOutbox.nextAfter(0, 100).slice(sent).map((e) => e.collection);
+  expect(paths).toHaveLength(2);
+  expect(new Set(paths)).toEqual(new Set([paths[0]]));
+  expect(paths[0]).toContain('fam1');
+});

@@ -59,6 +59,10 @@ import {
   type MealWish,
   type SoundsGoodPerson,
   type StateFlow,
+  type MealSlot,
+  type TidyRecord,
+  newId,
+  planEntry,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
@@ -74,6 +78,8 @@ import { showingBox, type FriendGroup, type FriendGroupsService } from '../../se
 import { boxRefOf, currentBox } from '../boxChoice';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import { useHidden } from './ExperienceScreen';
+import { AddToDay, AddToDaySheet } from './AddToDay';
+import { SnackLine, type Snack } from '../snackLine';
 import { PendingRecipeSheet } from './PendingRecipeScreen';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
@@ -338,6 +344,39 @@ export function LibraryScreen({
     },
     [isFamily, familyByKey, onOpenFamilyBoxRecipe, activeBox, groupId, onOpenGroupRecipe, onOpen],
   );
+  // Todd (2026-12-02): "on recipe screen, long press should pull up add to day slider". A long press on a tile opens the
+  // recipe page's Add to a day for it, onto the plan of the place showing (the place switcher picks the plan too). A
+  // family or friend group box tile: the whole recipe comes from the box (at once when this phone opened it before),
+  // and goes on the plan as its page's Add to a day does (FamilyService.planRecipe, with its Tidy up flags).
+  const planHidden = useHidden(data).has('plan');
+  const [held, setHeld] = useState<Held | null>(null);
+  const [heldSnack, setHeldSnack] = useState<Snack | null>(null);
+  const hold = useCallback(
+    (id: string) => {
+      if (activeBox !== null) {
+        const item = familyByKey.get(id);
+        if (item === undefined) return;
+        const box = activeBox;
+        const kept = box.cachedRecipe(item);
+        setHeld({ key: id, recipe: kept?.recipe ?? FamilyBoxLists.tileRecipe(item), tidy: kept?.tidy ?? null, fromBox: true, loading: kept === null, failed: false });
+        box.openWithTidy(item).then(
+          (x) => setHeld((h) => (h !== null && h.key === id ? { ...h, recipe: x.recipe, tidy: x.tidy, loading: false } : h)),
+          () => setHeld((h) => (h !== null && h.key === id ? { ...h, loading: false, failed: kept === null } : h)),
+        );
+        return;
+      }
+      const r = groupId !== null ? (shared.find((g) => g.recipe.id === id)?.recipe ?? null) : (data.recipes.get(id) ?? null);
+      if (r !== null) setHeld({ key: id, recipe: r, tidy: null, fromBox: false, loading: false, failed: false });
+    },
+    [activeBox, familyByKey, groupId, shared, data],
+  );
+  const heldPlan =
+    held === null || !held.fromBox || family === null
+      ? undefined
+      : held.failed
+        ? // Offline and never opened here: the entry names it by its id in the box (the plan opens it there).
+          (r: Recipe, day: number, slot: MealSlot) => data.plan.upsert(planEntry(newId(), day, 'RECIPE', r.title, { recipeId: held.key, course: slot }))
+        : (r: Recipe, day: number, slot: MealSlot) => void family.planRecipe(r, day, slot, held.tidy);
   // Todd (2026-12-01): Select on My box, then Select all / Add to family recipes / Move to family recipes.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -404,12 +443,13 @@ export function LibraryScreen({
           recipe={item}
           width={cardWidth}
           onOpen={selecting ? toggle : open}
+          onHold={selecting || planHidden ? undefined : hold}
           byline={isFamily ? familyByKey.get(item.id)?.addedByName : undefined}
           selected={selecting ? picked.has(item.id) : undefined}
         />
       );
     },
-    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle, waitingByKey, openWaitingTile],
+    [cardWidth, open, isFamily, familyByKey, selecting, picked, toggle, waitingByKey, openWaitingTile, planHidden, hold],
   );
   const [sortMenu, setSortMenu] = useState(false);
   // Todd (2026-12-01): "for Rate, just put the next 15 things in that don't have a star rating": the box showing, in
@@ -605,6 +645,23 @@ export function LibraryScreen({
         onPick={(s) => data.settings.setLibrarySort(s)}
         onClose={() => setSortMenu(false)}
       />
+      <AddToDaySheet visible={held !== null} onClose={() => setHeld(null)}>
+        {held !== null && (
+          <AddToDay
+            key={held.key}
+            data={data}
+            recipe={held.recipe}
+            factor={1}
+            plan={heldPlan}
+            loading={held.loading}
+            onDone={(m) => {
+              setHeld(null);
+              if (m !== null) setHeldSnack({ text: m, action: null, n: Date.now() });
+            }}
+          />
+        )}
+      </AddToDaySheet>
+      <SnackLine snack={heldSnack} onClose={() => setHeldSnack(null)} />
     </View>
   );
 }
@@ -973,14 +1030,36 @@ function SelectButton({ label, onPress, primary = false, disabled = false }: { l
 
 /** [waiting]: the badge of a recipe waiting for the owner's approval (Todd, 2026-12-02: "lighter colored"); the tile is
  * faded and the badge sits over its top-left corner. */
-const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, byline, selected, waiting }: { recipe: Recipe; width: number; onOpen: (id: string) => void; byline?: string | undefined; selected?: boolean | undefined; waiting?: string | undefined }) {
+/** A tile held on the Recipes tab, for Add to a day: the recipe (a box's as it loads), and how it goes on the plan. */
+interface Held {
+  readonly key: string;
+  readonly recipe: Recipe;
+  readonly tidy: TidyRecord | null;
+  /** From the family's or a friend group's box. */
+  readonly fromBox: boolean;
+  readonly loading: boolean;
+  /** The box's copy couldn't be read (offline, never opened on this phone). */
+  readonly failed: boolean;
+}
+
+const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, onHold, byline, selected, waiting }: { recipe: Recipe; width: number; onOpen: (id: string) => void; /** Long press: Add to a day. */ onHold?: ((id: string) => void) | undefined; byline?: string | undefined; selected?: boolean | undefined; waiting?: string | undefined }) {
   const onPress = (): void => onOpen(recipe.id);
+  const holdIt = onHold === undefined ? undefined : (): void => onHold(recipe.id);
   const t = useTheme();
   const time = minutes(recipe);
   const meta = [time, recipe.servings !== null && recipe.servings > 0 ? `Serves ${recipe.servings}` : null].filter((x) => x !== null).join(' · ');
   if (width <= 0) return <View style={{ flex: 1 }} />;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={waiting !== undefined ? `${recipe.title}, ${waiting}` : recipe.title} style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}>
+    <Pressable
+      onPress={onPress}
+      onLongPress={holdIt}
+      accessibilityRole="button"
+      accessibilityLabel={waiting !== undefined ? `${recipe.title}, ${waiting}` : recipe.title}
+      accessibilityHint={holdIt !== undefined ? 'Long press to add it to a day' : undefined}
+      accessibilityActions={holdIt !== undefined ? [{ name: 'longpress', label: 'Add to a day' }] : undefined}
+      onAccessibilityAction={holdIt !== undefined ? (e) => e.nativeEvent.actionName === 'longpress' && holdIt() : undefined}
+      style={({ pressed }) => ({ width, opacity: pressed ? 0.85 : 1 })}
+    >
       <View>
         <View style={waiting !== undefined ? styles.faded : undefined}>
           <RecipeTile recipe={recipe} size={width} />

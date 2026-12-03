@@ -1,16 +1,24 @@
 // Add a recipe to a day (Flutter features/plan meal_day_picker.dart AddToDaySheet and library/quick_actions.dart
 // _addToDay): the next two weeks with what each meal slot holds, the recipe's default slot first, a taken slot replaced,
 // and "Also add to grocery list" remembered in settings.
-import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, planEntry, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+//
+// The same day and meal picker moves a planned meal (Todd, 2026-12-02: the Plan tab's hold menu, Move to another day):
+// MoveToDay keeps the entry as it is (recipe, servings, note) and only changes its day and meal; nothing already
+// on that meal is replaced. AddToDaySheet is the slide-up sheet both sit in: the recipe page's + menu, a long press on a
+// recipe tile on the Recipes tab or on the recipe page's photo and title, and the Plan tab's hold menu.
+import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
+import { useState, type ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { useSheetOpen } from '../openSheets';
+import { navBarInset, radius, space, useTheme } from '../theme';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** How many days the picker offers, from today. */
+const PICK_DAYS = 14;
 
 /** "Today", "Tomorrow", or "Tue, Dec 2". */
 export function planDayLabel(day: number, today: number): string {
@@ -20,10 +28,26 @@ export function planDayLabel(day: number, today: number): string {
   return `${DAYS[(((day + 4) % 7) + 7) % 7]}, ${MONTHS[d.month - 1]} ${d.dayOfMonth}`;
 }
 
-export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (message: string | null) => void; /** A family box recipe: puts it on the plan and shares it (FamilyService.planRecipe). */ plan?: (recipe: Recipe, day: number, slot: MealSlot) => void }) {
+export function AddToDay({
+  data,
+  recipe,
+  factor,
+  onDone,
+  plan,
+  loading = false,
+}: {
+  data: DataContainer;
+  recipe: Recipe;
+  factor: number;
+  onDone: (message: string | null) => void;
+  /** A family box recipe: puts it on the plan and shares it (FamilyService.planRecipe). */
+  plan?: (recipe: Recipe, day: number, slot: MealSlot) => void;
+  /** The whole recipe is still on its way (a family box tile held on the Recipes tab): Add waits for it. */
+  loading?: boolean;
+}) {
   const t = useTheme();
   const today = LocalDate.now().toEpochDay();
-  const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today, today + 13, cb), [], [data, today]);
+  const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today, today + PICK_DAYS - 1, cb), [], [data, today]);
   const alsoListSaved = useStateFlow(data.settings.addToDayAlsoList);
   const [alsoList, setAlsoList] = useState(alsoListSaved);
   const [day, setDay] = useState(today);
@@ -31,12 +55,13 @@ export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataCon
   const taken = entries.filter((e) => e.epochDay === day && (e.course ?? 'DINNER') === slot);
 
   const add = (): void => {
+    if (loading) return;
     if (alsoList !== alsoListSaved) data.settings.setAddToDayAlsoList(alsoList);
     for (const old of taken) data.plan.delete(old.id);
     if (plan !== undefined) plan(recipe, day, slot);
     else data.plan.upsert(planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot }));
     let message = `Added to ${MealSlots.label(slot).toLowerCase()} on ${planDayLabel(day, today)}`;
-    if (alsoList) {
+    if (alsoList && recipe.ingredients.length > 0) {
       const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
       message += added ? ', and to your grocery list.' : '. Its ingredients are already on your list.';
     }
@@ -44,10 +69,93 @@ export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataCon
   };
 
   return (
+    <DaySlotPicker
+      title="Add to a day"
+      entries={entries}
+      today={today}
+      day={day}
+      slot={slot}
+      onDay={setDay}
+      onSlot={setSlot}
+      note={taken.length > 0 ? `Replaces ${taken.map((e) => e.title).join(', ')}` : null}
+      confirm={loading ? 'Loading…' : 'Add'}
+      onConfirm={add}
+      onCancel={() => onDone(null)}
+    >
+      <View style={styles.row}>
+        <Text style={{ color: t.onSurface, flex: 1 }}>Also add to grocery list</Text>
+        <Switch value={alsoList} onValueChange={setAlsoList} />
+      </View>
+    </DaySlotPicker>
+  );
+}
+
+/** Move to another day (the Plan tab's hold menu): the same entry, another day and meal. onDone gets the day and meal
+ * picked, or null for Cancel; the caller moves it (PlanRepository.move) so it can offer Undo. */
+export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry: PlanEntry; onDone: (to: { day: number; slot: MealSlot } | null) => void }) {
+  const today = LocalDate.now().toEpochDay();
+  const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today, today + PICK_DAYS - 1, cb), [], [data, today]);
+  const [day, setDay] = useState(entry.epochDay >= today && entry.epochDay < today + PICK_DAYS ? entry.epochDay : today);
+  const [slot, setSlot] = useState<MealSlot>(PlanEntryMenu.slotOf(entry));
+  const there = entries.filter((e) => e.id !== entry.id && e.epochDay === day && (e.course ?? 'DINNER') === slot);
+  const unchanged = day === entry.epochDay && slot === PlanEntryMenu.slotOf(entry);
+  return (
+    <DaySlotPicker
+      title="Move to another day"
+      subtitle={entry.title}
+      entries={entries}
+      today={today}
+      day={day}
+      slot={slot}
+      onDay={setDay}
+      onSlot={setSlot}
+      note={there.length > 0 ? `Also on that meal: ${there.map((e) => e.title).join(', ')}` : null}
+      confirm="Move"
+      onConfirm={() => onDone(unchanged ? null : { day, slot })}
+      onCancel={() => onDone(null)}
+    />
+  );
+}
+
+/** The two weeks of days (each with the first letter of every meal it holds), the meal chips, a note, and the buttons. */
+function DaySlotPicker({
+  title,
+  subtitle,
+  entries,
+  today,
+  day,
+  slot,
+  onDay,
+  onSlot,
+  note,
+  confirm,
+  onConfirm,
+  onCancel,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  entries: readonly PlanEntry[];
+  today: number;
+  day: number;
+  slot: MealSlot;
+  onDay: (d: number) => void;
+  onSlot: (s: MealSlot) => void;
+  note: string | null;
+  confirm: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  return (
     <View style={[styles.panel, { backgroundColor: t.surfaceContainerLow }]}>
-      <Text style={[styles.title, { color: t.onSurface }]}>Add to a day</Text>
+      <View style={{ gap: 2 }}>
+        <Text style={[styles.title, { color: t.onSurface }]} accessibilityRole="header">{title}</Text>
+        {subtitle !== undefined && <Text style={{ color: t.onSurfaceVariant }} numberOfLines={2}>{subtitle}</Text>}
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
-        {Array.from({ length: 14 }, (_, i) => today + i).map((d) => {
+        {Array.from({ length: PICK_DAYS }, (_, i) => today + i).map((d) => {
           const selected = d === day;
           const letters = MEAL_SLOTS.filter((s) => entries.some((e) => e.epochDay === d && (e.course ?? 'DINNER') === s))
             .map((s) => s[0])
@@ -55,8 +163,9 @@ export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataCon
           return (
             <Pressable
               key={d}
-              onPress={() => setDay(d)}
+              onPress={() => onDay(d)}
               accessibilityRole="button"
+              accessibilityLabel={planDayLabel(d, today)}
               accessibilityState={{ selected }}
               style={[styles.day, { backgroundColor: selected ? t.primary : t.surface, borderColor: t.outlineVariant }]}
             >
@@ -69,23 +178,32 @@ export function AddToDay({ data, recipe, factor, onDone, plan }: { data: DataCon
       </ScrollView>
       <View style={styles.chips}>
         {MEAL_SLOTS.map((s) => (
-          <Chip key={s} label={MealSlots.label(s)} selected={s === slot} onPress={() => setSlot(s)} />
+          <Chip key={s} label={MealSlots.label(s)} selected={s === slot} onPress={() => onSlot(s)} />
         ))}
       </View>
-      {taken.length > 0 && <Text style={{ color: t.onSurfaceVariant }}>Replaces {taken.map((e) => e.title).join(', ')}</Text>}
-      <View style={styles.row}>
-        <Text style={{ color: t.onSurface, flex: 1 }}>Also add to grocery list</Text>
-        <Switch value={alsoList} onValueChange={setAlsoList} />
-      </View>
+      {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
+      {children}
       <View style={styles.row}>
         <View style={{ flex: 1 }}>
-          <Button label="Cancel" kind="outlined" onPress={() => onDone(null)} />
+          <Button label="Cancel" kind="outlined" onPress={onCancel} />
         </View>
         <View style={{ flex: 1 }}>
-          <Button label="Add" onPress={add} />
+          <Button label={confirm} onPress={onConfirm} />
         </View>
       </View>
     </View>
+  );
+}
+
+/** The slide-up sheet Add to a day and Move to another day sit in (a tap on the dimmed part closes it). */
+export function AddToDaySheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: ReactNode }) {
+  const t = useTheme();
+  useSheetOpen(visible);
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
+      <View style={[styles.sheet, { backgroundColor: t.surface }]}>{visible && children}</View>
+    </Modal>
   );
 }
 
@@ -95,4 +213,6 @@ const styles = StyleSheet.create({
   day: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, alignItems: 'center', minWidth: 64 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  scrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.32)' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.md, paddingBottom: space.xl + navBarInset },
 });

@@ -785,6 +785,13 @@ export class PantryRepository {
 
 // ---------------------------------------------------------------------------------------------- plan
 
+/** A stored plan row as an entry, course as saved (null when a 0.2.4 phone left it unset). */
+const planEntryOf = (row: PlanEntity): PlanEntry =>
+  ({
+    id: row.id, epochDay: row.epochDay, kind: row.kind, title: row.title, recipeId: row.recipeId, servings: row.servings, note: row.note,
+    makesExtra: row.makesExtra, course: row.course,
+  }) as PlanEntry;
+
 const LONG_MIN = Number.MIN_SAFE_INTEGER;
 const LONG_MAX = Number.MAX_SAFE_INTEGER;
 
@@ -885,6 +892,37 @@ export class PlanRepository {
     });
   }
 
+  /** The plan's hold menu, Remove (Todd, 2026-12-02: long-press no longer deletes at once): takes the entry off the plan
+   * and hands back exactly what was stored (course as saved, even when unset), for Undo (restore). Null when it was
+   * already gone. */
+  remove(id: string): PlanEntry | null {
+    return this.db.transaction(() => {
+      const row = this.db.plan.get(id);
+      if (row === null) return null;
+      this.delete(id);
+      return planEntryOf(row);
+    });
+  }
+
+  /** Undo of remove or move: puts the entry back exactly as it was (same id, day, meal, recipe, servings, note). Synced
+   * like any edit: written after the delete, it revives the document everywhere (FieldMerge's "an edit newer than the
+   * delete revives it"), the family's shared plan included. */
+  restore(entry: PlanEntry): void {
+    this.upsertAll([entry]);
+  }
+
+  /** The hold menu's Move to another day: the same entry (id, recipe, servings, note, makes extra) on [day] at [slot];
+   * nothing else on that day is touched. Hands back the entry as it was stored, for Undo (restore); null when gone. */
+  move(id: string, day: number, slot: MealSlot): PlanEntry | null {
+    return this.db.transaction(() => {
+      const row = this.db.plan.get(id);
+      if (row === null) return null;
+      const before = planEntryOf(row);
+      if (before.epochDay !== day || before.course !== slot) this.upsert({ ...before, epochDay: day, course: slot });
+      return before;
+    });
+  }
+
   /** Moves an entry to another meal slot (same day). */
   setCourse(entry: PlanEntry, slot: MealSlot): void {
     this.upsert({ ...entry, course: slot });
@@ -893,10 +931,7 @@ export class PlanRepository {
   private resolve(rows: readonly PlanEntity[]): PlanEntry[] {
     const recipes = new Map<string, Recipe | null>();
     return rows.map((row) => {
-      const entry: PlanEntry = {
-        id: row.id, epochDay: row.epochDay, kind: row.kind, title: row.title, recipeId: row.recipeId, servings: row.servings, note: row.note,
-        makesExtra: row.makesExtra, course: row.course,
-      } as PlanEntry;
+      const entry = planEntryOf(row);
       if (entry.course !== null) return entry;
       let recipe: Recipe | null = null;
       const id = entry.recipeId;

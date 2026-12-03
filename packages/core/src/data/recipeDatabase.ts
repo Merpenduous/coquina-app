@@ -713,6 +713,11 @@ export class PlanDao {
     return this.db.select(PlanTable, 'SELECT * FROM `plan` WHERE isDeleted = 0 AND epochDay BETWEEN ? AND ? ORDER BY epochDay, updatedAt', [from, to]);
   }
 
+  /** One entry as stored (not deleted), or null. */
+  get(id: string): PlanEntity | null {
+    return this.db.select(PlanTable, 'SELECT * FROM `plan` WHERE isDeleted = 0 AND id = ?', [id])[0] ?? null;
+  }
+
   upsertAll(items: readonly PlanEntity[]): void {
     this.db.upsert(PlanTable, items);
   }

@@ -55,47 +55,13 @@ import { ON_BRAND, radius, space, useTheme } from '../theme';
 import { MenuSheet, type MenuOption } from './GroceryScreens';
 import { PantryCleanUpSheet } from '../PantryCleanUpSheet';
 import { RowList } from '../rowList';
+import { SnackLine, type Snack } from '../snackLine';
 import { useHidden } from './ExperienceScreen';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import { ChoiceMenu, CountLine, FilterChips, FiltersButton, FilterSection, FilterSheet, ListControls, useFolds } from '../listControls';
 import type { FriendGroupsService } from '../../services/friendGroups';
 
 const CANT_SAVE = "Couldn't save that. Please try again.";
-
-interface Snack {
-  readonly text: string;
-  readonly action: { readonly label: string; readonly run: () => void } | null;
-  readonly n: number;
-}
-
-function SnackLine({ snack, onClose }: { snack: Snack | null; onClose: () => void }) {
-  const t = useTheme();
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (snack === null) return;
-    const h = setTimeout(() => close.current(), snack.action === null ? 3000 : 5000);
-    return () => clearTimeout(h);
-  }, [snack]);
-  if (snack === null) return null;
-  return (
-    <View style={[styles.snack, { backgroundColor: t.onSurface }]} accessibilityLiveRegion="polite">
-      <Text style={{ color: t.surface, flex: 1 }}>{snack.text}</Text>
-      {snack.action !== null && (
-        <Pressable
-          onPress={() => {
-            snack.action?.run();
-            onClose();
-          }}
-          accessibilityRole="button"
-          style={{ padding: space.sm }}
-        >
-          <Text style={{ color: t.primaryContainer, fontWeight: '700' }}>{snack.action.label}</Text>
-        </Pressable>
-      )}
-    </View>
-  );
-}
 
 /** Five bars from the amount left (core PANTRY_BARS), so a recipe's draw-down shows before a whole level goes. */
 export function LevelGauge({ item }: { item: Pick<PantryItem, 'level' | 'fraction'> }) {
@@ -812,5 +778,4 @@ const styles = StyleSheet.create({
   barIcon: { paddingHorizontal: 10, paddingVertical: 6 },
   barIconText: { color: '#FFFFFF', fontSize: 20 },
   fab: { position: 'absolute', right: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
-  snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
 });

@@ -2,6 +2,8 @@
 // GroceryScreens.tsx and the Pantry tab PantryScreens.tsx.
 import {
   LocalDate,
+  MutableStateFlow,
+  PlanEntryMenu,
   planBoxItemFor,
   type DataContainer,
   type FamilyBox,
@@ -10,13 +12,17 @@ import {
   type FoodCourt,
   type GroupsRepository,
   type PlanEntry,
+  type PlanEntryAction,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
-import { useObserved } from '../hooks';
+import { useObserved, useStateFlow } from '../hooks';
+import { MenuSheet } from './GroceryScreens';
+import { AddToDaySheet, MoveToDay } from './AddToDay';
+import { SnackLine, type Snack } from '../snackLine';
 import { FillWeek } from './FillWeek';
 import { FamilyWishes } from './FamilyParts';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
@@ -108,6 +114,32 @@ export function PlanScreen({
     if (inBox !== null) onOpenBoxRecipe!(inBox.item, inBox.box);
     else onOpen(id);
   };
+  // Todd (2026-12-02, "put all in"): a long press on a meal used to delete it at once. Now it opens a small menu: Open
+  // recipe (not for a meal planned by name only), Move to another day (Add to a day's picker, moving the entry), Remove
+  // ("Removed Tuesday dinner · Undo" for 5 s; Undo puts back the very same entry, synced like any edit, the family's
+  // shared plan too). Anyone who can change the plan showing can do these, as before (the family's plan: every member).
+  const [held, setHeld] = useState<PlanEntry | null>(null);
+  const [moving, setMoving] = useState<PlanEntry | null>(null);
+  const [snack, setSnack] = useState<Snack | null>(null);
+  const serial = useRef(0);
+  const say = (text: string, undo: (() => void) | null): void =>
+    setSnack({ text, action: undo === null ? null : { label: 'Undo', run: undo }, n: ++serial.current });
+  // Another plan on show (the place switcher, or another family): an Undo would land on the wrong plan, so it goes.
+  const routed = useStateFlow(family?.routed ?? NO_ROUTE);
+  useEffect(() => {
+    setSnack(null);
+    setHeld(null);
+    setMoving(null);
+  }, [routed]);
+  const act = (e: PlanEntry, action: PlanEntryAction): void => {
+    if (action === 'open') {
+      if (e.recipeId !== null) open(e.recipeId);
+    } else if (action === 'move') setMoving(e);
+    else {
+      const gone = data.plan.remove(e.id);
+      if (gone !== null) say(PlanEntryMenu.removedText(e), () => data.plan.restore(gone));
+    }
+  };
   const addAll = async (): Promise<void> => {
     for (const e of entries) {
       if (e.recipeId === null) continue;
@@ -185,7 +217,15 @@ export function PlanScreen({
                 <Text style={{ color: t.onSurfaceVariant }}>Nothing planned</Text>
               ) : (
                 day.map((e) => (
-                  <Pressable key={e.id} onPress={() => e.recipeId !== null && open(e.recipeId)} onLongPress={() => data.plan.delete(e.id)} accessibilityRole="button">
+                  <Pressable
+                    key={e.id}
+                    onPress={() => e.recipeId !== null && open(e.recipeId)}
+                    onLongPress={() => setHeld(e)}
+                    accessibilityRole="button"
+                    accessibilityHint="Long press for Move to another day and Remove"
+                    accessibilityActions={[{ name: 'longpress', label: 'More choices' }]}
+                    onAccessibilityAction={(ev) => ev.nativeEvent.actionName === 'longpress' && setHeld(e)}
+                  >
                     <Text style={{ color: t.onSurface, fontSize: 16 }}>
                       <Text style={{ color: t.onSurfaceVariant }}>{SLOT_LABEL[e.course ?? 'DINNER']}: </Text>
                       {e.title}
@@ -204,6 +244,29 @@ export function PlanScreen({
           </View>
         )}
       </ScrollView>
+      {held !== null && (
+        <MenuSheet
+          title={PlanEntryMenu.title(held)}
+          options={PlanEntryMenu.choices(held).map((c) => ({ label: c.label, onPick: () => act(held, c.action) }))}
+          onClose={() => setHeld(null)}
+        />
+      )}
+      <AddToDaySheet visible={moving !== null} onClose={() => setMoving(null)}>
+        {moving !== null && (
+          <MoveToDay
+            data={data}
+            entry={moving}
+            onDone={(to) => {
+              const e = moving;
+              setMoving(null);
+              if (to === null) return;
+              const before = data.plan.move(e.id, to.day, to.slot);
+              if (before !== null) say(PlanEntryMenu.movedText(to.day, to.slot), () => data.plan.restore(before));
+            }}
+          />
+        )}
+      </AddToDaySheet>
+      <SnackLine snack={snack} onClose={() => setSnack(null)} />
       {quickAdd !== null && (
         <PlanQuickAdd
           day={quickAdd}
@@ -217,6 +280,8 @@ export function PlanScreen({
     </View>
   );
 }
+
+const NO_ROUTE = new MutableStateFlow<string | null>(null);
 
 /** Two taps on one day within this are a double-tap (Android's own double-tap timeout is 300 ms). */
 const DOUBLE_TAP_MS = 350;
