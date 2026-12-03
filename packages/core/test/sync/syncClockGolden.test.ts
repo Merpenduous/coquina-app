@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { offsetWithin, stampAfter, SyncClock } from '../../src/sync/syncClock';
+import { confirmedLowerBound, confirmedUpperBound, offsetWithin, stampAfter, SyncClock } from '../../src/sync/syncClock';
 
 interface Step {
   op: string;
@@ -19,6 +19,8 @@ interface Step {
 interface Golden {
   stampAfter: { now: number; floor: number | null; expect: number }[];
   offsetWithin: { lower: number | null; upper: number | null; expect: number }[];
+  confirmedLowerBound: { values: number[]; single: number; expect: number | null }[];
+  confirmedUpperBound: { values: number[]; expect: number | null }[];
   scenarios: { name: string; steps: Step[] }[];
 }
 
@@ -30,6 +32,11 @@ test('golden: stampAfter', () => {
 
 test('golden: offsetWithin', () => {
   for (const c of golden.offsetWithin) expect(offsetWithin(c.lower, c.upper), JSON.stringify(c)).toBe(c.expect);
+});
+
+test('golden: confirmedLowerBound / confirmedUpperBound (rule 5: readings must agree)', () => {
+  for (const c of golden.confirmedLowerBound) expect(confirmedLowerBound(c.values, c.single), JSON.stringify(c)).toBe(c.expect);
+  for (const c of golden.confirmedUpperBound) expect(confirmedUpperBound(c.values), JSON.stringify(c)).toBe(c.expect);
 });
 
 test.each(golden.scenarios.map((s) => [s.name, s] as const))('golden scenario: %s', (_name, sc) => {

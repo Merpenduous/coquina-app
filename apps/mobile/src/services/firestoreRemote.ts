@@ -36,9 +36,9 @@ import {
   type QueryDocumentSnapshot,
 } from '@react-native-firebase/firestore';
 
-const remoteDoc = (d: QueryDocumentSnapshot<DocumentData>): RemoteDoc => {
+const remoteDoc = (d: QueryDocumentSnapshot<DocumentData>, fromCache: boolean): RemoteDoc => {
   const data = d.data() ?? {};
-  return { id: d.id, doc: fromFirestore(data), modifiedMicros: modifiedMicrosOf(data[MODIFIED_FIELD]) };
+  return { id: d.id, doc: fromFirestore(data), modifiedMicros: modifiedMicrosOf(data[MODIFIED_FIELD]), fromCache };
 };
 
 export function firestoreRemote(): SyncRemote {
@@ -48,14 +48,16 @@ export function firestoreRemote(): SyncRemote {
       const ref = doc(db, collectionPath, docId);
       return runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
-        const remote = snap.exists() ? fromFirestore(snap.data() ?? {}) : StampedDocs.empty;
+        const data = snap.exists() ? (snap.data() ?? {}) : null;
+        const remote = data !== null ? fromFirestore(data) : StampedDocs.empty;
         // A document that ends deleted keeps no content (privacy, 2026-12-02): Tombstones.forPush clears it here.
         const { merged, write } = Tombstones.forPush(collectionPath, remote, local);
         if (!StampedDocs.isEmpty(write)) {
           const data = toFirestore(write);
           // `_m` is always the server's own time (never this phone's): the sync clock learns the server's time from it.
           if (stampsModified(collectionPath)) data[MODIFIED_FIELD] = serverTimestamp();
-          hooks?.onWrite?.();
+          // The `_m` this write replaces is its token: only a copy with a later `_m` is its echo (sync clock).
+          hooks?.onWrite?.(data === null ? null : modifiedMicrosOf(data[MODIFIED_FIELD]));
           tx.set(ref, data, { merge: true });
         }
         return merged;
@@ -63,11 +65,12 @@ export function firestoreRemote(): SyncRemote {
     },
 
     async fetch(collectionPath) {
-      return (await getDocs(collection(db, collectionPath))).docs.map(remoteDoc);
+      const snap = await getDocs(collection(db, collectionPath));
+      return snap.docs.map((d) => remoteDoc(d, snap.metadata.fromCache));
     },
 
     async fetchFromServer(collectionPath) {
-      return (await getDocsFromServer(collection(db, collectionPath))).docs.map(remoteDoc);
+      return (await getDocsFromServer(collection(db, collectionPath))).docs.map((d) => remoteDoc(d, false));
     },
 
     listen(collectionPath, o) {
@@ -86,7 +89,7 @@ export function firestoreRemote(): SyncRemote {
           const docs = snap
             .docChanges()
             .filter((c) => c.type !== 'removed' && !c.doc.metadata.hasPendingWrites)
-            .map((c) => remoteDoc(c.doc));
+            .map((c) => remoteDoc(c.doc, snap.metadata.fromCache));
           if (docs.length > 0) o.onDocs(docs);
           if (!snap.metadata.fromCache && o.onServerSnapshot !== undefined) {
             let max: number | null = null;

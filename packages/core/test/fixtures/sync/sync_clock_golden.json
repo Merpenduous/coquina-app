@@ -1,5 +1,5 @@
 {
-  "_about": "Shared check of the sync clock rules (SY-1): packages/core/src/sync/syncClock.ts in coquina-app and web/src/sync_clock.js in the website must give exactly these answers. The website keeps a byte-identical copy at web/test/fixtures/sync_clock_golden.json. Edit both together. Times are epoch millis; W = 1800000000000, DAY = 86400000.",
+  "_about": "Shared check of the sync clock rules (SY-1): packages/core/src/sync/syncClock.ts in coquina-app and web/src/sync_clock.js in the website must give exactly these answers. The website keeps a byte-identical copy at web/test/fixtures/sync_clock_golden.json. Edit both together. Times are epoch millis; W = 1800000000000, DAY = 86400000. A \"reading\" is evidence received at one moment (the same received time).",
   "stampAfter": [
     { "now": 1800000000000, "floor": null, "expect": 1800000000000 },
     { "now": 1800000000000, "floor": 1799999999000, "expect": 1800000000000 },
@@ -21,6 +21,31 @@
     { "lower": 1000, "upper": 0, "expect": 500 },
     { "lower": 0.4, "upper": null, "expect": 1 }
   ],
+  "confirmedLowerBound": [
+    { "values": [], "single": 120000, "expect": null },
+    { "values": [60000], "single": 120000, "expect": 60000 },
+    { "values": [600000], "single": 120000, "expect": 120000 },
+    { "values": [600000, 600000], "single": 120000, "expect": 120000 },
+    { "values": [600000, 610000, 590000], "single": 120000, "expect": 590000 },
+    { "values": [-3600000, 600000, 5000], "single": 120000, "expect": 120000 },
+    { "values": [86400000], "single": 120000, "expect": null },
+    { "values": [86400000, 86400000, 86400000, 86400000], "single": 120000, "expect": null },
+    { "values": [86400000, 86400000, 86400000, 86400000, 600000], "single": 120000, "expect": 120000 },
+    { "values": [86400000, 86400000, 86400000, 86400000, 86400000], "single": 120000, "expect": 86400000 },
+    { "values": [-300000], "single": 0, "expect": -300000 },
+    { "values": [300000], "single": 0, "expect": 0 }
+  ],
+  "confirmedUpperBound": [
+    { "values": [], "expect": null },
+    { "values": [5000], "expect": 5000 },
+    { "values": [-300000], "expect": 0 },
+    { "values": [-300000, -310000], "expect": 0 },
+    { "values": [-300000, -310000, -290000], "expect": -290000 },
+    { "values": [-104400000], "expect": null },
+    { "values": [-104400000, -104400000, -104400000], "expect": null },
+    { "values": [-104400000, -104400000, -104400000, 5000], "expect": 5000 },
+    { "values": [-104400000, -104400000, -104400000, -104400000, -104400000], "expect": -104400000 }
+  ],
   "scenarios": [
     {
       "name": "a good clock is left alone; ticks never repeat",
@@ -36,39 +61,104 @@
       ]
     },
     {
-      "name": "a phone one day behind learns the server's time from its own write",
+      "name": "a phone one day behind: one reading is not believed, five that agree are",
       "steps": [
         { "op": "wall", "value": 1800000000000 },
         { "op": "tick", "expect": 1800000000000 },
         { "op": "wall", "value": 1800000000100 },
         { "op": "ownWrite", "server": 1800086400050, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null },
+        { "op": "tick", "expect": 1800000000100 },
+        { "op": "wall", "value": 1800000000200 },
+        { "op": "ownWrite", "server": 1800086400150, "sent": 1800000000100, "received": 1800000000200 },
+        { "op": "wall", "value": 1800000000300 },
+        { "op": "ownWrite", "server": 1800086400250, "sent": 1800000000200, "received": 1800000000300 },
+        { "op": "wall", "value": 1800000000400 },
+        { "op": "ownWrite", "server": 1800086400350, "sent": 1800000000300, "received": 1800000000400 },
+        { "op": "offset", "expect": 0 },
+        { "op": "wall", "value": 1800000000500 },
+        { "op": "ownWrite", "server": 1800086400450, "sent": 1800000000400, "received": 1800000000500 },
         { "op": "offset", "expect": 86399950 },
-        { "op": "tick", "expect": 1800086400050 },
+        { "op": "tick", "expect": 1800086400450 },
         { "op": "skew", "expect": 86399950 }
       ]
     },
     {
-      "name": "a phone one day ahead is pulled back, and its ticks start again from the server's time",
+      "name": "a phone one day ahead is pulled back once five echoes agree, and its ticks start again from the server's time",
       "steps": [
         { "op": "wall", "value": 1800000000000 },
         { "op": "tick", "expect": 1800000000000 },
         { "op": "wall", "value": 1800000000100 },
         { "op": "ownWrite", "server": 1799913600050, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null },
+        { "op": "wall", "value": 1800000000200 },
+        { "op": "ownWrite", "server": 1799913600150, "sent": 1800000000100, "received": 1800000000200 },
+        { "op": "wall", "value": 1800000000300 },
+        { "op": "ownWrite", "server": 1799913600250, "sent": 1800000000200, "received": 1800000000300 },
+        { "op": "wall", "value": 1800000000400 },
+        { "op": "ownWrite", "server": 1799913600350, "sent": 1800000000300, "received": 1800000000400 },
+        { "op": "wall", "value": 1800000000500 },
+        { "op": "ownWrite", "server": 1799913600450, "sent": 1800000000400, "received": 1800000000500 },
         { "op": "offset", "expect": -86399950 },
-        { "op": "tick", "expect": 1799913600150 },
-        { "op": "tick", "expect": 1799913600151 },
+        { "op": "tick", "expect": 1799913600550 },
+        { "op": "tick", "expect": 1799913600551 },
         { "op": "skew", "expect": -86399950 }
       ]
     },
     {
-      "name": "other devices' _m: an old one proves nothing, one from the future proves this clock is slow",
+      "name": "other devices' _m: an old one proves nothing; one from the future moves a slow clock two minutes, three that agree move it all the way",
       "steps": [
         { "op": "wall", "value": 1800000000000 },
         { "op": "serverTime", "server": 1799996400000, "received": 1800000000000 },
         { "op": "offset", "expect": 0 },
         { "op": "serverTime", "server": 1800000600000, "received": 1800000000000 },
+        { "op": "offset", "expect": 120000 },
+        { "op": "skew", "expect": null },
+        { "op": "wall", "value": 1800000001000 },
+        { "op": "serverTime", "server": 1800000601000, "received": 1800000001000 },
+        { "op": "offset", "expect": 120000 },
+        { "op": "wall", "value": 1800000002000 },
+        { "op": "serverTime", "server": 1800000602000, "received": 1800000002000 },
         { "op": "offset", "expect": 600000 },
-        { "op": "tick", "expect": 1800000600000 }
+        { "op": "tick", "expect": 1800000602000 },
+        { "op": "skew", "expect": 600000 }
+      ]
+    },
+    {
+      "name": "a phone five minutes ahead is pulled back only when three echoes of its own writes agree",
+      "steps": [
+        { "op": "wall", "value": 1800000000100 },
+        { "op": "ownWrite", "server": 1799999700050, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": 0 },
+        { "op": "wall", "value": 1800000000200 },
+        { "op": "ownWrite", "server": 1799999700150, "sent": 1800000000100, "received": 1800000000200 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null },
+        { "op": "wall", "value": 1800000000300 },
+        { "op": "ownWrite", "server": 1799999700250, "sent": 1800000000200, "received": 1800000000300 },
+        { "op": "offset", "expect": -299950 },
+        { "op": "tick", "expect": 1799999700350 },
+        { "op": "skew", "expect": -299950 }
+      ]
+    },
+    {
+      "name": "bug hunt p4: old server copies taken for own-write echoes (29 hours old) never move an exact clock",
+      "steps": [
+        { "op": "wall", "value": 1800000000000 },
+        { "op": "tick", "expect": 1800000000000 },
+        { "op": "wall", "value": 1800000000100 },
+        { "op": "ownWrite", "server": 1799895600000, "sent": 1800000000000, "received": 1800000000100 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null },
+        { "op": "wall", "value": 1800000000200 },
+        { "op": "ownWrite", "server": 1799895605000, "sent": 1800000000100, "received": 1800000000200 },
+        { "op": "wall", "value": 1800000000300 },
+        { "op": "ownWrite", "server": 1799895609000, "sent": 1800000000200, "received": 1800000000300 },
+        { "op": "offset", "expect": 0 },
+        { "op": "skew", "expect": null },
+        { "op": "tick", "expect": 1800000000300 }
       ]
     },
     {
@@ -100,10 +190,10 @@
       "name": "evidence expires after 30 minutes",
       "steps": [
         { "op": "wall", "value": 1800000000000 },
-        { "op": "ownWrite", "server": 1800000600050, "sent": 1799999999900, "received": 1800000000000 },
-        { "op": "offset", "expect": 600050 },
+        { "op": "ownWrite", "server": 1800000060050, "sent": 1799999999900, "received": 1800000000000 },
+        { "op": "offset", "expect": 60050 },
         { "op": "wall", "value": 1800001800000 },
-        { "op": "offset", "expect": 600050 },
+        { "op": "offset", "expect": 60050 },
         { "op": "wall", "value": 1800001800001 },
         { "op": "offset", "expect": 0 }
       ]
@@ -114,8 +204,8 @@
         { "op": "wall", "value": 1800000000000 },
         { "op": "ownWrite", "server": 1799913600000, "sent": 1799999000000, "received": 1800000000000 },
         { "op": "offset", "expect": 0 },
-        { "op": "ownWrite", "server": 1800000300000, "sent": 1799999000000, "received": 1800000000000 },
-        { "op": "offset", "expect": 300000 }
+        { "op": "ownWrite", "server": 1800000100000, "sent": 1799999000000, "received": 1800000000000 },
+        { "op": "offset", "expect": 100000 }
       ]
     },
     {

@@ -99,9 +99,11 @@ export class FirestoreSyncService implements SyncService {
   private readonly photoMemory: LocalPhotoMemory;
   private readonly syncClock: SyncClock | null;
   private readonly seen: SyncSeen;
-  /** "path/doc" -> this phone's own write in flight: the wall time it was sent and the stamps it carried, until its
-   * echo (a copy with those stamps or newer) is read back, which bounds the clock's offset from above. */
-  private readonly ownWrites = new Map<string, { sent: number; ts: ReadonlyMap<string, number> }>();
+  /** "path/doc" -> this phone's own write in flight: the wall time it was sent, the stamps it carried and the `_m` of
+   * the server copy it replaced (its write token), until its echo is read back, which bounds the clock's offset from
+   * above. The echo is a server copy (not the cache) holding those stamps or newer AND an `_m` past the replaced one:
+   * the stamps alone don't tell, since a re-upload carries stamps the server already had (bug hunt p4, 2026-12-03). */
+  private readonly ownWrites = new Map<string, { sent: number; ts: ReadonlyMap<string, number>; prior: number | null | undefined }>();
 
   constructor(
     private readonly db: RecipeDatabase,
@@ -470,11 +472,11 @@ export class FirestoreSyncService implements SyncService {
             const sent = this.syncClock?.wallNow() ?? null;
             try {
               const hooks = (pushed: StampedDoc): PushHooks => ({
-                onWrite: () => {
+                onWrite: (priorModifiedMicros?: number | null) => {
                   if (sent === null) return;
                   // An echo later than the clock's window is not used anyway: forget writes never read back.
                   for (const [k, w] of this.ownWrites) if (sent - w.sent > SyncClockLimits.ECHO_WINDOW_MS) this.ownWrites.delete(k);
-                  this.ownWrites.set(flight, { sent, ts: pushed.ts });
+                  this.ownWrites.set(flight, { sent, ts: pushed.ts, prior: priorModifiedMicros });
                 },
               });
               merged = await r.push(collection, docId, local, hooks(local));
@@ -631,18 +633,29 @@ export class FirestoreSyncService implements SyncService {
     if (clock === null) return;
     const received = clock.wallNow();
     for (const d of docs) {
-      if (d.modifiedMicros === null) continue;
+      // A copy from the phone's cache says nothing about the server's time now.
+      if (d.modifiedMicros === null || d.fromCache === true) continue;
       const m = d.modifiedMicros / 1000;
       const key = `${collectionPath}/${d.id}`;
       const own = this.ownWrites.get(key);
-      // Only a copy holding this phone's stamps (or newer) is that write's echo: an older copy (a cache) is not.
-      if (own !== undefined && [...own.ts].every(([f, t]) => StampedDocs.tsOf(d.doc, f) >= t)) {
+      if (own !== undefined && FirestoreSyncService.isEcho(own, d)) {
         this.ownWrites.delete(key);
         clock.sawOwnWrite(m, own.sent, received);
       } else {
         clock.sawServerTime(m, received);
       }
     }
+  }
+
+  /** True when d is the server's copy written by this phone's write own: written after the copy that write replaced
+   * (its `_m` is later: Firestore's commit times only move forward per document) and holding its stamps or newer. A
+   * copy from before the write (a listener's first snapshot, a pull that crossed the write) is not, even when its
+   * stamps are the same: a re-upload of an old row or a tombstone clear sends stamps the server already has. With no
+   * token (a remote that doesn't report the replaced `_m`) nothing is taken as an echo. */
+  private static isEcho(own: { ts: ReadonlyMap<string, number>; prior: number | null | undefined }, d: RemoteDoc): boolean {
+    if (own.prior === undefined || d.modifiedMicros === null) return false;
+    if (own.prior !== null && d.modifiedMicros <= own.prior) return false;
+    return [...own.ts].every(([f, t]) => StampedDocs.tsOf(d.doc, f) >= t);
   }
 
   /** Read, merge and write as one step: a local edit can't land between the read and the write. */

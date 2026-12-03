@@ -9,15 +9,20 @@ import type { StampedDoc } from './fieldMerge';
 
 // ---------------------------------------------------------------------------------------------- SyncRemote
 
-/** A document as read from the server. modifiedMicros = its top-level `_m` (delta sync), not part of equality. */
+/** A document as read from the server. modifiedMicros = its top-level `_m` (delta sync), not part of equality.
+ * fromCache = it came from the device's cache (offline, or a listener's first snapshot before the server answered),
+ * so it says nothing about the server's time now (the sync clock skips it). */
 export interface RemoteDoc {
   readonly id: string;
   readonly doc: StampedDoc;
   readonly modifiedMicros: number | null;
+  readonly fromCache?: boolean;
 }
 
 export interface PushHooks {
-  readonly onWrite?: () => void;
+  /** priorModifiedMicros: the `_m` of the server copy the write replaces (null = there was none), the write's token:
+   * only a copy with a later `_m` can be this write's echo. */
+  readonly onWrite?: (priorModifiedMicros: number | null) => void;
 }
 
 export interface ListenHandle {
@@ -28,7 +33,8 @@ export interface ListenHandle {
 export interface SyncRemote {
   /** Merges local into collectionPath/docId atomically with per-field last-write-wins and returns the merged doc.
    * hooks.onWrite (optional, SY-1): called when the push decides to write (and so stamps `_m` with the server's time),
-   * before the commit; the sync clock then takes that write's echo as evidence of the server's time. */
+   * before the commit, with the `_m` of the copy it read (micros, null = no document); the sync clock then takes that
+   * write's echo (a copy with a later `_m`) as evidence of the server's time. */
   push(collectionPath: string, docId: string, local: StampedDoc, hooks?: PushHooks): Promise<StampedDoc>;
   /** Every document in the collection, once (the local cache answers when offline). */
   fetch(collectionPath: string): Promise<RemoteDoc[]>;
