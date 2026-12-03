@@ -55,6 +55,7 @@ export * from './plan/quickAdd';
 export * from './plan/entryMenu';
 export * from './plan/weekToList';
 export * from './plan/mealtime';
+export * from './plan/mealPrefetch';
 export * from './pantry/whatCanIMake';
 export * from './pantry/haveEverything';
 export * from './pantry/pantryScreen';

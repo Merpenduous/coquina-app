@@ -819,6 +819,13 @@ export class FamilyBox {
     return r === null ? null : { recipe: r, tidy: got!.tidy };
   }
 
+  /** When this phone last fetched this family recipe (ms: an open, or getting today's meals ready, plan/mealPrefetch.ts),
+   * or null when no copy with a time is kept. Never calls the server. */
+  keptAt(item: FamilyBoxItem): number | null {
+    if (this.listening === null || this.d.recipeCache === undefined) return null;
+    return this.d.recipeCache.fetchedAt(this.listening, item.entry.i);
+  }
+
   /** The kept copy is no good (the recipe left the box): the next open waits for the server. */
   forget(item: FamilyBoxItem): void {
     if (this.listening !== null) this.d.recipeCache?.drop(this.listening, item.entry.i);

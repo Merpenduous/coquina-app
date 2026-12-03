@@ -4,6 +4,11 @@
 // (cacheDir/family-recipes/<familyId>/<id>.json): the next open shows it at once, and the same one call made on every
 // open (no new reads) brings the page up to date if someone changed the recipe meanwhile. A change of account empties
 // the folder, as it does the family box photos.
+//
+// Get today's meals ready (Todd, 2026-12-03: "since we've added the recipe to the day is there any way to load it from
+// cache when it's ready to cook one?"): each copy also keeps when it was fetched (at), so plan/mealPrefetch.ts fetches
+// a planned recipe at most once a day, and a page opened right after skips its own call (FamilyBox.keptAt). A copy
+// written before this has no time and counts as old.
 import { FileText, type FilePort } from '../data/filePort';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 
@@ -11,6 +16,8 @@ import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 export interface CachedBoxRecipe {
   readonly fields: Readonly<Record<string, unknown>>;
   readonly tidy: TidyRecord | null;
+  /** When the server handed it out (ms, this phone's clock); null for a copy kept before 2026-12-03. Set by put. */
+  readonly at?: number | null;
 }
 
 const ID = /^[0-9a-f]{24}$/;
@@ -26,6 +33,7 @@ export class FamilyRecipeCache {
   constructor(
     private readonly files: FilePort | null,
     private readonly dir: string | null,
+    private readonly o: { clock?: () => number } = {},
   ) {}
 
   private fileOf(fid: string, id: string): string | null {
@@ -51,7 +59,10 @@ export class FamilyRecipeCache {
         const j: unknown = t === null ? null : JSON.parse(t);
         const o = j !== null && typeof j === 'object' ? (j as Record<string, unknown>) : null;
         const fields = o?.['fields'];
-        if (fields !== null && typeof fields === 'object' && !Array.isArray(fields)) got = { fields: fields as Record<string, unknown>, tidy: TidyRecords.parse(o?.['tidy']) };
+        const at = o?.['at'];
+        if (fields !== null && typeof fields === 'object' && !Array.isArray(fields)) {
+          got = { fields: fields as Record<string, unknown>, tidy: TidyRecords.parse(o?.['tidy']), at: typeof at === 'number' && Number.isFinite(at) ? at : null };
+        }
       } catch {
         got = null; // unreadable: fetched again
       }
@@ -60,14 +71,20 @@ export class FamilyRecipeCache {
     return got;
   }
 
-  /** Keeps what the server just handed out. */
+  /** When the kept copy was fetched (ms), or null when there is none (or it has no time). Never calls the server. */
+  fetchedAt(fid: string, id: string): number | null {
+    return this.get(fid, id)?.at ?? null;
+  }
+
+  /** Keeps what the server just handed out, stamped with the time now. */
   put(fid: string, id: string, v: CachedBoxRecipe): void {
     if (!FID.test(fid) || !ID.test(id)) return;
-    this.remember(`${fid}/${id}`, v);
+    const kept: CachedBoxRecipe = { fields: v.fields, tidy: v.tidy, at: (this.o.clock ?? Date.now)() };
+    this.remember(`${fid}/${id}`, kept);
     const f = this.fileOf(fid, id);
     if (f === null) return;
     try {
-      FileText.writeAtomic(this.files!, f, JSON.stringify({ fields: v.fields, tidy: v.tidy === null ? null : TidyRecords.toJson(v.tidy) }));
+      FileText.writeAtomic(this.files!, f, JSON.stringify({ fields: kept.fields, tidy: kept.tidy === null ? null : TidyRecords.toJson(kept.tidy), at: kept.at }));
     } catch {
       // kept in memory for this run
     }

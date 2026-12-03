@@ -146,3 +146,21 @@ test('the cache: odd ids are never paths, unreadable files read as nothing, clea
   mem.put(FID, ID, { fields: { title: 'Soup' }, tidy: null });
   expect(mem.get(FID, ID)?.fields).toEqual({ title: 'Soup' });
 });
+
+test("each kept copy remembers when it was fetched (get today's meals ready); a copy from before has no time", async () => {
+  const files = memoryFiles();
+  let now = 1_700_000_000_000;
+  const remote = new SlowRemote();
+  const fb = boxOver(remote, new FamilyRecipeCache(files, '/c', { clock: () => now }));
+  expect(fb.keptAt(item)).toBeNull();
+  const opening = fb.openWithTidy(item);
+  await new Promise((r) => setTimeout(r, LATENCY_MS + 50));
+  await opening;
+  expect(fb.keptAt(item)).toBe(now);
+  now += 1000;
+  expect(new FamilyRecipeCache(files, '/c').fetchedAt(FID, ID)).toBe(now - 1000);
+  files.write(`/c/${FID}/${ID}.json`, new TextEncoder().encode(JSON.stringify({ fields: { title: 'Old' }, tidy: null })));
+  const old = new FamilyRecipeCache(files, '/c');
+  expect(old.get(FID, ID)?.fields).toEqual({ title: 'Old' });
+  expect(old.fetchedAt(FID, ID)).toBeNull();
+});

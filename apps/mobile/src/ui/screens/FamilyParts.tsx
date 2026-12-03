@@ -7,6 +7,7 @@ import {
   FamilyBoxLists,
   FamilyException,
   familyRecipeGone,
+  MealPrefetch,
   FamilyRecipes,
   IngredientFormatter,
   LocalDate,
@@ -285,6 +286,9 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     // Another recipe in the same page (it is not keyed): start over from what the phone has for that one.
     if (gotNow.current.key !== item.key) setGot(shownAtOnce(familyBox, item));
     setError(null);
+    // Get today's meals ready (2026-12-03, plan/mealPrefetch.ts): a copy fetched moments ago (ahead of the meal, or by
+    // an open) is shown as it is, without asking the server again.
+    if (MealPrefetch.freshForOpen(familyBox.keptAt(item), Date.now()) && familyBox.cachedRecipe(item) !== null) return;
     familyBox.openWithTidy(item).then(
       (x) => {
         if (!live) return;

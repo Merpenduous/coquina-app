@@ -18,6 +18,7 @@ import {
   type StateFlow,
   FamilyPhotos,
   FamilyRecipeCache,
+  MealPrefetcher,
   PendingMoves,
   MutableStateFlow,
   Places,
@@ -89,6 +90,7 @@ import { startStoreBookSync } from './storeSync';
 import { firebasePushTokens, firestoreDeviceDocs } from './familyNotify';
 import { firebasePhotoStore } from './photoStore';
 import { ForegroundPhotoRunner, jpegPhotoEncoder } from './photoBackup';
+import { prefetchNetwork } from './prefetchNetwork';
 import { firestoreMealTrainDelivery, type MealTrainDeliveryRemote } from './mealTrainDelivery';
 import { firestoreCookTogetherRemote } from './cookTogetherRemote';
 import { firestoreSafetyRemote } from './safetyRemote';
@@ -138,6 +140,9 @@ export interface Cloud {
   readonly familyBox: FamilyBox;
   /** Friend Groups (2026-12-01): groups that share only a recipe box, each with a FamilyBox of its own. */
   readonly friendGroups: FriendGroupsService;
+  /** Get today's meals ready (Todd, 2026-12-03): today's and tomorrow's planned recipes and their photos kept on the
+   * phone ahead of time (core plan/mealPrefetch.ts; run from ui/mealPrefetch.ts). */
+  readonly mealPrefetch: MealPrefetcher;
   /** Your own stars, face, heart and notes on family and group recipes (users/{uid}/sharedMarks). */
   readonly sharedMarks: SharedMarks;
   /** Food "Court" (2026-12-01): your thumbs up or down on recipes, about 15 a round (users/{uid}/foodCourt). */
@@ -386,7 +391,24 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   familyNotify.start();
   // Photos another phone backed up: shown from the cache, downloaded while a screen shows them.
   const photoStore = firebasePhotoStore(expoFiles, paths.cacheDir);
-  setCloudPhotos(new CloudPhotos(expoFiles, `${paths.cacheDir}/${CloudPhotos.dirName}`, () => photoStore, uid));
+  const cloudPhotos = new CloudPhotos(expoFiles, `${paths.cacheDir}/${CloudPhotos.dirName}`, () => photoStore, uid);
+  setCloudPhotos(cloudPhotos);
+  // Get today's meals ready (Todd, 2026-12-03): the recipes planned for today and tomorrow, in the plan the tables hold
+  // (the place picked's) and the person's own when that is the family's, are fetched ahead into the caches above.
+  const mealPrefetch = new MealPrefetcher({
+    plans: (from, to) => {
+      const shown = data.plan.range(from, to);
+      const me = data.familyRoute.uid;
+      if (data.familyRoute.active.value === null || me === null) return [shown];
+      return [shown, data.familyRoute.stashedPlan(me).filter((e) => e.epochDay >= from && e.epochDay <= to)];
+    },
+    ownRecipe: (id) => data.recipes.get(id),
+    boxes: () => [familyBox, ...friendGroups.groups.value.map((g) => g.box)].map((box) => ({ box, items: box.items.value })),
+    signedIn: () => signedInUid.value !== null,
+    network: prefetchNetwork,
+    familyPhotos,
+    cloudPhotos,
+  });
   const photos = new PhotoUpload(data.db, data.recipes, data.settings, auth, data.syncOutbox, expoFiles, paths.filesDir, () => photoStore, data.clock, jpegPhotoEncoder(expoFiles), {
     // After a reinstall the cooks that had a photo come back from users/{uid}/cooks.
     cookDocs: async (u) => {
@@ -532,6 +554,6 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
     });
     return made;
   };
-  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyPantry, familyBox, friendGroups, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
+  cloud = { sync, gate, scheduler, ai, agreements, get tidyRuns() { return (tidy ??= makeTidyRuns()); }, openBoxTidy, sharedMarks, foodCourt, recipeAi: new AiBackedRecipeAi(ai), groups, family, familyPantry, familyBox, friendGroups, mealPrefetch, familyNotify, photos, mealTrainDelivery: firestoreMealTrainDelivery(data.clock), cookTogether: new CookTogetherRepository(auth, () => cookRemote, groups, data.recipes, data.clock), safety, adaptConsent, ideas: firestoreIdeasRemote(), naturalVoice };
   return cloud;
 }

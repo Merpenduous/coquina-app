@@ -15,6 +15,7 @@ import {
   type GroupsRepository,
   type PlanEntry,
   type PlanEntryAction,
+  type StateFlow,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -54,6 +55,7 @@ export function PlanScreen({
   friendGroups = null,
   groups = null,
   onOpenBoxRecipe,
+  readyOffline = null,
 }: {
   data: DataContainer;
   onOpen: (id: string) => void;
@@ -68,6 +70,9 @@ export function PlanScreen({
   /** Cooking Class groups, to name the place picked on another tab (they have no shared plan). */
   groups?: GroupsRepository | null;
   onOpenBoxRecipe?: (item: FamilyBoxItem, box: FamilyBox) => void;
+  /** Get today's meals ready (Todd, 2026-12-03; ui/mealPrefetch.ts): the planned family and group box recipes whose
+   * copy is on this phone, marked "Ready offline" on today's meals. Your own recipes are always on the phone: no mark. */
+  readyOffline?: StateFlow<ReadonlySet<string>> | null;
 }) {
   const t = useTheme();
   // The place switcher (Todd, 2026-12-02): the same header button as Recipes and Pantry, one choice for the three.
@@ -85,6 +90,7 @@ export function PlanScreen({
   }, []);
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
   const today = LocalDate.now().toEpochDay();
+  const ready = useStateFlow(readyOffline ?? NO_READY);
   const [filling, setFilling] = useState(false);
   const [lastFill, setLastFill] = useState<PlanEntry[] | null>(null);
   // Todd (2026-12-02): double-tap a day to add a meal (PlanQuickAdd.tsx). Two taps on the same day within DOUBLE_TAP_MS.
@@ -233,11 +239,19 @@ export function PlanScreen({
                     accessibilityActions={[{ name: 'longpress', label: 'More choices' }]}
                     onAccessibilityAction={(ev) => ev.nativeEvent.actionName === 'longpress' && setHeld(e)}
                   >
-                    <Text style={{ color: t.onSurface, fontSize: 16 }}>
-                      <Text style={{ color: t.onSurfaceVariant }}>{SLOT_LABEL[e.course ?? 'DINNER']}: </Text>
-                      {e.title}
-                      {e.makesExtra ? ' (makes extra)' : ''}
-                    </Text>
+                    <View style={styles.mealRow}>
+                      <Text style={{ color: t.onSurface, fontSize: 16, flexShrink: 1 }}>
+                        <Text style={{ color: t.onSurfaceVariant }}>{SLOT_LABEL[e.course ?? 'DINNER']}: </Text>
+                        {e.title}
+                        {e.makesExtra ? ' (makes extra)' : ''}
+                      </Text>
+                      {d === today && e.recipeId !== null && ready.has(e.recipeId) && (
+                        <View style={styles.ready}>
+                          <Icon name="check_circle_rounded" size={14} color={t.onSurfaceVariant} />
+                          <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Ready offline</Text>
+                        </View>
+                      )}
+                    </View>
                   </Pressable>
                 ))
               )}
@@ -289,6 +303,7 @@ export function PlanScreen({
 }
 
 const NO_ROUTE = new MutableStateFlow<string | null>(null);
+const NO_READY = new MutableStateFlow<ReadonlySet<string>>(new Set());
 
 /** Two taps on one day within this are a double-tap (Android's own double-tap timeout is 300 ms). */
 const DOUBLE_TAP_MS = 350;
@@ -314,6 +329,8 @@ const styles = StyleSheet.create({
   weekTitle: { fontSize: 17, fontWeight: '600' },
   day: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
   dayName: { fontSize: 15, fontWeight: '700' },
+  mealRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.sm },
+  ready: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg },
   input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
   section: { paddingHorizontal: space.lg, paddingVertical: space.xs, fontSize: 13, fontWeight: '700' },
