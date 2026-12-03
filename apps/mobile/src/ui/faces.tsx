@@ -82,8 +82,9 @@ export function EaseFace({ ease, size = 22 }: { ease: number; size?: number }) {
   return <Icon name={EASE_FACES[k]!} size={size} color={EASE_COLORS[k]!} label={`How easy: ${easeWord(ease)}`} />;
 }
 
-/** Five faces from sad (hard to make) to happy (easy): the picked one in its colour and larger, the others grey (all
- * in colour until one is picked). A double tap on the row takes the rating away (null). */
+/** Five faces from sad (hard to make) to happy (easy): the picked one in its colour and larger, the others grey. Not
+ * rated yet: all five muted (bug hunt 2026-12-03, #21: all five in full colour looked rated). A double tap on the row
+ * takes the rating away (null). */
 export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size?: number; onPick: (stored: number | null) => void }) {
   const t = useTheme();
   const picked = ease === null ? null : clamp5(ease);
@@ -92,7 +93,7 @@ export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {EASE_FACES.map((name, k) => {
         const i = k + 1;
-        const on = picked === null || picked === i;
+        const on = picked === i;
         return (
           <Pressable
             key={i}
@@ -104,7 +105,7 @@ export function EaseRow({ ease, size = 30, onPick }: { ease: number | null; size
             accessibilityState={{ selected: picked === i }}
             style={{ width: size + 10, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Icon name={name} size={picked === i ? size + 4 : size} color={on ? EASE_COLORS[k]! : t.outlineVariant} />
+            <Icon name={name} size={on ? size + 4 : size} color={on ? EASE_COLORS[k]! : picked === null ? t.outline : t.outlineVariant} />
           </Pressable>
         );
       })}

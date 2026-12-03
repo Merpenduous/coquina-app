@@ -4,6 +4,7 @@ import {
   LocalDate,
   MutableStateFlow,
   PlanEntryMenu,
+  PlanUndo,
   planBoxItemFor,
   planListSource,
   WeekToList,
@@ -15,6 +16,7 @@ import {
   type GroupsRepository,
   type PlanEntry,
   type PlanEntryAction,
+  type PlanUndoScope,
   type StateFlow,
 } from '@coquina/core';
 import type { FriendGroupsService } from '../../services/friendGroups';
@@ -22,7 +24,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
 import { Button, Empty, TabBar } from '../components';
-import { useObserved, useStateFlow } from '../hooks';
+import { useObserved, useScreenVisible, useStateFlow } from '../hooks';
 import { MenuSheet } from './GroceryScreens';
 import { AddToDaySheet, MoveToDay } from './AddToDay';
 import { SnackLine, type Snack } from '../snackLine';
@@ -92,7 +94,6 @@ export function PlanScreen({
   const today = LocalDate.now().toEpochDay();
   const ready = useStateFlow(readyOffline ?? NO_READY);
   const [filling, setFilling] = useState(false);
-  const [lastFill, setLastFill] = useState<PlanEntry[] | null>(null);
   // Todd (2026-12-02): double-tap a day to add a meal (PlanQuickAdd.tsx). Two taps on the same day within DOUBLE_TAP_MS.
   const [quickAdd, setQuickAdd] = useState<QuickAddDay | null>(null);
   const lastTap = useRef<{ day: number; at: number } | null>(null);
@@ -124,18 +125,35 @@ export function PlanScreen({
   };
   // Todd (2026-12-02, "put all in"): a long press on a meal used to delete it at once. Now it opens a small menu: Open
   // recipe (not for a meal planned by name only), Move to another day (Add to a day's picker, moving the entry), Remove
-  // ("Removed Tuesday dinner · Undo" for 5 s; Undo puts back the very same entry, synced like any edit, the family's
+  // ("Removed Tuesday dinner · Undo" for 8 s; Undo puts back the very same entry, synced like any edit, the family's
   // shared plan too). Anyone who can change the plan showing can do these, as before (the family's plan: every member).
   const [held, setHeld] = useState<PlanEntry | null>(null);
   const [moving, setMoving] = useState<PlanEntry | null>(null);
-  const [snack, setSnack] = useState<Snack | null>(null);
+  // Bug hunt 2026-12-03 (#15): every Undo on the Plan is this one line at the bottom, the newest in place of the one
+  // before (Plan my meals' and the quick add's "Added 1. Undo" sat at the top for good, beside the Remove line). It
+  // goes when the tab is left, the week or place changes, or a meal it would take back is gone (core PlanUndo.keep).
+  const [snack, setSnack] = useState<(Snack & { readonly scope: PlanUndoScope }) | null>(null);
   const serial = useRef(0);
-  const say = (text: string, undo: (() => void) | null): void =>
-    setSnack({ text, action: undo === null ? null : { label: 'Undo', run: undo }, n: ++serial.current });
-  // Another plan on show (the place switcher, or another family): an Undo would land on the wrong plan, so it goes.
   const routed = useStateFlow(family?.routed ?? NO_ROUTE);
+  const say = (text: string, undo: (() => void) | null, takesBack: readonly PlanEntry[] = []): void =>
+    setSnack({
+      text,
+      action: undo === null ? null : { label: 'Undo', run: undo },
+      n: ++serial.current,
+      scope: { weekStart, place: routed, entryIds: takesBack.map((e) => e.id) },
+    });
+  const sayAdded = (added: readonly PlanEntry[]): void => {
+    if (added.length > 0) say(PlanUndo.addedText(added.length), () => data.plan.removeIfUnchanged(added), added);
+  };
+  const visible = useScreenVisible();
   useEffect(() => {
-    setSnack(null);
+    if (snack === null) return;
+    // The plan as stored now (an entry just added is there before the observed week catches up).
+    const ids = new Set(data.plan.range(weekStart, weekStart + 6).map((e) => e.id));
+    if (!PlanUndo.keep(snack.scope, { visible, weekStart, place: routed, entryIds: ids })) setSnack(null);
+  }, [snack, visible, weekStart, routed, entries, data]);
+  // Another plan on show (the place switcher, or another family): the menus close too.
+  useEffect(() => {
     setHeld(null);
     setMoving(null);
   }, [routed]);
@@ -193,23 +211,12 @@ export function PlanScreen({
             weekStart={weekStart}
             onDone={(added) => {
               setFilling(false);
-              setLastFill(added !== null && added.length > 0 ? added : null);
+              if (added !== null) sayAdded(added);
             }}
           />
         ) : (
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm }}>
             <Button label="Plan my meals" kind="outlined" onPress={() => setFilling(true)} />
-            {lastFill !== null && (
-              <Pressable
-                onPress={() => {
-                  data.plan.removeIfUnchanged(lastFill);
-                  setLastFill(null);
-                }}
-                accessibilityRole="button"
-              >
-                <Text style={{ color: t.primary }}>Added {lastFill.length}. Undo</Text>
-              </Pressable>
-            )}
           </View>
         )}
         {Array.from({ length: 7 }, (_, i) => weekStart + i).map((d) => {
@@ -294,7 +301,7 @@ export function PlanScreen({
           data={data}
           family={family ?? null}
           familyBox={familyBox}
-          onAdded={(e) => setLastFill([e])}
+          onAdded={(e) => sayAdded([e])}
           onClose={() => setQuickAdd(null)}
         />
       )}

@@ -677,9 +677,10 @@ const WARM_GAP_MS = 24;
 const MAX_INGREDIENT_CHIPS = 40;
 
 /** Todd's ask (2026-11-30, second pass): the Filters button and the Favorites heart sit either side of the search box,
- * and the "Ingredients" / "Meal name" ticks stay out of the way until someone taps into search. They slide down under
- * the box then, and stay while the box has text. The hint says which field a lone tick limits the search to. Every
- * other filter is in the Filters sheet; the sort is the button on the count line below. */
+ * and the "Ingredients" / "Meal name" ticks stay out of the way. They slide down under the box while it has text, and
+ * go when it is empty again (bug hunt 2026-12-03, #17: they stayed after the text was cleared, the box still focused).
+ * The hint says which field a lone tick limits the search to. Every other filter is in the Filters sheet; the sort is
+ * the button on the count line below. */
 function SearchControls({
   result,
   query,
@@ -706,7 +707,6 @@ function SearchControls({
     setSheetState(open);
     onSheet?.(open);
   };
-  const [focused, setFocused] = useState(false);
   // Guessing every recipe's protein reads all their ingredients: only while the Filters sheet is open, not again for
   // every recipe saved or synced while the list is merely on screen (or kept alive under another screen).
   const proteins = useMemo(() => {
@@ -718,7 +718,7 @@ function SearchControls({
   const count = RecipeSearchQueries.filterCount(query);
   const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
 
-  const showTicks = focused || query.text !== '';
+  const showTicks = query.text.trim() !== '';
   // Reduce motion (the system setting): the ticks just appear and go.
   const reduce = useReduceMotion();
   const [reveal] = useState(() => new Animated.Value(showTicks ? 1 : 0));
@@ -735,7 +735,7 @@ function SearchControls({
     <>
       <ListControls
         lead={<FiltersButton count={count} onPress={() => setSheet(true)} />}
-        field={{ value: query.text, onChange: (text) => setQuery({ ...query, text }), placeholder: hint, onFocus: () => setFocused(true), onBlur: () => setFocused(false) }}
+        field={{ value: query.text, onChange: (text) => setQuery({ ...query, text }), placeholder: hint }}
         trailing={
           <Pressable
             onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
@@ -807,11 +807,10 @@ function FiltersSheet({ visible, result, query, setQuery, shownCount, proteins, 
   const [find, setFind] = useState('');
   const folds = useFolds(['Ingredient', 'Tags']);
   const toggle = (f: RecipeFilter): void => setQuery(RecipeSearchQueries.toggle(query, f));
-  // Todd (2026-12-01): Clear all also empties the search box and closes the sheet. Favorites (the heart on the main
-  // row, not in this sheet) stays as it was.
+  // Todd (2026-12-01): Clear all also empties the search box. Favorites (the heart on the main row, not in this sheet)
+  // stays as it was. Bug hunt 2026-12-03 (#16): the sheet stays open, so something else can be picked straight away.
   const clearAll = (): void => {
     setQuery({ ...query, text: '', filters: query.filters.filter((f) => f.kind === 'Favorites') });
-    onClose();
   };
   const one = (f: RecipeFilter): FilterChipUi => ({ filter: f, label: '', selected: RecipeSearchQueries.has(query, f) });
   const easeChips: FilterChipUi[] = [...EASE_LEVELS].reverse().map((l) => ({ ...one(RecipeFilters.ease(l)), label: EaseLevels.label(l) }));

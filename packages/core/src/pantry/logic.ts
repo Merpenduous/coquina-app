@@ -222,6 +222,36 @@ function seasoningCategory(lower: string): PantryCategory | null {
   return null;
 }
 
+// Bug hunt 2026-12-03 (#22): common things the grocery aisle guess files under the wrong shelf (or none) for a pantry:
+// what is kept cold, and dry goods it calls Other. Whole words or phrases; checked after the starter lists and the
+// seasoning words, before the aisle guess. "Butter", "Milk" and the like were already right (the starter's Fridge list
+// and the dairy aisle); the Add dialog just never asked (it does now: pantryAddCategory).
+const SHELF_PHRASES: readonly (readonly [string, PantryCategory])[] = [
+  ['half and half', 'FRIDGE'], ['half & half', 'FRIDGE'], ['orange juice', 'FRIDGE'], ['coffee creamer', 'FRIDGE'],
+  ['pie crust', 'FRIDGE'], ['pizza dough', 'FRIDGE'], ['deli meat', 'FRIDGE'], ['lunch meat', 'FRIDGE'],
+  ['mac and cheese', 'PANTRY'], ['macaroni and cheese', 'PANTRY'],
+];
+const SHELF_WORDS = new Map<string, PantryCategory>([
+  ...['margarine', 'tofu', 'tempeh', 'hummus', 'kimchi', 'creamer', 'kefir', 'guacamole', 'tortellini', 'ravioli'].map((w) => [w, 'FRIDGE'] as const),
+  ...['ghee', 'cereal', 'granola', 'pickles', 'olives', 'capers', 'crackers', 'pretzels', 'quinoa', 'couscous', 'lentils',
+    'chickpeas', 'molasses', 'nutella'].map((w) => [w, 'PANTRY'] as const),
+  ...['popsicles', 'waffles'].map((w) => [w, 'FREEZER'] as const),
+]);
+
+/** The shelf the name's own words say (SHELF_PHRASES first, then the last word of SHELF_WORDS found); else null. */
+function shelfCategory(lower: string): PantryCategory | null {
+  const words = wordsOf(lower);
+  const text = ` ${words.join(' ')} `;
+  const phrase = SHELF_PHRASES.find(([p]) => text.includes(` ${wordsOf(p).join(' ')} `));
+  if (phrase !== undefined) return phrase[1];
+  // The last such word names the thing ("cheese tortellini" is tortellini).
+  for (let i = words.length - 1; i >= 0; i--) {
+    const c = SHELF_WORDS.get(words[i]!);
+    if (c !== undefined) return c;
+  }
+  return null;
+}
+
 export const STARTER_ID_PREFIX = 'starter-';
 
 export const SpiceStarter = {
@@ -243,7 +273,7 @@ export const SpiceStarter = {
    */
   categoryOf(name: string): PantryCategory {
     const lower = kotlinLowercase(kotlinTrim(name));
-    return starterCategory(lower) ?? seasoningCategory(lower) ?? AISLE_TO_PANTRY[AisleCategorizer.categorize(name)];
+    return starterCategory(lower) ?? seasoningCategory(lower) ?? shelfCategory(lower) ?? AISLE_TO_PANTRY[AisleCategorizer.categorize(name)];
   },
 
   /**

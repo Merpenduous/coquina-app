@@ -178,7 +178,7 @@ export function FillWeek({
       </View>
       <View style={styles.row}>
         <Text style={{ color: t.onSurface, flex: 1 }}>Mixed (spread cuisines and proteins)</Text>
-        <Switch value={mixed} onValueChange={(on) => data.settings.setFillMixed(on)} />
+        <Switch value={mixed} onValueChange={(on) => data.settings.setFillMixed(on)} accessibilityLabel="Mixed (spread cuisines and proteins)" />
       </View>
       <View style={styles.row}>
         <View style={{ flex: 1 }}>

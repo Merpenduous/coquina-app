@@ -85,7 +85,7 @@ export function AddToDay({
     >
       <View style={styles.row}>
         <Text style={{ color: t.onSurface, flex: 1 }}>Also add to grocery list</Text>
-        <Switch value={alsoList} onValueChange={setAlsoList} />
+        <Switch value={alsoList} onValueChange={setAlsoList} accessibilityLabel="Also add to grocery list" />
       </View>
     </DaySlotPicker>
   );

@@ -247,6 +247,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, gro
                     </View>
                     <View style={styles.switchCol}>
                       <Switch
+                        accessibilityLabel="Tell me when someone adds to the list"
                         value={notifyOn}
                         onValueChange={(on) => {
                           setNotifyOn(on);
@@ -267,7 +268,7 @@ export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, gro
                   </View>
                   {/* Todd (2026-12-01): only the owner changes people's permissions; others see the state. */}
                   <View style={styles.switchCol}>
-                    {iOwn ? <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} /> : <Text style={{ color: t.onSurfaceVariant }}>{f.advancedOff ? 'Off' : 'On'}</Text>}
+                    {iOwn ? <Switch value={!f.advancedOff} onValueChange={(on) => void act(() => family.setAdvancedOff(!on))} accessibilityLabel="Advanced features for the whole family" /> : <Text style={{ color: t.onSurfaceVariant }}>{f.advancedOff ? 'Off' : 'On'}</Text>}
                   </View>
                 </View>
 

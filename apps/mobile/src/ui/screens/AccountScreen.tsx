@@ -9,7 +9,7 @@ import type { Cloud } from '../../services/cloud';
 import { versionLine } from '../../services/runningVersion';
 import { useRef, useState } from 'react';
 import * as Updates from 'expo-updates';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
@@ -121,6 +121,15 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   const [exportOpen, setExportOpen] = useState(false);
   const [cookbookOpen, setCookbookOpen] = useState(false);
   const [packsOpen, setPacksOpen] = useState(false);
+  // Back from Family, Experience or Your actions comes back where Settings was scrolled to, not the top (bug hunt
+  // 2026-12-03): those screens take the list's place, so its offset is kept here and put back when it returns.
+  const scrollY = useRef(0);
+  const list = useRef<ScrollViewInstance>(null);
+  const restored = useRef(true);
+  const openSub = (open: (on: boolean) => void): void => {
+    restored.current = false;
+    open(true);
+  };
 
   const run = async (attempt: () => Promise<AuthResult>): Promise<void> => {
     setBusy(true);
@@ -143,7 +152,22 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Account and settings" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        ref={list}
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        contentOffset={{ x: 0, y: scrollY.current }}
+        scrollEventThrottle={64}
+        onScroll={(e) => {
+          if (restored.current) scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        onContentSizeChange={(_w, h) => {
+          // Once the rows are there (Android ignores contentOffset), back to where it was.
+          if (restored.current || h <= 0) return;
+          restored.current = true;
+          list.current?.scrollTo({ y: scrollY.current, animated: false });
+        }}
+      >
         <Text style={[styles.h2, { color: t.onSurface }]}>Account</Text>
         {user !== null ? (
           <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
@@ -181,7 +205,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         {cloud !== null && user !== null && <BlockedPeopleSection safety={cloud.safety} blocked={blocked} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
         {cloud !== null && (
-          <Pressable onPress={() => setFamilyOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <Pressable onPress={() => openSub(setFamilyOpen)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Family</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.</Text>
@@ -190,7 +214,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           </Pressable>
         )}
         {/* Experience (Todd, 2026-12-01): "How do you use Coquina?", and every switch it sets. */}
-        <Pressable onPress={() => setExperienceOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+        <Pressable onPress={() => openSub(setExperienceOpen)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.onSurface, fontSize: 16 }}>{EXPERIENCE_TITLE}</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
@@ -239,7 +263,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         )}
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Metric units</Text>
-          <Switch value={units === 'METRIC'} onValueChange={(on) => data.settings.setUnitSystem(on ? 'METRIC' : 'US')} />
+          <Switch value={units === 'METRIC'} onValueChange={(on) => data.settings.setUnitSystem(on ? 'METRIC' : 'US')} accessibilityLabel="Metric units" />
         </View>
         <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
@@ -255,7 +279,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
                   : 'On: AI help is offered on this phone. Off: none is offered and nothing is sent for it.'}
             </Text>
           </View>
-          <Switch value={chosen && !familyBlock} disabled={familyBlock} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} />
+          <Switch value={chosen && !familyBlock} disabled={familyBlock} onValueChange={(on) => data.settings.setAdvancedFeaturesEnabled(on)} accessibilityLabel="Advanced features for me" />
         </View>
         {advanced && simplifyStrength !== null && (
           // Todd (2026-11-30): the way back from the Simplify menu's "Remember my preference".
@@ -268,7 +292,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           </View>
         )}
         {cloud !== null && advanced && (
-          <Pressable onPress={() => setPacksOpen(true)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
+          <Pressable onPress={() => openSub(setPacksOpen)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>Your actions</Text>
               <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>How many advanced feature actions you have, and the packs.</Text>

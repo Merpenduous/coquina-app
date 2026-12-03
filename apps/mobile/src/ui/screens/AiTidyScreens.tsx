@@ -476,7 +476,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
                 <Text style={{ color: t.onSurface, fontWeight: '600' }}>Replace what's there</Text>
                 <Muted>Off: only adds. On: the new courses and tags take the place of the old ones.</Muted>
               </View>
-              <Switch value={s.replace} onValueChange={(on) => vm.setReplace(on)} />
+              <Switch value={s.replace} onValueChange={(on) => vm.setReplace(on)} accessibilityLabel="Replace what's there" />
             </View>
           }
           row={(row) => {
@@ -684,7 +684,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
             <Text accessibilityRole="header" style={{ color: t.onSurface, fontWeight: '700', fontSize: 16 }}>{title}</Text>
             <Muted>{`${on} of ${recipeCount(rows.length)}`}</Muted>
           </View>
-          <Switch value={on === rows.length} onValueChange={(v) => vm.setAll(phase, v)} />
+          <Switch value={on === rows.length} onValueChange={(v) => vm.setAll(phase, v)} accessibilityLabel={`All of ${title}`} />
         </Pressable>
         {isOpen &&
           rows.map((row) => (

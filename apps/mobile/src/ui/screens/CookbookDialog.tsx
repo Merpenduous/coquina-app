@@ -281,7 +281,7 @@ export function CookbookDialog({ data, group, onClose }: { data?: DataContainer;
                   <Text style={{ color: t.onSurface, fontSize: 16 }}>Photos</Text>
                   <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{source !== null ? "The group's recipe photos" : 'The photos saved on this phone'}</Text>
                 </View>
-                <Switch value={photos} onValueChange={setPhotos} />
+                <Switch value={photos} onValueChange={setPhotos} accessibilityLabel="Photos" />
               </View>
               <Button label={makeLabel} onPress={() => !loading && count > 0 && void make()} />
               <Button label="Cancel" kind="outlined" onPress={onClose} />
