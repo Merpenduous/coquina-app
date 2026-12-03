@@ -23,6 +23,7 @@ import {
   pantryBars,
   pantryBarsGlyphs,
   pantryCategoryLabel,
+  pantryAddCategory,
   pantryDuplicateOf,
   pantryGroceryItem,
   pantryAZ,
@@ -46,7 +47,7 @@ import {
   type PantryItem,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { Button, Chip, TabBar } from '../components';
 import { Icon } from '../icons';
@@ -136,26 +137,6 @@ export function CountControl({ item, onChange }: { item: PantryItem; onChange: (
       {button('+', `One more ${item.name}`, n + 1, false)}
     </View>
   );
-}
-
-/** Todd (2026-12-01): "give the option to switch between bars, and cans". On every row, under the name. */
-function BarsCansSwitch({ item, onPick }: { item: PantryItem; onPick: (cans: boolean) => void }) {
-  const t = useTheme();
-  const cans = item.count !== null;
-  const pill = (label: string, on: boolean, pick: boolean) => (
-    <Pressable
-      key={label}
-      onPress={() => (on ? undefined : onPick(pick))}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.name}: ${label}`}
-      accessibilityState={{ selected: on }}
-      hitSlop={4}
-      style={[styles.typePill, { borderColor: on ? t.primary : t.outlineVariant, backgroundColor: on ? t.primaryContainer : 'transparent' }]}
-    >
-      <Text style={{ color: on ? t.onPrimaryContainer : t.onSurfaceVariant, fontSize: 12, fontWeight: on ? '700' : '500' }}>{label}</Text>
-    </Pressable>
-  );
-  return <View style={styles.typeSwitch}>{[pill('Bars', !cans, false), pill('Cans / boxes', cans, true)]}</View>;
 }
 
 function NoteCard({ bold, text, action, onAction, warn = false }: { bold: string; text: string; action?: string; onAction?: () => void; warn?: boolean }) {
@@ -379,7 +360,6 @@ export function PantryScreen({
         <Text style={{ color: t.onSurface, fontSize: 16 }}>{item.name}</Text>
         {/* Todd (2026-12-01): the brand (and size) small under the name, from their own fields; the note is in the hold menu. */}
         {pantryDetailLine(item) !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{pantryDetailLine(item)}</Text>}
-        <BarsCansSwitch item={item} onPick={(cans) => act(() => pantry.setCounted(item, cans))} />
       </View>
       {item.count !== null ? (
         <CountControl item={item} onChange={(n) => setCount(item, n)} />
@@ -582,11 +562,10 @@ export function PantryScreen({
       <FilterSheet
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
-        // As on Recipes: Clear all also empties the search box and closes the sheet.
+        // As on Recipes: Clear all also empties the search box; the sheet stays open (bug hunt 2026-12-03, #16).
         onClearAll={() => {
           setCats(new Set());
           setQuery('');
-          setFiltersOpen(false);
         }}
         showLabel={PantryControlWords.show(shownCount)}
       >
@@ -625,7 +604,7 @@ export function PantryScreen({
           editing={dialog.editing}
           duplicateOf={(name, c) => pantryDuplicateOf(items ?? [], name, c, dialog.editing?.id)}
           onClose={() => setDialog(null)}
-          onSave={(name, c, bars, pack, brand, note) =>
+          onSave={(name, c, bars, pack, brand, note, counted) =>
             act(() => {
               const editing = dialog.editing;
               if (editing === null) {
@@ -636,6 +615,8 @@ export function PantryScreen({
                 const current = pantry.all().find((p) => p.id === editing.id) ?? editing;
                 const it = editedPantryItem(current, name, c, pack, brand, note);
                 if (it !== null) pantry.upsert([it]);
+                // Bars or Cans / boxes: chosen here (and in the hold menu), no longer on every row.
+                if (counted !== (editing.count !== null)) pantry.setCounted(it ?? current, counted);
               }
             })
           }
@@ -646,7 +627,11 @@ export function PantryScreen({
 }
 
 /** Add to the pantry, or edit one (name, category, brand, package size, note; "Save"). Warns when the name is already
- * there. Todd (2026-12-01): "have a field for quantity and another for note": Brand, Size and Note are separate boxes. */
+ * there. Todd (2026-12-01): "have a field for quantity and another for note": Brand, Size and Note are separate boxes.
+ * Bug hunt 2026-12-03: adding, the category follows the name as it is typed until one is tapped (#22, core
+ * pantryAddCategory: Butter goes to Fridge); Cancel and Add sit under the boxes, above the keyboard, not at the end of
+ * the scroll under it (#22); editing, Bars or Cans / boxes is chosen here (#23: it was on every row, Eggs and Milk
+ * included; the website has it in its Edit dialog too). */
 function PantryItemDialog({
   editing,
   duplicateOf,
@@ -655,12 +640,15 @@ function PantryItemDialog({
 }: {
   editing: PantryItem | null;
   duplicateOf: (name: string, c: PantryCategory) => PantryItem | null;
-  onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null, brand: string, note: string) => void;
+  onSave: (name: string, c: PantryCategory, bars: number, pack: PantryPackage | null, brand: string, note: string, counted: boolean) => void;
   onClose: () => void;
 }) {
   const t = useTheme();
   const [name, setName] = useState(editing?.name ?? '');
-  const [category, setCategory] = useState<PantryCategory>(editing?.category ?? 'OTHER');
+  // Picked by hand (or the item's own, editing); null: the guess from the name.
+  const [picked, setPicked] = useState<PantryCategory | null>(editing?.category ?? null);
+  const category = pantryAddCategory(name, picked);
+  const [counted, setCounted] = useState(editing !== null && editing.count !== null);
   const [bars, setBars] = useState<number>(PANTRY_BARS);
   const [packText, setPackText] = useState(editing === null ? '' : (editing.quantity ?? PantryPackage.ofItem(editing)?.amountText ?? ''));
   const [brand, setBrand] = useState(editing?.brand ?? '');
@@ -677,13 +665,17 @@ function PantryItemDialog({
     category !== editing.category ||
     !samePack ||
     brand.trim() !== (editing.brand ?? '') ||
-    note.trim() !== (editing.note ?? '');
+    note.trim() !== (editing.note ?? '') ||
+    counted !== (editing.count !== null);
   const ok = name.trim() !== '' && changed && !packBad;
   const confirm = editing !== null ? (dup === null ? 'Save' : 'Save anyway') : dup === null ? 'Add' : 'Add anyway';
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
-        <ScrollView style={{ flexGrow: 0, backgroundColor: t.surface, borderRadius: 24 }} contentContainerStyle={{ padding: space.xl, gap: space.md }} keyboardShouldPersistTaps="handled">
+      {/* The card shrinks to the room above the keyboard (by as much as the keyboard covers, so a window the phone
+          already resized loses nothing); its boxes scroll, its buttons stay at its foot. */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: 'rgba(0,0,0,0.32)' }}>
+        <View style={{ flexShrink: 1, backgroundColor: t.surface, borderRadius: 24, overflow: 'hidden' }}>
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: space.xl, paddingBottom: space.sm, gap: space.md }} keyboardShouldPersistTaps="handled">
           <Text style={{ color: t.onSurface, fontSize: 22, fontWeight: '700' }}>{editing !== null ? `Edit ${editing.name}` : 'Add to the pantry'}</Text>
           <TextInput
             autoFocus
@@ -698,7 +690,7 @@ function PantryItemDialog({
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Category</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
             {PANTRY_CATEGORY_LABELS.map(([c, label]) => (
-              <Chip key={c} label={label} selected={c === category} onPress={() => setCategory(c)} />
+              <Chip key={c} label={label} selected={c === category} onPress={() => setPicked(c)} />
             ))}
           </View>
           <TextInput
@@ -736,14 +728,24 @@ function PantryItemDialog({
               ))}
             </View>
           )}
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.md }}>
+          {editing !== null && (
+            <>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>How it's tracked</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }} accessibilityRole="radiogroup" accessibilityLabel="How it's tracked">
+                <Chip label="Bars" selected={!counted} onPress={() => setCounted(false)} />
+                <Chip label="Cans / boxes" selected={counted} onPress={() => setCounted(true)} />
+              </View>
+            </>
+          )}
+        </ScrollView>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, paddingHorizontal: space.xl, paddingTop: space.xs, paddingBottom: space.lg }}>
             <Pressable onPress={onClose} accessibilityRole="button" style={{ padding: space.sm }}>
               <Text style={{ color: t.primary, fontWeight: '600' }}>Cancel</Text>
             </Pressable>
             <Pressable
               disabled={!ok}
               onPress={() => {
-                onSave(name, category, bars, pack, brand, note);
+                onSave(name, category, bars, pack, brand, note, counted);
                 onClose();
               }}
               accessibilityRole="button"
@@ -753,8 +755,8 @@ function PantryItemDialog({
               <Text style={{ color: ok ? t.primary : t.outlineVariant, fontWeight: '600' }}>{confirm}</Text>
             </Pressable>
           </View>
-        </ScrollView>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -770,8 +772,6 @@ const styles = StyleSheet.create({
   gauge: { flexDirection: 'row', gap: 3 },
   bar: { width: 9, height: 10, borderRadius: 2 },
   count: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  typeSwitch: { flexDirection: 'row', gap: 6, marginTop: 4 },
-  typePill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
   // 44 dp plus a 4 dp hitSlop each side: a 52 dp target.
   countButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   containers: { flexDirection: 'row', alignItems: 'center', gap: 6 },

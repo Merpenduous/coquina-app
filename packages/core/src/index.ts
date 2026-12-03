@@ -193,3 +193,4 @@ export * from './misc/updateLabel';
 export * from './misc/listControls';
 export * from './misc/shellTabBar';
 export * from './misc/shellBack';
+export * from './misc/undoLine';

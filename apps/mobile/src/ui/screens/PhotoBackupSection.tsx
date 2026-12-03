@@ -72,11 +72,11 @@ export function PhotoBackupSection({ data, photos }: { data: DataContainer; phot
         <>
           <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Back up my photos</Text>
-            <Switch value={on} onValueChange={(v) => photos.setOn(v)} />
+            <Switch value={on} onValueChange={(v) => photos.setOn(v)} accessibilityLabel="Back up my photos" />
           </View>
           <View style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }}>Also use mobile data</Text>
-            <Switch value={any} disabled={!on} onValueChange={(v) => photos.setAnyNetwork(v)} />
+            <Switch value={any} disabled={!on} onValueChange={(v) => photos.setAnyNetwork(v)} accessibilityLabel="Also use mobile data" />
           </View>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{PHOTO_BACKUP_WHAT}</Text>
         </>

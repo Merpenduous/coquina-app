@@ -102,6 +102,7 @@ import { phonePaths } from '../../data/phonePaths';
 import { AboveNavBar, BackBar, Button, TabBar } from '../components';
 import { useStateFlow } from '../hooks';
 import { navBarInset, radius, space, useTheme } from '../theme';
+import { useUndoLineTimer } from '../snackLine';
 import { Icon } from '../icons';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import type { FriendGroupsService } from '../../services/friendGroups';
@@ -126,18 +127,13 @@ interface Snack {
   readonly n: number;
 }
 
+/** The List's line: 3 s, or 8 s with Undo, held while touched (bug hunt 2026-12-03; ui/snackLine.tsx). */
 function SnackBar({ snack, onUndo, onClose }: { snack: Snack | null; onUndo: () => void; onClose: () => void }) {
   const t = useTheme();
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (snack === null) return;
-    const h = setTimeout(() => close.current(), snack.undo === null ? 3000 : 5000);
-    return () => clearTimeout(h);
-  }, [snack]);
+  const touch = useUndoLineTimer(snack, snack !== null && snack.undo !== null, onClose);
   if (snack === null) return null;
   return (
-    <View style={[styles.snack, { backgroundColor: t.onSurface }]} accessibilityLiveRegion="polite">
+    <View style={[styles.snack, { backgroundColor: t.onSurface }]} accessibilityLiveRegion="polite" {...touch}>
       <Text style={{ color: t.surface, flex: 1 }}>{snack.text}</Text>
       {snack.undo !== null && (
         <Pressable onPress={onUndo} accessibilityRole="button" style={{ padding: space.sm }}>

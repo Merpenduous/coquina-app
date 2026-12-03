@@ -36,6 +36,15 @@ export const PANTRY_CATEGORY_LABELS: readonly (readonly [PantryCategory, string]
 ];
 export const pantryCategoryLabel = (c: PantryCategory): string => PANTRY_CATEGORY_LABELS.find(([k]) => k === c)?.[1] ?? c;
 
+/**
+ * The Add to the pantry dialog's category (bug hunt 2026-12-03, #22: "Butter" stayed on Other): the shelf the name
+ * says (SpiceStarter.categoryOf: Butter is Fridge, Maple syrup Pantry staples) as it is typed, until a category is
+ * picked by hand ([picked]); then that one. Nothing typed: Other. (The website's Add dialog: "Pick for me", the same
+ * guess.)
+ */
+export const pantryAddCategory = (name: string, picked: PantryCategory | null): PantryCategory =>
+  picked ?? (name.trim() === '' ? 'OTHER' : SpiceStarter.categoryOf(name));
+
 export const PANTRY_LEVEL_LABELS: readonly (readonly [PantryLevel, string])[] = [
   ['FULL', 'Full'],
   ['HALF', 'Half'],
