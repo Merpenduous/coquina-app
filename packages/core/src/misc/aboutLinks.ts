@@ -3,10 +3,12 @@
 // inside the app, and Play wants the account deletion page findable from it too.
 //
 // The website's Account page shows the same links (web/src/views/account.js). The addresses are the public site's
-// (web/site/config.js: origin and supportEmail); the same texts are also served on recipe-14bb2.web.app.
+// (web/site/config.js: origin and supportEmail; siteHosts.ts SITE_ORIGIN, coquina.cooking since 2026-12-03); the same
+// texts are also served on recipe-14bb2.web.app.
+import { SITE_ORIGIN } from './siteHosts';
 
 /** The public website (web/site/config.js SITE.origin). */
-export const ABOUT_SITE = 'https://coquina.classical.coffee';
+export const ABOUT_SITE = SITE_ORIGIN;
 
 /** Where questions and requests go: the address the privacy policy, terms and delete-account page already give
  * (web/site/config.js SITE.supportEmail). */
@@ -50,8 +52,8 @@ export function aboutLinks(opts: { version?: string | null; signedIn: boolean })
       id: 'delete',
       label: 'Delete my account',
       detail: opts.signedIn
-        ? 'In the app: Account and data, above. Or on the web: coquina.classical.coffee/delete-account'
-        : 'Signed out: opens coquina.classical.coffee/delete-account. Or sign in, then delete it here.',
+        ? 'In the app: Account and data, above. Or on the web: coquina.cooking/delete-account'
+        : 'Signed out: opens coquina.cooking/delete-account. Or sign in, then delete it here.',
       href: AboutUrls.deleteAccount,
       inApp: opts.signedIn,
     },

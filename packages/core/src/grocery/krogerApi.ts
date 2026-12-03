@@ -8,7 +8,7 @@
 //    never ships in the app.
 //  * The cart needs the customer's permission: OAuth 2 authorization code with scope cart.basic:write. The app opens
 //    KrogerAuth.authorizeUrl in the browser; Kroger sends the person to KrogerAuth.redirectUri
-//    (coquina.classical.coffee/kroger/callback), which hands the code back as coquina://kroger/callback; the app's
+//    (coquina.cooking/kroger/callback; coquina.classical.coffee before 2026-12-03), which hands the code back as coquina://kroger/callback; the app's
 //    link intake gives it to KrogerCallbacks.offer and the function swaps the code for tokens. The refresh token stays
 //    on the server; the app holds short-lived access tokens, in memory.
 //  * Kroger's cart API can only ADD (PUT /v1/cart/add). "Remove what you don't want" happens in the app first.
@@ -16,6 +16,7 @@ import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import type { GroceryItem } from '../model/models';
 import { KrogerMatch, KrogerProducts, type KrogerProduct } from './krogerMatch';
 import { brandedQuery } from './brandQuery';
+import { LEGACY_SITE_ORIGINS } from '../misc/siteHosts';
 
 /** Kroger can't be reached or says no; needsSignIn = the customer must connect Kroger (again). */
 export class KrogerProblem extends Error {
@@ -85,8 +86,9 @@ export interface KrogerApi {
 
 export const KrogerAuth = {
   base: 'https://api.kroger.com/v1',
-  /** Registered on developer.kroger.com, character for character (the page bounces into appCallback). */
-  redirectUri: 'https://coquina.classical.coffee/kroger/callback',
+  /** Registered on developer.kroger.com, character for character (the page bounces into appCallback). The site moved
+   * to coquina.cooking (2026-12-03); the old address stays registered and served for builds that still send it. */
+  redirectUri: 'https://coquina.cooking/kroger/callback',
   /** What the callback page opens: the app's own link. */
   appCallback: 'coquina://kroger/callback',
   cartScope: 'cart.basic:write product.compact profile.compact',
@@ -96,7 +98,11 @@ export const KrogerAuth = {
     return `${KrogerAuth.base}/connect/oauth2/authorize?${q.toString()}`;
   },
 
-  isCallback: (u: string): boolean => u.startsWith(KrogerAuth.appCallback) || u.startsWith(KrogerAuth.redirectUri),
+  /** The return page on the website's earlier addresses (still registered and served): read as ours too. */
+  legacyRedirectUris: LEGACY_SITE_ORIGINS.map((o) => `${o}/kroger/callback`) as readonly string[],
+
+  isCallback: (u: string): boolean =>
+    u.startsWith(KrogerAuth.appCallback) || u.startsWith(KrogerAuth.redirectUri) || KrogerAuth.legacyRedirectUris.some((r) => u.startsWith(r)),
 
   /** The query of a link, parsed by hand (coquina:// links are not something every URL parser takes). */
   query(u: string): URLSearchParams {

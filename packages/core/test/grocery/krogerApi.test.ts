@@ -37,7 +37,11 @@ describe('the cart screen', () => {
     const u = new URL(KrogerAuth.authorizeUrl('abc', 's1'));
     expect(u.host).toBe('api.kroger.com');
     expect(u.searchParams.get('scope')).toContain('cart.basic:write');
-    expect(u.searchParams.get('redirect_uri')).toBe('https://coquina.classical.coffee/kroger/callback');
+    expect(u.searchParams.get('redirect_uri')).toBe('https://coquina.cooking/kroger/callback');
+    // The return page on the earlier addresses is still read as a callback (still registered at Kroger and served).
+    expect(KrogerAuth.codeFrom('https://coquina.classical.coffee/kroger/callback?code=old&state=s1', 's1')).toBe('old');
+    expect(KrogerAuth.codeFrom('https://recipe-14bb2.web.app/kroger/callback?code=old&state=s1', 's1')).toBe('old');
+    expect(KrogerAuth.codeFrom('https://example.com/kroger/callback?code=old&state=s1', 's1')).toBeNull();
     expect(KrogerAuth.codeFrom('coquina://kroger/callback?code=xyz&state=s1', 's1')).toBe('xyz');
     expect(KrogerCallbacks.offer('coquina://kroger/callback?code=xyz&state=s1')).toBe(true);
     expect(KrogerCallbacks.offer('coquina://join/ABCDEFGH')).toBe(false);
