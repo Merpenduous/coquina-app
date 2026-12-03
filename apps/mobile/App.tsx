@@ -51,6 +51,7 @@ import { GroupsScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { PantryScreen } from './src/ui/screens/PantryScreens';
 import { startIosIntake } from './src/services/iosShareInbox';
 import { BarcodeScanScreen, ListScreen } from './src/ui/screens/GroceryScreens';
+import { shoppingInSight } from './src/ui/shoppingMode';
 import { KrogerCartScreen } from './src/ui/screens/KrogerCartScreen';
 import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './src/ui/theme';
@@ -222,7 +223,11 @@ export default function App() {
     // Todd's change (1.0.37): a family grocery notification that arrives while the app is open shows on screen.
     // Todd (2026-12-01): the screen stays on while sync or photo backup is working, so a long restore isn't cut off.
     const stopAwake = keepAwakeWhileBusy(cloud.sync.status, cloud.photos.status);
-    const stopPush = cloud.familyNotify.onForeground((title, body) => ToastAndroid.show(body === '' ? title : `${title}: ${body}`, ToastAndroid.LONG));
+    // Shopping mode (2026-12-03): a shopping push while the List shows it already popped up there.
+    const stopPush = cloud.familyNotify.onForeground((title, body, kind) => {
+      if (kind === 'shoppingAdd' && shoppingInSight.value) return;
+      ToastAndroid.show(body === '' ? title : `${title}: ${body}`, ToastAndroid.LONG);
+    });
     return () => {
       sub.remove();
       stopPush();
@@ -807,7 +812,7 @@ export default function App() {
       case 'Pantry':
         return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} familyBox={cloud?.familyBox ?? null} family={cloud?.family ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} />;
       case 'List':
-        return <ListTab data={data} family={cloud?.family ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onScan={scanGrocery} kroger={krogerForList} />;
+        return <ListTab data={data} family={cloud?.family ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onScan={scanGrocery} kroger={krogerForList} shoppingPush={cloud?.familyNotify ?? null} />;
       case 'Groups':
         return cloud !== null ? (
           <GroupsTab groups={cloud.groups} auth={auth} agreements={cloud.agreements} family={cloud.family} onOpenFamily={openFamilyScreen} friendGroups={cloud.friendGroups} onOpenFriendGroup={setFriendGroupView} onOpen={(id) => setGroupView({ id, recipeId: null })} onOpenBox={(id) => (cloud.groups.showBox(id), setTab('Recipes'))} onSetStartupBox={(box) => data.settings.setDefaultBox(box)} onAccount={openAccountScreen} badge={(g) => <CookingNowBadge ct={cloud.cookTogether} data={data} groupId={g.id} />} footer={MEAL_TRAINS_ON ? <MealTrainsEntry data={data} onOpen={() => setMealTrains(true)} /> : undefined} />
