@@ -21,14 +21,18 @@ export interface PushTokens {
   /** This install's push token, or null (no Play services, no APNs key yet, offline). */
   token(): Promise<string | null>;
   onTokenRefresh(listener: (token: string) => void): () => void;
-  /** Messages that arrive while the app is open (the OS shows the others itself). */
-  onForeground(listener: (title: string, body: string) => void): () => void;
+  /** Messages that arrive while the app is open (the OS shows the others itself). kind = the message's data.kind
+   * ('familyGrocery', 'shoppingAdd'), when it has one. */
+  onForeground(listener: (title: string, body: string, kind?: string) => void): () => void;
 }
 
 /** Where the device documents live (Firestore in the app, a map in tests). */
 export interface DeviceDocs {
   put(uid: string, id: string, data: { token: string; platform: string; familyNotify: boolean }): Promise<void>;
   remove(uid: string, id: string): Promise<void>;
+  /** Shopping mode (2026-12-03): until when this phone is shopping (epoch ms; null = not), on the same document as
+   * {shoppingUntil, updatedAt}, merged in. The server pushes a family member's adds to a shopping phone at once. */
+  shopping?(uid: string, id: string, until: number | null): Promise<void>;
 }
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -52,8 +56,31 @@ export class FamilyNotifyDevices {
     return [...sha256(utf8(token))].map((b) => b.toString(16).padStart(2, '0')).join('').substring(0, 24);
   }
 
-  onForeground(listener: (title: string, body: string) => void): () => void {
+  onForeground(listener: (title: string, body: string, kind?: string) => void): () => void {
     return this.push.onForeground(listener);
+  }
+
+  /**
+   * Shopping mode: tells the server until when this phone is shopping (null = it stopped), so a member's add reaches it
+   * at once even with the screen locked (functions/familyNotify.js). Only in a family and with a push token; asks for
+   * notification permission when the phone wants that asked. Never throws: offline, no token, or a server that doesn't
+   * take the field yet (its rules PR) simply means no push, and the in-app popup still works.
+   */
+  setShopping(until: number | null): Promise<void> {
+    return this.lock.withLock(async () => {
+      const uid = this.user.value?.uid ?? null;
+      const put = this.docs.shopping;
+      if (uid === null || this.family.value === null || put === undefined) return;
+      try {
+        if (until !== null && !(await this.push.askPermission())) return;
+        const t = this.tokenValue ?? (await this.push.token());
+        if (t === null || t === '') return;
+        this.tokenValue = t;
+        await put.call(this.docs, uid, FamilyNotifyDevices.idOf(t), until);
+      } catch {
+        // offline or refused: no push this time
+      }
+    });
   }
 
   start(): void {

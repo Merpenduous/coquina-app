@@ -37,6 +37,7 @@ import {
   type ConsentRemote,
   PhotoUpload,
   fromFirestore,
+  addedByFallback,
   CloudSyncGate,
   FamilyNotifyDevices,
   FamilyPantrySync,
@@ -215,7 +216,9 @@ export function cloudFor(data: DataContainer, auth: AuthService): Cloud | null {
   const scheduler = new InProcessSyncScheduler(async () => (sync === null ? true : sync.drainOnce()));
   const paths = phonePaths();
   sync = new FirestoreSyncService(data.db, data.settings, auth, {
-    remote: firestoreRemote,
+    // Shopping mode (2026-12-03): a list line's addedBy goes up once the server's rules take it; until then the line
+    // goes without it (core sync/addedByFallback.ts).
+    remote: () => addedByFallback(firestoreRemote()),
     scheduler,
     photoMemory: new LocalPhotoMemory(expoFiles, paths.photoMemoryFile),
     syncUser: gate.effectiveUid,

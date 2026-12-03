@@ -19,6 +19,22 @@ const WOBBLE_DELAY_MS = 500;
 /** "Start cooking" at 15 pt with its padding, and a little room for larger text (it shrinks to fit past that). */
 const LABEL_WIDTH = 150;
 
+/** The ladle's wiggle on [turn] (-1..1, drawn as ±WOBBLE_DEG): [times] quick left-right-lefts after [delayMs]. The
+ * List's Shopping mode cart wiggles the same way (shoppingMode.tsx). */
+export function wobble(turn: Animated.Value, times: number, delayMs = 0): Animated.CompositeAnimation {
+  const one = Animated.sequence([
+    Animated.timing(turn, { toValue: -1, duration: WOBBLE_STEP_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    Animated.timing(turn, { toValue: 1, duration: WOBBLE_STEP_MS * 2, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+    Animated.timing(turn, { toValue: -0.6, duration: WOBBLE_STEP_MS * 2, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+    Animated.timing(turn, { toValue: 0, duration: WOBBLE_STEP_MS, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+  ]);
+  return Animated.sequence([Animated.delay(delayMs), ...Array.from({ length: times }, (_, i) => (i === 0 ? one : Animated.sequence([Animated.delay(WOBBLE_PAUSE_MS), one])))]);
+}
+
+/** The wiggle's turn as a rotation. */
+export const wobbleRotate = (turn: Animated.Value): Animated.AnimatedInterpolation<string> =>
+  turn.interpolate({ inputRange: [-1, 1], outputRange: [`-${WOBBLE_DEG}deg`, `${WOBBLE_DEG}deg`] });
+
 export interface CookInviteFor {
   readonly slot: MealSlot;
   readonly title: string;
@@ -34,13 +50,7 @@ export function CookInvite({ invite, size, children }: { invite: CookInviteFor |
 
   useEffect(() => {
     if (!on || reduced) return;
-    const one = Animated.sequence([
-      Animated.timing(turn, { toValue: -1, duration: WOBBLE_STEP_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(turn, { toValue: 1, duration: WOBBLE_STEP_MS * 2, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(turn, { toValue: -0.6, duration: WOBBLE_STEP_MS * 2, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(turn, { toValue: 0, duration: WOBBLE_STEP_MS, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-    ]);
-    const all = Animated.sequence([Animated.delay(WOBBLE_DELAY_MS), ...Array.from({ length: WOBBLES }, (_, i) => (i === 0 ? one : Animated.sequence([Animated.delay(WOBBLE_PAUSE_MS), one])))]);
+    const all = wobble(turn, WOBBLES, WOBBLE_DELAY_MS);
     all.start();
     return () => {
       all.stop();
@@ -55,7 +65,7 @@ export function CookInvite({ invite, size, children }: { invite: CookInviteFor |
   }, [invite]);
 
   if (invite === null) return <>{children}</>;
-  const rotate = turn.interpolate({ inputRange: [-1, 1], outputRange: [`-${WOBBLE_DEG}deg`, `${WOBBLE_DEG}deg`] });
+  const rotate = wobbleRotate(turn);
   const ring = size + 12;
   return (
     <View style={styles.wrap} pointerEvents="box-none" testID="cook-invite">

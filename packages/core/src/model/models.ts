@@ -234,6 +234,10 @@ export interface GroceryItem {
   /** Todd (2026-12-01, "have a field for quantity and another for note"): the person's own note on the line ("the big
    * one"), or null. How much to buy stays in amount / unit / unitText. Synced as an optional `note` field. */
   readonly note: string | null;
+  /** Shopping mode (Todd 2026-12-03, "if someone adds something while you are shopping ... <family member> added X"):
+   * the uid of the person whose phone or browser first put the line on a shared (family) list; absent / null = not
+   * known (an older app, or the person's own list). Synced as an optional `addedBy` field; never part of the key. */
+  readonly addedBy?: string | null;
 }
 
 export function groceryItem(id: string, key: string, name: string, f: Partial<Omit<GroceryItem, 'id' | 'key' | 'name'>> = {}): GroceryItem {
@@ -251,6 +255,8 @@ export function groceryItem(id: string, key: string, name: string, f: Partial<Om
     store: f.store ?? null,
     brand: f.brand ?? null,
     note: f.note ?? null,
+    // Only when known, so an item without one stays exactly as it was (equality, JSON, older tests).
+    ...(f.addedBy != null ? { addedBy: f.addedBy } : {}),
   };
 }
 
@@ -422,7 +428,13 @@ export function groceryItemFromJson(v: unknown): GroceryItem {
     store: nul(j, 'store', str),
     brand: brandOf(j['brand']),
     note: brandOf(j['note']),
+    addedBy: addedByOf(j['addedBy']),
   });
+}
+
+/** The synced `addedBy` (Shopping mode, 2026-12-03), read leniently: a non-blank uid, else none. */
+export function addedByOf(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() !== '' && v.length <= 128 ? v.trim() : null;
 }
 
 /** The synced `brand` / `quantity` / grocery `note` (2026-12-01), read leniently: a non-blank string, trimmed; anything
@@ -449,6 +461,7 @@ export function groceryItemToJson(g: GroceryItem, encodeDefaults = false): Json 
   // Only when set, even with defaults (as store): an item with no brand stays as it was.
   if (g.brand !== null) out['brand'] = g.brand;
   if (g.note !== null) out['note'] = g.note;
+  if (g.addedBy != null) out['addedBy'] = g.addedBy;
   return out;
 }
 

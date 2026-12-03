@@ -110,6 +110,7 @@ import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import type { FriendGroupsService } from '../../services/friendGroups';
 import { StepShopScreen } from './StepShopScreen';
 import { ChoiceMenu, CountLine, ListControls } from '../listControls';
+import { CART_FAB, ShoppingBar, ShoppingCartButton, ShoppingPopup, useShoppingMode, type ShoppingPush } from '../shoppingMode';
 
 /** What the List needs to offer "Send to Kroger cart" on a Kroger store's list (null = not for this account). */
 export interface KrogerCartLink {
@@ -283,11 +284,11 @@ function GroceryDetailsDialog({ item, onDone }: { item: GroceryItem; onDone: (v:
   );
 }
 
-function Check({ on, round = false }: { on: boolean; round?: boolean }) {
+function Check({ on, round = false, big = false }: { on: boolean; round?: boolean; big?: boolean }) {
   const t = useTheme();
   return (
-    <View style={[styles.box, { borderRadius: round ? 12 : 6, borderColor: on ? t.primary : t.outline, backgroundColor: on ? t.primary : 'transparent' }]}>
-      {on && <Icon name="check_rounded" size={16} color={t.onPrimary} />}
+    <View style={[styles.box, big && styles.boxBig, { borderRadius: round ? (big ? 17 : 12) : big ? 8 : 6, borderColor: on ? t.primary : t.outline, backgroundColor: on ? t.primary : 'transparent' }]}>
+      {on && <Icon name="check_rounded" size={big ? 24 : 16} color={t.onPrimary} />}
     </View>
   );
 }
@@ -379,6 +380,7 @@ export function ListScreen({
   groups,
   kroger = null,
   onScan,
+  shoppingPush = null,
 }: {
   data: DataContainer;
   family?: FamilyService | null;
@@ -388,6 +390,8 @@ export function ListScreen({
   groups?: GroupsRepository | null;
   kroger?: KrogerCartLink | null;
   onScan?: () => void;
+  /** Shopping mode's push while the screen is locked (the family notify devices; null = in-app only). */
+  shoppingPush?: ShoppingPush | null;
 }) {
   const t = useTheme();
   // Todd (2026-12-02): "add the same pill button for group as the others and make it function the same way". The List
@@ -417,6 +421,8 @@ export function ListScreen({
 
   const say = (text: string, undo: readonly GroceryItem[] | null = null): void => setSnack({ text, undo, n: ++serial.current });
   const open = (url: string, failure: string): void => void Linking.openURL(url).catch(() => say(failure));
+  // Shopping mode (Todd 2026-12-03): the cart in the header, the bar, bigger rows and the family's adds popping up.
+  const shop = useShoppingMode({ data, family, push: shoppingPush, onEnded: (text) => say(text) });
 
   // ---- stores
   /** Why a store couldn't be added (null = it was). */
@@ -587,12 +593,12 @@ export function ListScreen({
         accessibilityRole="checkbox"
         accessibilityState={{ checked: onAll || selecting ? picked : item.checked }}
         accessibilityHint={`Hold for more for ${item.name}`}
-        style={styles.listRow}
+        style={[styles.listRow, shop.on && styles.listRowBig]}
       >
-        {onAll || !selecting ? <Check on={onAll || selecting ? picked : item.checked} /> : <Check on={picked} round />}
+        {onAll || !selecting ? <Check on={onAll || selecting ? picked : item.checked} big={shop.on} /> : <Check on={picked} round big={shop.on} />}
         <View style={{ flex: 1 }}>
-          <Text style={{ color: muted ? t.onSurfaceVariant : t.onSurface, fontSize: 16, textDecorationLine: muted ? 'line-through' : 'none' }}>{row.text}</Text>
-          {!muted && row.detail !== null && row.detail.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{row.detail}</Text>}
+          <Text style={{ color: muted ? t.onSurfaceVariant : t.onSurface, fontSize: shop.on ? 20 : 16, textDecorationLine: muted ? 'line-through' : 'none' }}>{row.text}</Text>
+          {!muted && row.detail !== null && row.detail.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: shop.on ? 15 : 13 }}>{row.detail}</Text>}
         </View>
         {onAll && !muted && (
           <Pressable
@@ -805,6 +811,7 @@ export function ListScreen({
         }
       />
       <PlaceNote note={placed.shown.note} />
+      {shop.on && <ShoppingBar wiggle={shop.wiggle} onEnd={shop.end} />}
       {/* Todd's report (2026-12-02): "I selected a store, but the store wasn't in my list.... now I can't see the list or
           the store". The pills are always here, whatever is picked and however empty its list is; the core keeps the
           pick to a store the book has (else All). Todd's ask the same day: "remove the pills from the white space and
@@ -836,7 +843,7 @@ export function ListScreen({
       {/* Only the rows near the screen are built (rowList.tsx): a long list no longer lays out every item at once. */}
       {/* A new list (another store, or the other place's) starts at its top: kept by its key, a list scrolled far down
           could be drawn from where the longer one was, with nothing showing. */}
-      <RowList key={`${placed.shown.place.ref}|${state.view ?? ''}`} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: 96 }}>
+      <RowList key={`${placed.shown.place.ref}|${state.view ?? ''}`} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: shop.on ? 96 : 96 + CART_FAB + space.md }}>
         {onAll ? master() : storeView()}
       </RowList>
       {onScan !== undefined && (
@@ -844,6 +851,7 @@ export function ListScreen({
           <Icon name="qr_code_scanner_rounded" size={28} color={t.onPrimary} />
         </Pressable>
       )}
+      {!shop.on && <ShoppingCartButton bottom={(actions === null ? space.lg : 80) + (onScan !== undefined ? CART_FAB + space.md : 0)} onPress={shop.start} />}
       <SnackBar snack={snack} onClose={() => setSnack(null)} onUndo={() => {
         if (snack?.undo != null) vm.restore(snack.undo);
         setSnack(null);
@@ -858,6 +866,7 @@ export function ListScreen({
         onClose={() => setSortPick(false)}
       />
       {menu !== null && <MenuSheet title={menu.title} options={menu.options} onClose={() => setMenu(null)} />}
+      <ShoppingPopup popup={shop.popup} onClose={shop.closePopup} />
       {ask !== null && (
         <NameDialog
           title={ask.title}
@@ -1766,6 +1775,9 @@ const styles = StyleSheet.create({
   heading: { fontSize: 13, fontWeight: '700' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 56 },
   box: { width: 24, height: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  // Shopping mode: one-handed in a store aisle.
+  listRowBig: { minHeight: 72, paddingVertical: space.md },
+  boxBig: { width: 34, height: 34, borderWidth: 3 },
   pill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
   pills: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.xs, alignItems: 'center' },
   tab: { borderRadius: 999, borderWidth: 1, paddingHorizontal: space.md, height: 40, justifyContent: 'center', maxWidth: 240 },

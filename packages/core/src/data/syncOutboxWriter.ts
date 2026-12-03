@@ -233,6 +233,11 @@ export class SyncOutboxWriter {
     return this.uid();
   }
 
+  /** The family whose plan and list the tables hold now (null = the person's own). */
+  get family(): string | null {
+    return this.familyId?.() ?? null;
+  }
+
   /** at = the write's last-write-wins stamp (the seeded samples pass their fixed, very old time). */
   recipe(before: Recipe | null, after: Recipe, at?: number): void {
     this.record('RECIPES', after.id, before === null ? null : SyncMappers.recipeFields(before), SyncMappers.recipeFields(after), at ?? this.clock());

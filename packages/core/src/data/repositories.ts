@@ -981,11 +981,13 @@ export class GroceryRepository {
     return this.db.grocery.all().map((e) => RecipeJson.decodeGrocery(e.json));
   }
 
-  /** Replaces the whole list (after a merge). Items no longer present are soft-deleted. */
-  replaceAll(items: readonly GroceryItem[]): void {
+  /** Replaces the whole list (after a merge). Items no longer present are soft-deleted. On a shared (family) list a
+   * line new here is marked with who added it (addedBy, Shopping mode 2026-12-03), so the others' phones can say so. */
+  replaceAll(itemsIn: readonly GroceryItem[]): void {
     this.db.transaction(() => {
       const beforeRows = this.db.grocery.all();
       const now = this.clock();
+      const items = GroceryRepository.markAdded(itemsIn, new Set(beforeRows.map((r) => r.id)), this.outbox.family === null ? null : this.outbox.owner);
       this.db.grocery.upsertAll(items.map((g, i): GroceryEntity => ({ id: g.id, checked: g.checked, sortOrder: i, json: RecipeJson.encodeGrocery(g), updatedAt: now, isDeleted: false, pendingSync: true })));
       const kept = new Set(items.map((it) => it.id));
       const gone = beforeRows.map((r) => r.id).filter((id) => !kept.has(id));
@@ -996,6 +998,12 @@ export class GroceryRepository {
         for (const id of gone) this.outbox.deleted('GROCERY', id, now);
       }
     });
+  }
+
+  /** [items] with addedBy = [who] on each line not in [had] that has none yet (who null: unchanged). */
+  static markAdded(items: readonly GroceryItem[], had: ReadonlySet<string>, who: string | null): readonly GroceryItem[] {
+    if (who === null) return items;
+    return items.map((g) => (had.has(g.id) || g.addedBy != null ? g : { ...g, addedBy: who }));
   }
 
   private mutate(change: (list: GroceryItem[]) => GroceryItem[]): void {
