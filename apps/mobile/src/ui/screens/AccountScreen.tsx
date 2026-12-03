@@ -18,6 +18,7 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { FamilyScreen } from './FamilyScreen';
 import { DeleteSection } from './DeleteSection';
+import { AboutSection } from './AboutSection';
 import { PacksScreen } from './PacksScreen';
 import { YourFeedbackSection } from '../feedback';
 import { EXPORT_BODY, EXPORT_LABEL, ExportDialog, lastBackupLine } from './ExportDialog';
@@ -125,6 +126,8 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
   // 2026-12-03): those screens take the list's place, so its offset is kept here and put back when it returns.
   const scrollY = useRef(0);
   const list = useRef<ScrollViewInstance>(null);
+  /** Where Delete account sits in the list, for About > Delete my account. */
+  const deleteY = useRef(0);
   const restored = useRef(true);
   const openSub = (open: (on: boolean) => void): void => {
     restored.current = false;
@@ -300,19 +303,22 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
             <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
           </Pressable>
         )}
-        <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
-        {/* Reviewer sign-in (email and password, for App Review and Play's reviewers) was shown to everyone under Sign in
-            with Google (bug hunt 2026-12-02). Now it is out of sight: tap the version line five times, signed out (the
-            review notes in App Store Connect and Play Console give reviewers that step). */}
-        <Pressable
-          onPress={() => {
+        <View onLayout={(e) => { deleteY.current = e.nativeEvent.layout.y; }}>
+          <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
+        </View>
+        {/* Settings > About (launch audit S2): the version line, Privacy policy, Terms of Use, Delete my account and
+            Contact support. Reviewer sign-in (email and password, for App Review and Play's reviewers) was shown to
+            everyone under Sign in with Google (bug hunt 2026-12-02). Now it is out of sight: tap the version line five
+            times, signed out (the review notes in App Store Connect and Play Console give reviewers that step). */}
+        <AboutSection
+          version={versionLine()}
+          signedIn={user !== null}
+          onVersionTap={() => {
             versionTaps.current += 1;
             if (versionTaps.current >= 5 && user === null) setReviewer(true);
           }}
-          accessible={false}
-        >
-          <Text style={{ color: t.onSurfaceVariant, marginTop: space.xl, textAlign: 'center' }}>{versionLine()}</Text>
-        </Pressable>
+          onDeleteInApp={() => list.current?.scrollTo({ y: Math.max(0, deleteY.current - space.md), animated: true })}
+        />
         {user === null && reviewer && (
           <View style={{ gap: space.sm }}>
             <Text style={[styles.h2, { color: t.onSurface }]}>Reviewer sign-in</Text>
