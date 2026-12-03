@@ -31,6 +31,7 @@ import {
   type Recipe,
   type SkippedRecipe,
   ImportDestinations,
+  tileLetter,
 } from '@coquina/core';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -803,7 +804,7 @@ function Thumb({ recipe, thumb }: { recipe: ImportedRecipe; thumb: (r: ImportedR
   if (uri !== null) return <Image source={{ uri }} style={styles.thumb} resizeMode="cover" onError={() => setUri(null)} accessibilityIgnoresInvertColors />;
   return (
     <View style={[styles.thumb, { backgroundColor: t.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' }]}>
-      <Text style={{ color: t.onSurfaceVariant, fontSize: 22, fontWeight: '700' }}>{(recipe.title.trim()[0] ?? '?').toUpperCase()}</Text>
+      <Text style={{ color: t.onSurfaceVariant, fontSize: 22, fontWeight: '700' }}>{tileLetter(recipe.title)}</Text>
     </View>
   );
 }

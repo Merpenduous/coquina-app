@@ -755,6 +755,7 @@ export default function App() {
                 data={data}
                 id={familyBoxItem.key}
                 family={host}
+                resume={resumeCook}
                 invite={mealInvite?.key === familyBoxItem.key ? mealInvite.invite : null}
                 onBack={() => setFamilyBoxItem(null)}
                 onEdit={host.edit}
@@ -787,7 +788,15 @@ export default function App() {
           />
         ) : collection ? (
           // Under the recipe page it opens, so Back from a recipe comes here.
-          <CollectionScreen data={data} onBack={() => setCollection(false)} onOpen={setRecipeId} onSortUnsorted={advanced ? () => openTidyUp() : null} ai={cloud?.ai ?? null} />
+          <CollectionScreen
+            data={data}
+            onBack={() => setCollection(false)}
+            onOpen={setRecipeId}
+            onSortUnsorted={advanced ? () => openTidyUp() : null}
+            ai={cloud?.ai ?? null}
+            // Bug hunt p4: the family box's count beside My box's, above My box's numbers (as the website).
+            shared={cloud !== null && cloud.familyBox.active.value ? [{ name: 'Family box', items: cloud.familyBox.items }] : []}
+          />
         ) : null;
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
@@ -863,14 +872,18 @@ export default function App() {
       </View>
       {/* A Cook timer left running (bug hunt 2026-12-02): above the tab bar anywhere but its own recipe page; a tap goes
           back to Cook mode at the timer's step (askToLeave: a "Discard?" screen asks first). */}
-      {cookTimer !== null && cookTimer.own && immersiveOn.length === 0 && recipeId !== cookTimer.recipeId && (
+      {/* Bug hunt p4 (2026-12-03): a family box or friend group recipe's timer too, not only on its own page; a tap opens
+          that recipe again (from the copy kept on the phone) in Cook mode at the timer's step. */}
+      {cookTimer !== null && (cookTimer.own || cookTimer.box != null) && immersiveOn.length === 0 && (familyBoxItem !== null ? familyBoxItem.key : recipeId) !== cookTimer.recipeId && (
         <View style={[styles.timerChip, !tabsShown && { paddingBottom: space.sm }]}>
           <TimerChip
             title={cookTimer.title}
             onPress={() =>
               askToLeave(() => {
                 closeOverlays();
-                setRecipeId(cookTimer.recipeId);
+                const box = cookTimer.own ? null : (cookTimer.box ?? null);
+                if (box !== null) openFamilyBoxItem(box.item, box.box);
+                else setRecipeId(cookTimer.recipeId);
                 setResumeCook((n) => n + 1);
               })
             }

@@ -40,6 +40,7 @@ import type { MenuItem } from './RecipeActions';
 import type { OthersMarks, SharedRecipeHost } from './RecipeScreen';
 import { othersBoxMarks, publishBoxMarks } from '../../services/boxMarksRemote';
 import { showBox } from '../boxChoice';
+import { addNetworkStateListener, getNetworkStateAsync, NetworkStateType } from 'expo-network';
 
 import { Icon } from '../icons';
 
@@ -266,6 +267,10 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   const gotNow = useRef(got);
   gotNow.current = got;
   const [error, setError] = useState<string | null>(null);
+  // Bug hunt p4 (2026-12-03): offline (or the server out of reach) with nothing but the tile. The page stays, with its
+  // title, photo and time, says why, and asks again on Try again or once the phone is back online. attempt asks again.
+  const [unreached, setUnreached] = useState<'offline' | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [approvals, setApprovals] = useState(false);
   const pending = useStateFlow(familyBox.pending ?? NO_PENDING_LIST);
   const allMarks = useStateFlow(sharedMarks.marks);
@@ -286,6 +291,7 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     // Another recipe in the same page (it is not keyed): start over from what the phone has for that one.
     if (gotNow.current.key !== item.key) setGot(shownAtOnce(familyBox, item));
     setError(null);
+    setUnreached(null);
     // Get today's meals ready (2026-12-03, plan/mealPrefetch.ts): a copy fetched moments ago (ahead of the meal, or by
     // an open) is shown as it is, without asking the server again.
     if (MealPrefetch.freshForOpen(familyBox.keptAt(item), Date.now()) && familyBox.cachedRecipe(item) !== null) return;
@@ -298,14 +304,24 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
         if (!live) return;
         const gone = familyRecipeGone(e);
         if (gone) familyBox.forget(item);
-        // Offline with a copy kept from before: that copy stays on show. Gone from the box, or nothing but the tile: say so.
-        if (gone || gotNow.current.loading) setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+        // Gone from the box (the server says so): not available. Offline with a copy kept from before: that copy stays
+        // on show. Nothing but the tile: the tile stays, with why and Try again (bug hunt p4).
+        if (gone) setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+        else if (gotNow.current.loading) void phoneOffline().then((off) => live && setUnreached(off ? 'offline' : 'failed'));
       },
     );
     return () => {
       live = false;
     };
-  }, [familyBox, item]);
+  }, [familyBox, item, attempt]);
+  // Back online: ask again by itself (offline only: a server out of reach waits for Try again, so nothing loops).
+  useEffect(() => {
+    if (unreached !== 'offline') return;
+    const sub = addNetworkStateListener((n) => {
+      if (n.isConnected === true && n.isInternetReachable !== false) setAttempt((a) => a + 1);
+    });
+    return () => sub.remove();
+  }, [unreached]);
   const r = got.recipe;
   const tidy = got.tidy;
   // The family box photo, the same one its tile shows (FamilyPhotos), unless the recipe has a web photo of its own. One
@@ -340,6 +356,11 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     recipe: shown,
     loading: got.loading,
     revision: got.revision,
+    loadFailed:
+      unreached === null || !got.loading
+        ? null
+        : { ...(unreached === 'offline' ? UNREACHED_WORDS.offline : UNREACHED_WORDS.failed), retry: () => setAttempt((a) => a + 1) },
+    reopen: { item, box: familyBox },
     byline: `In ${boxName}, added by ${item.addedByName}.`,
     ratingNote: null,
     marks: allMarks.get(markKey) ?? NO_MARKS,
@@ -372,6 +393,23 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
 }
 
 const NO_PENDING_LIST = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);
+
+/** What a box recipe's page says when only its tile could be shown (bug hunt p4: "This recipe is not available" read as
+ * if it were gone). "Not available" stays for a recipe the server says is gone. */
+export const UNREACHED_WORDS = {
+  offline: { title: "You're offline.", body: "This recipe hasn't been saved to this phone yet. It opens once you're back online." },
+  failed: { title: "Couldn't load the rest of this recipe.", body: "Can't reach Coquina right now. Check the connection and try again." },
+} as const;
+
+/** The phone has no network at all (expo-network, in every build); anything else (or no answer) is not offline. */
+async function phoneOffline(): Promise<boolean> {
+  try {
+    const n = await getNetworkStateAsync();
+    return n.isConnected === false || n.isInternetReachable === false || n.type === NetworkStateType.NONE;
+  } catch {
+    return false;
+  }
+}
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

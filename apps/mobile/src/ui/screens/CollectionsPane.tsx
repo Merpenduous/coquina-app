@@ -4,7 +4,7 @@
 // syncs, searches and shows on the website like any tag (core library/collections.ts). Free.
 // Browse into collections; add recipes to one; rename or move one (everything inside moves with it); take one away
 // (the recipes stay). At the top, smart collections by website and by source, worked out from each recipe's source.
-import { Collections, type AiGateway, type DataContainer, type Recipe, type SmartGroup } from '@coquina/core';
+import { Collections, countNoun, type AiGateway, type DataContainer, type Recipe, type SmartGroup } from '@coquina/core';
 import { FileForMe } from './FileForMe';
 import { useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -73,7 +73,7 @@ export function CollectionsPane({ data, recipes, onOpen, ai = null }: { data: Da
         ))}
       </View>
       {node.children.map((c) => (
-        <Pressable key={c.path} onPress={() => setPath(c.path)} accessibilityRole="button" accessibilityLabel={`${c.name}, ${c.count} recipes`} style={[styles.folder, { backgroundColor: t.surfaceContainerLow }]}>
+        <Pressable key={c.path} onPress={() => setPath(c.path)} accessibilityRole="button" accessibilityLabel={`${c.name}, ${countNoun(c.count, 'recipe')}`} style={[styles.folder, { backgroundColor: t.surfaceContainerLow }]}>
           <Icon name="folder_rounded" size={24} color={t.primary} />
           <Text style={{ color: t.onSurface, flex: 1, fontWeight: '600' }} numberOfLines={1}>
             {c.name}

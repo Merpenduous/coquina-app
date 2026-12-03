@@ -3,7 +3,7 @@
 // https://claude.ai/artifact/Lhk1wV55CCe1HLmY2ry8p1). Free: versions are found on the phone by their titles and shown
 // side by side (shared ingredients, the ones only some have, oven temperatures, times). "What makes each one
 // different?" is an advanced feature (kind COMPARE, 1 action), shown only while Compare versions is on.
-import { CompareLab, type AiGateway, type CompareAnswer, type DishGroup, type Recipe } from '@coquina/core';
+import { CompareLab, countNoun, type AiGateway, type CompareAnswer, type DishGroup, type Recipe } from '@coquina/core';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Empty } from '../components';
@@ -112,7 +112,7 @@ function SideBySide({ group, ai, onBack, onOpen }: { group: DishGroup; ai: AiGat
               </Text>
             </Pressable>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-              {[c.minutes !== null ? `${c.minutes} min` : null, c.temperatures.length > 0 ? c.temperatures.join(', ') : null, `${c.steps} steps`].filter(Boolean).join(' · ')}
+              {[c.minutes !== null ? `${c.minutes} min` : null, c.temperatures.length > 0 ? c.temperatures.join(', ') : null, countNoun(c.steps, 'step')].filter(Boolean).join(' · ')}
             </Text>
             {c.ingredients.map((ing, j) => (
               <Text key={j} style={{ color: t.onSurface, fontSize: 14, fontWeight: ing.sharedByAll ? '400' : '700' }}>

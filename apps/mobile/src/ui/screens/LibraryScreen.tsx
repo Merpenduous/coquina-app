@@ -63,6 +63,7 @@ import {
   type TidyRecord,
   newId,
   planEntry,
+  countNoun,
 } from '@coquina/core';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
@@ -303,7 +304,10 @@ export function LibraryScreen({
   const pantryInUse = data.pantryPlaces.pantryFor(pantrySide);
   const pantry = useObserved<PantryItem[] | null>((cb) => pantryInUse.observe(cb), null, [pantryInUse]);
   const pantryHidden = useHidden(data).has('pantry');
-  const haveEverythingOffered = !pantryHidden && pantry !== null && pantry.length > 0;
+  // Bug hunt p4 (2026-12-03): offered in every place, an empty pantry too (the family box's empty family pantry hid it
+  // there while Me and a friend group showed it); with nothing in that pantry the count line says so.
+  const haveEverythingOffered = !pantryHidden && pantry !== null;
+  const pantryEmpty = pantry !== null && pantry.length === 0;
   const [haveEverythingOn, setHaveEverythingOn] = useState(false);
   const haveEverything = haveEverythingOn && haveEverythingOffered;
   const [ready, setReady] = useState<ReadonlySet<string> | null>(null);
@@ -317,8 +321,8 @@ export function LibraryScreen({
   }, [haveEverything, recipes, pantry, runner]);
   const checking = haveEverything && ready === null;
   const shown = useMemo(
-    () => sortRecipes(haveEverything ? (ready === null ? [] : HaveEverything.only(result.visible, ready)) : result.visible, sort),
-    [result.visible, sort, haveEverything, ready],
+    () => sortRecipes(haveEverything ? (ready === null || pantryEmpty ? [] : HaveEverything.only(result.visible, ready)) : result.visible, sort),
+    [result.visible, sort, haveEverything, ready, pantryEmpty],
   );
   // Todd (2026-12-02): what waits for the owner's approval comes first in the family box (top left), as faded tiles
   // that open with Accept / Reject; a member sees their own. On top whatever the sort and filters; typed search text
@@ -533,7 +537,7 @@ export function LibraryScreen({
       />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <CountLine
-        text={checking ? 'Checking your pantry…' : `${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}`}
+        text={haveEverything && pantryEmpty ? (pantrySide === 'family' ? "The family's pantry is empty" : 'Your pantry is empty') : checking ? 'Checking your pantry…' : countNoun(shown.length, 'recipe')}
         sort={{ short: SORT_SHORT[sort], label: LibrarySorts.label(sort), onPress: () => setSortMenu(true) }}
         tight={narrowScreen}
       >
@@ -984,7 +988,7 @@ export function FamilyPendingSheet({ visible, familyBox, pending, onClose }: { v
               <SelectButton label={`Approve (${picked.size})`} primary disabled={picked.size === 0} onPress={() => go(true, false)} />
               <SelectButton label={`Decline (${picked.size})`} disabled={picked.size === 0} onPress={() => go(false, false)} />
               <SelectButton label="Approve all" onPress={() => go(true, true)} />
-              <SelectButton label="Decline all" onPress={() => Alert.alert('Decline all?', `${pending.length} recipes won't go into the family box. They stay in their senders' boxes.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline all', style: 'destructive', onPress: () => go(false, true) }])} />
+              <SelectButton label="Decline all" onPress={() => Alert.alert('Decline all?', `${countNoun(pending.length, 'recipe')} won't go into the family box. ${pending.length === 1 ? "It stays in its sender's box." : "They stay in their senders' boxes."}`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline all', style: 'destructive', onPress: () => go(false, true) }])} />
             </View>
           )}
         </View>

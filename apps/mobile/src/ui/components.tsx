@@ -1,5 +1,5 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
-import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
+import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, tileLetter, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dimensions, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
@@ -189,7 +189,7 @@ export function RecipeTile({ recipe, size }: { recipe: Recipe; size: number }) {
         accessibilityIgnoresInvertColors
       />
     );
-  const letter = (recipe.title.trim()[0] ?? '?').toUpperCase();
+  const letter = tileLetter(recipe.title);
   return (
     <View style={[styles.tile, { width: size, height: size, backgroundColor: t.primaryContainer }]}>
       <Text style={{ color: t.onPrimaryContainer, fontSize: size * 0.42, fontWeight: '700' }}>{letter}</Text>

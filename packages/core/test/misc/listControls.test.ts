@@ -7,6 +7,7 @@ import {
   PantryControlWords,
   STORE_SORT_CHOICES,
   StoreChoiceWords,
+  allListNote,
   filterPantryByCategory,
   pantryCategoriesOffered,
   pantrySortLabel,
@@ -97,5 +98,30 @@ describe('List Store choice', () => {
   test('a store list sorts as its store does', () => {
     expect(STORE_SORT_CHOICES.map((s) => s.value)).toEqual(['path', 'az', 'aisle']);
     expect(storeSortLabel('aisle')).toBe('By aisle');
+  });
+});
+
+describe('allListNote (bug hunt p4)', () => {
+  const n = (onAll: number, toBuy: number, checked: number, skipped: number) => ({ onAll, toBuy, checked, skipped });
+  test('All has rows of its own: nothing to say', () => {
+    expect(allListNote(n(2, 5, 0, 3))).toBeNull();
+  });
+  test('everything left to buy is in a store', () => {
+    expect(allListNote(n(0, 3, 0, 0))).toBe(StoreChoiceWords.allInStores);
+    expect(allListNote(n(0, 3, 1, 2))).toBe(StoreChoiceWords.allInStores);
+  });
+  test('nothing in a store, every item one you have at home: not "Everything is in a store"', () => {
+    expect(allListNote(n(0, 0, 0, 2))).toBe(StoreChoiceWords.allAtHome);
+    expect(allListNote(n(0, 0, 0, 2))).not.toBe(StoreChoiceWords.allInStores);
+    expect(allListNote(n(0, 0, 4, 2))).toBe(StoreChoiceWords.allAtHome);
+  });
+  test('only bought items left', () => {
+    expect(allListNote(n(0, 0, 4, 0))).toBe(StoreChoiceWords.allChecked);
+  });
+  test('an empty list says so itself', () => {
+    expect(allListNote(n(0, 0, 0, 0))).toBeNull();
+  });
+  test('the + Store pill is read "New store", no stray period', () => {
+    expect(StoreChoiceWords.newStore).toBe('New store');
   });
 });
