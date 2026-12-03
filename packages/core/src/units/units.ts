@@ -326,6 +326,113 @@ export const Scaler = {
 
 const nonEmpty = (s: string | null | undefined): string | null => (s === null || s === undefined || s === '' ? null : s);
 
+// ------------------------------------------------------------------------------------------- metric kitchen units
+// Bug hunt 2026-12-02 (phase 1, item 26): Metric units read "470 ml flour" and "15 ml sugar": dry goods by volume in
+// millilitres, which no metric cook measures. Now a US volume (tsp to gallon) in Metric shows: grams for the dry
+// ingredients whose weight per cup is known; millilitres for liquids; otherwise it stays as written (cups, tbsp),
+// which a metric kitchen reads as well (and better than a made-up ml figure for "1 cup chopped onion").
+
+/** Liquids that win over any dry word ("rice vinegar", "almond milk", "peanut oil", "buttermilk"). */
+const STRONG_LIQUID = /\b(water|milk|buttermilk|oil|stock|broth|juice|wine|vinegar|beer|sauce|syrup|coffee|tea|rum|vodka|whiske?y|brandy|bourbon|liqueur|soda|extract|espresso|kefir|lemonade|liquid|cider)\b/;
+/** Softer liquids, after the dry list ("cream cheese" is weighed, "sour cream" poured). */
+const SOFT_LIQUID = /\b(cream|half[- ]and[- ]half|yogh?urt|honey|molasses|ketchup)\b/;
+/** Grams in one US cup (236.6 ml), first match wins: the usual kitchen-chart weights. */
+const CUP_GRAMS: readonly (readonly [RegExp, number])[] = [
+  [/\balmond (flour|meal)\b/, 96],
+  [/\bcoconut flour\b/, 112],
+  [/\b(whole[- ]?wheat|wholemeal) flour\b/, 120],
+  [/\bflour\b/, 125],
+  [/\bbrown sugar\b/, 213],
+  [/\b(powdered|confectioners'?|icing) sugar\b/, 120],
+  [/\bsugar\b/, 200],
+  [/\bpeanut butter\b/, 250],
+  [/\bbutter\b/, 227],
+  [/\bshortening\b/, 190],
+  [/\bcocoa\b/, 85],
+  [/\b(cornstarch|corn starch|cornflour)\b/, 128],
+  [/\b(cornmeal|polenta)\b/, 150],
+  [/\b(oats|oatmeal)\b/, 90],
+  [/\brice\b/, 185],
+  [/\bpanko\b/, 60],
+  [/\b(breadcrumbs|bread crumbs)\b/, 110],
+  [/\bcream cheese\b/, 232],
+  [/\b(cottage cheese|ricotta)\b/, 245],
+  [/\bparmesan\b/, 100],
+  [/\bcheese\b/, 113],
+  [/\b(chocolate chips|chips)\b/, 170],
+  [/\b(walnuts|pecans)\b/, 120],
+  [/\balmonds\b/, 140],
+  [/\braisins\b/, 150],
+  [/\bbaking (soda|powder)\b/, 230],
+  [/\bsalt\b/, 288],
+];
+
+/** The Kotlin app's rules (ml for every US volume in Metric, "½ eggs"), for the parity tests recorded from it before
+ * the 2026-12-02 change. Never set by the apps. */
+export const KotlinUnitParity = { on: false };
+
+const kitchenName = (name: string): string => kotlinLowercase(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+export const KitchenMetric = {
+  /** Grams per millilitre for a dry ingredient whose cup weight is known; null for a liquid or an unknown one. */
+  gramsPerMl(name: string): number | null {
+    const n = kitchenName(name);
+    if (STRONG_LIQUID.test(n)) return null;
+    for (const [rx, g] of CUP_GRAMS) if (rx.test(n)) return g / FACTORS.CUP;
+    return null;
+  },
+
+  isLiquid(name: string): boolean {
+    const n = kitchenName(name);
+    return STRONG_LIQUID.test(n) || (KitchenMetric.gramsPerMl(name) === null && SOFT_LIQUID.test(n));
+  },
+
+  /** A US volume [a] of [name] as a metric kitchen shows it: grams, millilitres, or the US unit as it was. */
+  volume(a: Amount, unit: MeasureUnit, name: string): [Amount, MeasureUnit] {
+    const perMl = KitchenMetric.gramsPerMl(name);
+    if (perMl !== null) {
+      const grams = a.min * FACTORS[unit] * perMl;
+      const gramsMax = a.max === null ? null : a.max * FACTORS[unit] * perMl;
+      const target: MeasureUnit = grams >= 1000 ? 'KG' : 'G';
+      const conv = (g: number) => roundFor(target, g / FACTORS[target]);
+      return [mkAmount(conv(grams), gramsMax === null ? null : conv(gramsMax)), target];
+    }
+    // Spoons and cups stay as written for anything else (a metric kitchen has them); pints, quarts, gallons and fluid
+    // ounces are American only, so they still become millilitres.
+    if (KitchenMetric.isLiquid(name) || (unit !== 'TSP' && unit !== 'TBSP' && unit !== 'CUP')) return UnitConverter.convert(a, unit, 'METRIC');
+    return promote(a, unit);
+  },
+};
+
+// ------------------------------------------------------------------------------------------------ counted things
+// Bug hunt 2026-12-02 (phase 1, item 25): "2 eggs" scaled to serve 1 read "½ eggs". A counted ingredient (no unit)
+// scaled from more than one to one or less takes the singular: "½ egg", "1 large onion". Only words this is sure of
+// change; anything else stays as written rather than risk a wrong word.
+const SINGULAR_NOUNS: ReadonlyMap<string, string> = new Map([
+  ['leaves', 'leaf'], ['loaves', 'loaf'], ['halves', 'half'], ['knives', 'knife'],
+  ['berries', 'berry'], ['strawberries', 'strawberry'], ['blueberries', 'blueberry'], ['raspberries', 'raspberry'], ['cherries', 'cherry'],
+  ['anchovies', 'anchovy'], ['chilies', 'chili'], ['chillies', 'chilli'], ['cookies', 'cookie'], ['brownies', 'brownie'], ['pies', 'pie'],
+]);
+/** Plural-looking words that are not plurals of a counted thing. */
+const NOT_PLURAL = new Set(['molasses', 'hummus', 'couscous', 'asparagus', 'oats', 'grits', 'greens', 'brussels', 'swiss', 'lentils', 'peas', 'chickpeas', 'beans', 'sprinkles', 'noodles', 'oats', 'citrus', 'octopus', 'series', 'species']);
+
+export const CountedNouns = {
+  /** "eggs" -> "egg", "large tomatoes" -> "large tomato"; the last word only, and only when it is surely a plural. */
+  singular(name: string): string {
+    const m = /^(.*?)([A-Za-z\u00C0-\u024F]+)$/.exec(name);
+    if (m === null) return name;
+    const [, head, word] = m as unknown as [string, string, string];
+    const lower = kotlinLowercase(word);
+    const keep = (sing: string): string => head + (word === word.toUpperCase() && word.length > 1 ? sing.toUpperCase() : word[0] === word[0]!.toUpperCase() ? sing[0]!.toUpperCase() + sing.slice(1) : sing);
+    const known = SINGULAR_NOUNS.get(lower);
+    if (known !== undefined) return keep(known);
+    if (NOT_PLURAL.has(lower) || lower.length < 4 || !lower.endsWith('s')) return name;
+    if (/(ss|us|is|ies|ves)$/.test(lower)) return name;
+    if (/(oes|ches|shes|xes|zes)$/.test(lower)) return keep(lower.slice(0, -2));
+    return keep(lower.slice(0, -1));
+  },
+};
+
 export const IngredientFormatter = {
   /** Scales, converts and rounds for display: "4½ lb" + "ripe tomatoes"; no amount -> amountText "". */
   display(ing: Ingredient, factor = 1.0, system: UnitSystem = 'US'): DisplayIngredient {
@@ -335,7 +442,11 @@ export const IngredientFormatter = {
     const unit = ing.unit;
     if (unit !== null) {
       const [a, shownUnit] =
-        MEASURE_UNITS[unit].us !== (system === 'US') ? UnitConverter.convert(scaled, unit, system) : promote(scaled, unit);
+        system === 'METRIC' && MEASURE_UNITS[unit].us && MEASURE_UNITS[unit].kind === 'VOLUME' && !KotlinUnitParity.on
+          ? KitchenMetric.volume(scaled, unit, ing.name)
+          : MEASURE_UNITS[unit].us !== (system === 'US')
+            ? UnitConverter.convert(scaled, unit, system)
+            : promote(scaled, unit);
       return {
         amountText: `${IngredientFormatter.formatAmount(a, shownUnit)} ${UnitConverter.label(shownUnit, isPlural(a))}`,
         rest,
@@ -343,9 +454,11 @@ export const IngredientFormatter = {
     }
     const number = IngredientFormatter.formatAmount(scaled, null);
     const unitText = nonEmpty(ing.unitText === null ? null : kotlinTrim(ing.unitText));
+    // "½ egg", not "½ eggs": a counted thing scaled down to one or less.
+    const counted = !KotlinUnitParity.on && unitText === null && !isPlural(scaled) && isPlural(ing.amount!) && ing.name.trim() !== '';
     return {
       amountText: unitText !== null ? `${number} ${FreeUnits.inflect(unitText, isPlural(scaled))}` : number,
-      rest,
+      rest: counted ? buildRest({ ...ing, name: CountedNouns.singular(kotlinTrim(ing.name)) }) : rest,
     };
   },
 

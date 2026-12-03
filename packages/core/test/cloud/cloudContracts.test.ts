@@ -18,6 +18,7 @@ import {
   entitlementSourceFromWire,
   entitlementToString,
   GROCERY_STORE_LABELS,
+  groceryStoreForList,
   groceryStorePreferenceFromWire,
   signedInUserName,
   SyncStatuses,
@@ -103,6 +104,10 @@ describe('CloudContracts', () => {
 
   test('GroceryStorePreference', () => {
     expect(Object.values(GROCERY_STORE_LABELS)).toEqual(['Kroger', 'Meijer', 'Instacart']);
+    // First run's pick becomes a List store pill (bug hunt 2026-12-02); Instacart is not a store you walk round.
+    expect(groceryStoreForList('KROGER')).toBe('Kroger');
+    expect(groceryStoreForList('MEIJER')).toBe('Meijer');
+    expect(groceryStoreForList('INSTACART')).toBeNull();
     expect(groceryStorePreferenceFromWire('MEIJER')).toBe('MEIJER');
     expect(groceryStorePreferenceFromWire('meijer')).toBeNull();
   });

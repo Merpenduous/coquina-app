@@ -35,6 +35,8 @@ test('a fresh install creates recipe.db; seeding puts the three starters in once
   const seeded = await c.seedFirstRunSamples();
   expect(seeded.map((r) => r.id)).toEqual(['sample-tomato-soup', 'sample-shakshuka', 'sample-banana-bread']);
   expect(seeded.every((r) => r.updatedAt === SAMPLE_TIMESTAMP)).toBe(true);
+  // Added when seeded (the Time machine said "Added Dec 1969" for the write-time placeholder, bug hunt 2026-12-02).
+  expect(seeded.every((r) => r.createdAt === 5000)).toBe(true);
   for (const r of seeded) c.recipes.delete(r.id);
   c.settings.setFirstRunDone(true);
   await c.seedIfNeeded();

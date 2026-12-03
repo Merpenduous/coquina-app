@@ -5,6 +5,8 @@ import {
   MutableStateFlow,
   PlanEntryMenu,
   planBoxItemFor,
+  planListSource,
+  WeekToList,
   type DataContainer,
   type FamilyBox,
   type FamilyBoxItem,
@@ -140,8 +142,11 @@ export function PlanScreen({
       if (gone !== null) say(PlanEntryMenu.removedText(e), () => data.plan.restore(gone));
     }
   };
+  // Each planned meal goes on the list once, a recipe added with "Also add to grocery list" included, and the line says
+  // what happened (core plan/weekToList.ts; bug hunt 2026-12-02).
   const addAll = async (): Promise<void> => {
-    for (const e of entries) {
+    const before = data.grocery.all();
+    for (const e of WeekToList.toAdd(before, entries)) {
       if (e.recipeId === null) continue;
       // A family member's Sounds good planned here is the family's snapshot, not a recipe in My box; a recipe moved
       // into a box is read from there.
@@ -150,8 +155,10 @@ export function PlanScreen({
         const inBox = boxItemFor(e.recipeId);
         if (inBox !== null) r = await inBox.box.open(inBox.item).catch(() => null);
       }
-      if (r !== null) data.grocery.addRecipeOnce(r, e.servings !== null && r.servings ? e.servings / r.servings : 1, `plan:${e.id}`);
+      if (r !== null) data.grocery.addRecipeOnce(r, e.servings !== null && r.servings ? e.servings / r.servings : 1, planListSource(e.id));
     }
+    const said = WeekToList.message(entries.filter((e) => e.recipeId !== null).length, WeekToList.changedLines(before, data.grocery.all()));
+    if (said !== null) say(said, null);
   };
 
   return (

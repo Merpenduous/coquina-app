@@ -312,8 +312,10 @@ export function PantryScreen({
     });
   const remove = (item: PantryItem): void =>
     act(() => {
-      pantry.delete(item.id);
-      say(`Removed ${item.name}.`, { label: 'Undo', run: () => act(() => pantry.upsert([item])) });
+      // The item as stored (not the row's copy) comes back on Undo (core PantryRepository.remove / restore).
+      const gone = pantry.remove(item.id);
+      if (gone === null) return;
+      say(`Removed ${gone.name}.`, { label: 'Undo', run: () => act(() => pantry.restore(gone)) });
     });
   const outSay = (item: PantryItem): void => say(`${item.name} is out.`, { label: 'Add to grocery list', run: () => addToList(item) });
   const setContainer = (item: PantryItem, i: number, bars: number): void =>

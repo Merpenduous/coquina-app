@@ -53,6 +53,11 @@ export function ingredientKey(name: string): string | null {
 }
 
 const yearOf = (ms: number): number => new Date(ms).getFullYear();
+/** Bug hunt 2026-12-02: the starter recipes carry a placeholder write time (epoch millis 1, data/sampleRecipes.ts), so
+ * the Time machine said "Added Dec 1969" and offered a 1969 chip. A date before 2000 is no real date in Coquina: it is
+ * unknown, left out of the years, the counts and the lists. */
+export const KNOWN_DATES_FROM = Date.UTC(2000, 0, 1);
+export const isKnownDate = (ms: number): boolean => Number.isFinite(ms) && ms >= KNOWN_DATES_FROM;
 const capitalize = (s: string): string => s.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 export const CollectionStatsOf = {
@@ -90,7 +95,7 @@ export const CollectionStatsOf = {
           ingredients.set(k, (ingredients.get(k) ?? 0) + 1);
         }
       }
-      if (r.createdAt > 0) {
+      if (isKnownDate(r.createdAt)) {
         const y = yearOf(r.createdAt);
         years.set(y, (years.get(y) ?? 0) + 1);
         if (y === thisYear) addedThisYear++;
@@ -155,8 +160,8 @@ export const TimeMachine = {
   /** Years that have something to show, newest first: added in, or cooked in. */
   years(recipes: readonly Recipe[], cooks: readonly CookAt[]): number[] {
     const ys = new Set<number>();
-    for (const r of recipes) if (r.createdAt > 0) ys.add(yearOf(r.createdAt));
-    for (const c of cooks) if (c.cookedAt > 0) ys.add(yearOf(c.cookedAt));
+    for (const r of recipes) if (isKnownDate(r.createdAt)) ys.add(yearOf(r.createdAt));
+    for (const c of cooks) if (isKnownDate(c.cookedAt)) ys.add(yearOf(c.cookedAt));
     return [...ys].sort((a, b) => b - a);
   },
 
@@ -165,14 +170,14 @@ export const TimeMachine = {
     switch (view.kind) {
       case 'added':
         return recipes
-          .filter((r) => r.createdAt > 0 && yearOf(r.createdAt) === view.year)
+          .filter((r) => isKnownDate(r.createdAt) && yearOf(r.createdAt) === view.year)
           .sort((a, b) => a.createdAt - b.createdAt)
           .map((recipe) => ({ recipe, note: `Added ${monthYear(recipe.createdAt)}` }));
       case 'cooked':
       case 'mostCooked': {
         const counts = new Map<string, { n: number; last: number }>();
         for (const c of cooks) {
-          if (yearOf(c.cookedAt) !== view.year || !byId.has(c.recipeId)) continue;
+          if (!isKnownDate(c.cookedAt) || yearOf(c.cookedAt) !== view.year || !byId.has(c.recipeId)) continue;
           const e = counts.get(c.recipeId) ?? { n: 0, last: 0 };
           counts.set(c.recipeId, { n: e.n + 1, last: Math.max(e.last, c.cookedAt) });
         }
@@ -190,7 +195,7 @@ export const TimeMachine = {
         for (const c of cooks) if (byId.has(c.recipeId)) last.set(c.recipeId, Math.max(last.get(c.recipeId) ?? 0, c.cookedAt));
         const cutoff = now - view.years * 365 * DAY;
         return [...last]
-          .filter(([, at]) => at > 0 && at < cutoff)
+          .filter(([, at]) => isKnownDate(at) && at < cutoff)
           .sort((a, b) => a[1] - b[1])
           .map(([id, at]) => ({ recipe: byId.get(id)!, note: `Last made ${monthYear(at)}` }));
       }

@@ -52,6 +52,7 @@ export * from './plan/soundsGood';
 export * from './plan/planFollow';
 export * from './plan/quickAdd';
 export * from './plan/entryMenu';
+export * from './plan/weekToList';
 export * from './plan/mealtime';
 export * from './pantry/whatCanIMake';
 export * from './pantry/haveEverything';

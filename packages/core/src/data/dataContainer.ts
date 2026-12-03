@@ -146,7 +146,10 @@ export class DataContainer {
     while (this.seeding !== null) await this.seeding;
     this.seeding = (async () => {
       if (!this.settings.isSeeded() && (await this.accountPulled())) {
-        if (this.recipes.count() === 0) this.recipes.saveAll(samples);
+        // Added now, as far as the person is concerned (the Time machine's "Added Dec 2026"); the write time stays the
+        // samples' placeholder so the account's own copy always wins a sync (data/sampleRecipes.ts).
+        const added = this.clock();
+        if (this.recipes.count() === 0) this.recipes.saveAll(samples.map((r) => ({ ...r, createdAt: added })));
         this.settings.setSeeded();
       }
     })();

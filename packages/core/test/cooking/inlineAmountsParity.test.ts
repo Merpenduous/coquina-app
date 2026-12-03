@@ -2,7 +2,18 @@
 // from the compiled Kotlin InlineAmounts.kt on JDK 21 (case-fold, NBSP, NFD variants, edge factors, 900 random steps).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { KotlinUnitParity } from '../../src/units/units';
+
+// Recorded from the Kotlin app before 2026-12-02, when Metric started weighing dry goods and a counted thing scaled to
+// one or less took the singular (bug hunt items 25 and 26; their own tests are test/units/kitchenUnits.test.ts). Every
+// other rule is still checked against Kotlin, row by row.
+beforeAll(() => {
+  KotlinUnitParity.on = true;
+});
+afterAll(() => {
+  KotlinUnitParity.on = false;
+});
 import { InlineAmounts, inlineStepToString, mapOffset, type InlineStep } from '../../src/cooking/inlineAmounts';
 import type { UnitSystem } from '../../src/model/units';
 import { IngredientParser } from '../../src/parse/parsing';

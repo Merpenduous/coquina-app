@@ -2,7 +2,18 @@
 // Kotlin Units.kt (kotlin-stdlib 2.4.21, JDK 21). Doubles are Kotlin `Double.toString()` text; "!" means Kotlin threw.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { KotlinUnitParity } from '../../src/units/units';
+
+// Recorded from the Kotlin app before 2026-12-02, when Metric started weighing dry goods and a counted thing scaled to
+// one or less took the singular (bug hunt items 25 and 26; their own tests are test/units/kitchenUnits.test.ts). Every
+// other rule is still checked against Kotlin, row by row.
+beforeAll(() => {
+  KotlinUnitParity.on = true;
+});
+afterAll(() => {
+  KotlinUnitParity.on = false;
+});
 import { kotlinDoubleEquals, kotlinDoubleToString, kotlinToLongOrNull } from '../../src/kotlin/numbers';
 import { amount, displayFull, ingredient, isMeasureUnit, type UnitSystem } from '../../src/model/units';
 import { Fractions, FreeUnits, IngredientFormatter, Scaler, UnitConverter } from '../../src/units/units';
