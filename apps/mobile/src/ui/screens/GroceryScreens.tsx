@@ -69,10 +69,12 @@ import {
   type StoreBookFile,
 } from '@coquina/core';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { StatusBar } from 'expo-status-bar';
 import { File } from 'expo-file-system';
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { RowList } from '../rowList';
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, View, useWindowDimensions, type TextInput as RNTextInput } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions, type TextInput as RNTextInput } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { storeBook } from '../../services/storeBook';
 import {
@@ -443,8 +445,9 @@ export function ListScreen({
           onPick: () =>
             setAsk({ title: `Rename ${store}`, initial: store, confirm: 'Rename', then: (to) => !vm.renameStore(store, to) && say("Couldn't rename it: pick another name.") }),
         },
-        { label: 'Move up', onPick: () => vm.moveStore(store, -1) },
-        { label: 'Move down', onPick: () => vm.moveStore(store, 1) },
+        // Only the moves that move it (bug hunt 2026-12-02: the first pill offered Move up, which did nothing).
+        ...(state.stores.indexOf(store) > 0 ? [{ label: 'Move up', onPick: () => vm.moveStore(store, -1) }] : []),
+        ...(state.stores.indexOf(store) < state.stores.length - 1 ? [{ label: 'Move down', onPick: () => vm.moveStore(store, 1) }] : []),
         {
           label: 'Delete store',
           detail: 'Its items go back to All.',
@@ -484,9 +487,10 @@ export function ListScreen({
         });
       }
     }
-    options.push({ label: 'New store…', onPick: () => newStore(items) });
+    // No trailing "…" (bug hunt 2026-12-02: it read as a stray period, "Put 2 items in." and "New store.").
+    options.push({ label: 'New store', onPick: () => newStore(items) });
     if (anyInStore) options.push({ label: 'Back to All', onPick: () => pushTo(items, null) });
-    setMenu({ title: items.length === 1 ? `Put ${items[0]!.name} in…` : `Put ${items.length} items in…`, options });
+    setMenu({ title: items.length === 1 ? `Put ${items[0]!.name} in a store` : `Put ${items.length} items in a store`, options });
   };
 
   const check = (item: GroceryItem, checked: boolean): void => {
@@ -1128,8 +1132,13 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
   useEffect(() => () => {
     void stopListeningForName();
   }, []);
+  // Asked once when the scanner opens (bug hunt 2026-12-02: after "Don't allow" the new answer re-ran this and the
+  // system dialog came straight back). After that, "Allow the camera" on the screen asks again.
+  const askedCamera = useRef(false);
   useEffect(() => {
-    if (permission !== null && !permission.granted && permission.canAskAgain) void requestPermission();
+    if (askedCamera.current || permission === null || permission.granted || !permission.canAskAgain) return;
+    askedCamera.current = true;
+    void requestPermission();
   }, [permission, requestPermission]);
 
   const lineOf = (s: ScanResult): string => ('pantry' in s ? s.pantry.line : s.grocery.line);
@@ -1402,6 +1411,8 @@ export function BarcodeScanScreen({ data, target, onBack, stores = storeBook() }
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
+      {/* Its own window over a tab's light-icon status bar: the phone's own colours here (bug hunt 2026-12-02). */}
+      <StatusBar style="auto" />
       <BackBar title={ScanWords.title(target)} onBack={onBack} />
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {permission?.granted ? (

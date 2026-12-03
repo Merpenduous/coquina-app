@@ -50,7 +50,8 @@ import {
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';

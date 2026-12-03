@@ -21,14 +21,16 @@ import {
   type Recipe,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { useLeaveGuard } from '../shellBar';
 import { NO_DELIVERY, type DeliveryInfo, type MealTrainDeliveryRemote } from '../../services/mealTrainDelivery';
 import { mealTrainReminders, notificationPermission } from '../../services/notifications';
-import { navBarInset, radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 import { Checkbox } from '../faces';
 

@@ -20,12 +20,14 @@ import {
   type Safety,
 } from '@coquina/core';
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, ToastAndroid, View } from 'react-native';
+import { ActionSheetIOS, Alert, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
 import { useStateFlow } from '../hooks';
 import { confirmBlock, ensureTermsAccepted, ReportModal } from '../safetyUi';
-import { navBarInset, radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
+
 import { Icon } from '../icons';
 
 const toast = (m: string): void => (Platform.OS === 'android' ? ToastAndroid.show(m, ToastAndroid.LONG) : Alert.alert(m));

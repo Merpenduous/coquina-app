@@ -101,18 +101,22 @@ function Hero({ data, onStart }: { data: DataContainer; onStart: () => void }) {
   );
 }
 
-function StepFrame({ headline, intro, children, bottom }: { headline: string; intro: string; children?: React.ReactNode; bottom: React.ReactNode }) {
+/** One first-run step. [together]: a short step keeps its buttons with its words, the whole centred on the screen,
+ * not a few lines at the top and the buttons far below (bug hunt 2026-12-02: "Cook with family and friends" had a large
+ * empty middle). */
+function StepFrame({ headline, intro, children, bottom, together = false }: { headline: string; intro: string; children?: React.ReactNode; bottom: React.ReactNode; together?: boolean }) {
   const t = useTheme();
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, together && styles.together]}>
         <Text style={[styles.headline, { color: t.primary }]} accessibilityRole="header">
           {headline.toUpperCase()}
         </Text>
         <Text style={{ color: t.onSurfaceVariant }}>{intro}</Text>
         {children}
+        {together && <View style={[styles.bottom, { paddingHorizontal: 0 }]}>{bottom}</View>}
       </ScrollView>
-      <View style={styles.bottom}>{bottom}</View>
+      {!together && <View style={styles.bottom}>{bottom}</View>}
     </View>
   );
 }
@@ -152,6 +156,7 @@ function SignInStep({ auth, onNext, onBack }: { auth: AuthService; onNext: () =>
   };
   return (
     <StepFrame
+      together
       headline={FIRST_RUN_WORDS.signInHeadline}
       intro={FIRST_RUN_WORDS.signInIntro}
       bottom={
@@ -241,6 +246,7 @@ const styles = StyleSheet.create({
   panel: { alignSelf: 'stretch', borderRadius: radius.lg, padding: space.lg, gap: space.md },
   body: { padding: space.lg, paddingTop: space.xl * 2, gap: space.md },
   bottom: { padding: space.lg, gap: space.sm },
+  together: { flexGrow: 1, justifyContent: 'center', paddingTop: space.xl },
   headline: { ...display.recipeTitle },
   h2: { fontSize: 16, fontWeight: '600', marginTop: space.md },
   link: { alignSelf: 'center', padding: space.sm },

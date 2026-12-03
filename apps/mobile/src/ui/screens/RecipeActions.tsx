@@ -7,7 +7,7 @@
 // ladle". What happened shows for a few seconds just above the buttons.
 import { type DataContainer, type MealSlot, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
@@ -43,7 +43,10 @@ export function RecipeActions({
   adapt = null,
   copyTo = null,
   shared = null,
+  onSignIn = null,
 }: {
+  /** Opens Account and settings to sign in (Sounds good asks for it when signed out); null = not offered. */
+  onSignIn?: (() => void) | null;
   /** A family box or group recipe (Todd 2026-12-01): Add to a day goes through plan when given (it shares the recipe
    * so it opens from the plan); the heart is your own mark on it (toggleFavorite); Add tags is left out (tags change
    * with Edit); menu rows are added. */
@@ -81,6 +84,14 @@ export function RecipeActions({
     run();
   };
   const wish = (): void => {
+    // Signed out (bug hunt 2026-12-02: the tap did nothing you could see): say what it needs, with the way there.
+    if (data.auth.signedInUser.value === null && onSignIn !== null) {
+      Alert.alert('Sounds good', 'Sign in to use Sounds good with your family.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Sign in', onPress: onSignIn },
+      ]);
+      return;
+    }
     if (soundsGood === null) {
       onMessage('Sounds good shares a recipe with your family. Sign in and join a family to use it.');
       return;

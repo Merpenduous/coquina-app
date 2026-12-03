@@ -16,6 +16,8 @@ const WOBBLE_STEP_MS = 90;
 const WOBBLE_PAUSE_MS = 450;
 /** The first wiggle waits for the page to settle. */
 const WOBBLE_DELAY_MS = 500;
+/** "Start cooking" at 15 pt with its padding, and a little room for larger text (it shrinks to fit past that). */
+const LABEL_WIDTH = 150;
 
 export interface CookInviteFor {
   readonly slot: MealSlot;
@@ -58,7 +60,7 @@ export function CookInvite({ invite, size, children }: { invite: CookInviteFor |
   return (
     <View style={styles.wrap} pointerEvents="box-none" testID="cook-invite">
       <View pointerEvents="none" style={[styles.label, { backgroundColor: t.primaryContainer, right: size + space.sm }]}>
-        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700', fontSize: 15 }} numberOfLines={1}>
+        <Text style={{ color: t.onPrimaryContainer, fontWeight: '700', fontSize: 15, textAlign: 'center' }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
           Start cooking
         </Text>
       </View>
@@ -71,5 +73,7 @@ export function CookInvite({ invite, size, children }: { invite: CookInviteFor |
 const styles = StyleSheet.create({
   wrap: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', borderWidth: 3, opacity: 0.55 },
-  label: { position: 'absolute', paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.lg, elevation: 3 },
+  // A width of its own: placed by its right edge only, it took the button's width and read "Start…" (bug hunt
+  // 2026-12-02).
+  label: { position: 'absolute', width: LABEL_WIDTH, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.lg, elevation: 3 },
 });

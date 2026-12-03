@@ -45,6 +45,8 @@ import { MEAL_TRAINS_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
+import { cookingNow } from './src/ui/cookingNow';
+import { TimerChip } from './src/ui/timerChip';
 import { GroupsScreen, PlanScreen } from './src/ui/screens/TabScreens';
 import { PantryScreen } from './src/ui/screens/PantryScreens';
 import { startIosIntake } from './src/services/iosShareInbox';
@@ -155,6 +157,8 @@ export default function App() {
   const [friendGroupView, setFriendGroupView] = useState<string | null>(null);
   /** Rate (first built as Food "Court", 2026-12-01), from Rate beside the sort on the Recipes tab. */
   const [foodCourt, setFoodCourt] = useState<{ cards: readonly CourtCard[]; boxName: string } | null>(null);
+  /** The timer chip above the tab bar (ui/cookingNow.ts): a new number reopens Cook mode on the recipe page. */
+  const [resumeCook, setResumeCook] = useState(0);
   /** My collection (2026-12-01): the dashboard and time machine, from the chart button on the Recipes tab. */
   const [collection, setCollection] = useState(false);
   const advanced = useStateFlow('data' in opened ? opened.data.settings.advancedFeaturesEnabled : NO_ADVANCED);
@@ -438,6 +442,7 @@ export default function App() {
   }, [mealInvite, recipeId, familyBoxItem]);
   // The tab bar (core misc/shellTabBar.ts): the full-screen modes on now, and whether the keyboard is up.
   const immersiveOn = useStateFlow(immersiveModes);
+  const cookTimer = useStateFlow(cookingNow);
   const [keyboardUp, setKeyboardUp] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
@@ -731,7 +736,7 @@ export default function App() {
         ) : recipeId !== null && cloud !== null && cloud.family.snapshots.value.has(recipeId) && data.recipes.get(recipeId) === null ? (
           <FamilyRecipeScreen data={data} family={cloud.family} recipeId={recipeId} onBack={() => setRecipeId(null)} onOpenOwn={setRecipeId} />
         ) : recipeId !== null ? (
-          <RecipeScreen data={data} id={recipeId} invite={mealInvite?.key === recipeId ? mealInvite.invite : null} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, classesICanAddTo(cloud.groups.groups.value, cloud.groups)), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
+          <RecipeScreen data={data} id={recipeId} invite={mealInvite?.key === recipeId ? mealInvite.invite : null} onSignIn={openAccountScreen} resume={resumeCook} onBack={() => setRecipeId(null)} onEdit={() => setEditor({ id: recipeId })} ai={recipeAi} advanced={advanced} safety={cloud?.safety ?? null} onAdapt={cloud === null ? null : () => setAdaptId(recipeId)} soundsGood={cloud === null ? null : (r) => soundsGood(cloud.family, r)} copyTo={cloud === null ? null : { options: copyOptions('mine', cloud.familyBox.active.value, classesICanAddTo(cloud.groups.groups.value, cloud.groups)), run: (key) => { const r = data.recipes.get(recipeId); return r === null ? Promise.resolve("That didn't work. Try again.") : copyRecipeTo(key, { data, familyBox: cloud.familyBox, groups: cloud.groups, recipe: r, own: true }); } }} />
         ) : foodCourt !== null && cloud !== null ? (
           // Under the recipe pages it opens (family, group, or your own), so their back comes here.
           <FoodCourtScreen
@@ -791,7 +796,9 @@ export default function App() {
     // Kept above Android's navigation bar: by the tab bar's own padding when it shows (so its colour runs under the
     // bar), otherwise by the root's.
     <View style={[styles.fill, { backgroundColor: t.background, paddingBottom: tabsShown ? 0 : navBarInset }]}>
-      <StatusBar style={recipeId !== null || account || editor !== null || tidy !== null ? 'auto' : 'light'} />
+      {/* Light icons only on the tabs' red bar; every screen over the tabs has a light (or photo) top, so the phone's own
+          colours (bug hunt 2026-12-02: white on white on My collection). */}
+      <StatusBar style={overlay !== null ? 'auto' : 'light'} />
       <FeedbackHost auth={auth} ideas={cloud?.ideas ?? null} agreements={cloud?.agreements ?? null} safety={cloud?.safety ?? null} />
       {!hidden.has('prompts') && <RateLaterPrompt data={data} />}
       {/* Todd's change (2026-12-01): the team's one-time note to people without a pack. */}
@@ -800,13 +807,13 @@ export default function App() {
       <TidySuggestion data={data} paused={packs || cooking !== null || overlay !== null} />
       {/* Over whatever asked (the editor, a recipe, Tidy up), so nothing underneath loses its state. */}
       <Modal visible={krogerCart !== null && kroger !== null} animationType="slide" onRequestClose={() => setKrogerCart(null)}>
-        {krogerCart !== null && kroger !== null && <AboveNavBar><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
+        {krogerCart !== null && kroger !== null && <AboveNavBar><StatusBar style="auto" /><KrogerCartScreen api={kroger} items={krogerCart.items} onSent={krogerCart.onSent} onBack={() => setKrogerCart(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={scan !== null} animationType="slide" onRequestClose={() => setScan(null)}>
         {scan !== null && <AboveNavBar><BarcodeScanScreen data={scan === 'pantry' ? (pantryData ?? data) : data} target={scan} onBack={() => setScan(null)} /></AboveNavBar>}
       </Modal>
       <Modal visible={packs && cloud !== null} animationType="slide" onRequestClose={() => setPacks(false)}>
-        {packs && cloud !== null && <AboveNavBar><PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} /></AboveNavBar>}
+        {packs && cloud !== null && <AboveNavBar><StatusBar style="auto" /><PacksScreen auth={auth} cloud={cloud} onBack={() => setPacks(false)} /></AboveNavBar>}
       </Modal>
       <View style={styles.fill}>
         {/* The tabs, kept alive under whatever is shown over them. */}
@@ -822,6 +829,22 @@ export default function App() {
         </View>
         {overlay !== null && <View style={StyleSheet.absoluteFill}>{overlay}</View>}
       </View>
+      {/* A Cook timer left running (bug hunt 2026-12-02): above the tab bar anywhere but its own recipe page; a tap goes
+          back to Cook mode at the timer's step (askToLeave: a "Discard?" screen asks first). */}
+      {cookTimer !== null && cookTimer.own && immersiveOn.length === 0 && recipeId !== cookTimer.recipeId && (
+        <View style={[styles.timerChip, !tabsShown && { paddingBottom: space.sm }]}>
+          <TimerChip
+            title={cookTimer.title}
+            onPress={() =>
+              askToLeave(() => {
+                closeOverlays();
+                setRecipeId(cookTimer.recipeId);
+                setResumeCook((n) => n + 1);
+              })
+            }
+          />
+        </View>
+      )}
       {/* With only Recipes left (Just my recipes), there is no tab bar at all. */}
       {tabsShown && shownTabs.length > 1 && (
         <View style={[styles.tabs, { backgroundColor: t.surfaceContainer, paddingBottom: navBarInset > 0 ? navBarInset + (shortScreen ? space.xs : space.sm) : shortScreen ? space.sm : space.lg }]} accessibilityRole="tablist">
@@ -852,5 +875,6 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', paddingTop: shortScreen ? space.xs + 2 : space.md, paddingBottom: space.lg },
   tab: { flex: 1, alignItems: 'center', gap: shortScreen ? 2 : 4 },
   hidden: { display: 'none' },
+  timerChip: { paddingHorizontal: space.lg, paddingTop: space.sm },
   pill: { borderRadius: 18, overflow: 'hidden', width: 64, height: shortScreen ? 32 : 36, alignItems: 'center', justifyContent: 'center' },
 });

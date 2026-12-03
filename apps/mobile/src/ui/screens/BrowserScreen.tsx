@@ -32,6 +32,12 @@ const WebView = RNWebView as unknown as ComponentType<AndroidWebViewProps & RefA
 
 type Panel = { kind: 'none' } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string | null; said: string };
 
+/** "https://www.allrecipes.com/recipe/21014/pancakes/" -> "allrecipes.com"; anything else as it is. */
+export function siteOf(address: string): string {
+  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(address.trim());
+  return m === null ? address : m[1]!.replace(/^www\./i, '');
+}
+
 export function BrowserScreen({
   initialUrl,
   onClose,
@@ -156,7 +162,8 @@ export function BrowserScreen({
           <Icon name="arrow_forward_rounded" size={24} color={canForward ? t.onSurface : t.outlineVariant} />
         </Pressable>
         <TextInput
-          value={address}
+          // The site, as Chrome shows it, until the bar is tapped (bug hunt 2026-12-02: a long address showed only its end).
+          value={editing ? address : siteOf(address)}
           onChangeText={setAddress}
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}

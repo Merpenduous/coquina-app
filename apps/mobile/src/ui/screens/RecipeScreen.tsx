@@ -4,8 +4,9 @@ import { copyRecipe, Mealtime, displayFull, effectiveTotalMinutes, FunctionsAiGa
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Icon, type IconName } from '../icons';
 import { display, Text, TextInput } from '../typography';
 import { BackBar, Button, useRecipePhoto, useSmallerPhoto } from '../components';
@@ -24,6 +25,11 @@ import { useObserved, useStateFlow } from '../hooks';
 import { useHidden } from './ExperienceScreen';
 import { CookingLabSection } from './CookingLab';
 import { CookInvite, type CookInviteFor } from '../CookInvite';
+import { cookingNow } from '../cookingNow';
+import { TimerChip } from '../timerChip';
+
+/** The last timer-chip tap Cook mode has opened for (RecipeScreen's resume). */
+let handledResume = 0;
 import { radius, space, useTheme } from '../theme';
 
 /** Flutter detail_screen.dart simplifiedStepsLine: "6 steps, down from 11" only when the count really went down. */
@@ -108,7 +114,13 @@ export function RecipeScreen({
   copyTo = null,
   family = null,
   invite = null,
+  onSignIn = null,
+  resume,
 }: {
+  /** The timer chip above the tab bar was tapped for this recipe: a new number opens Cook mode at the timer's step. */
+  resume?: number;
+  /** Account and settings, to sign in (Sounds good signed out); null = not offered. */
+  onSignIn?: (() => void) | null;
   /** A family box or group recipe (SharedRecipeHost); null = one of your own. */
   family?: SharedRecipeHost | null;
   data: DataContainer;
@@ -185,6 +197,16 @@ export function RecipeScreen({
   const [standardizing, setStandardizing] = useState(false);
   const [review, setReview] = useState<{ readonly lines: readonly StandardizedLine[]; readonly changes: readonly string[] } | null>(null);
   const [stdUndo, setStdUndo] = useState<readonly Ingredient[] | null>(null);
+
+  // A Cook timer left running from this recipe (ui/cookingNow.ts): the chip on the page, and Cook mode opens again at
+  // that timer's step, not step 1 (bug hunt 2026-12-02).
+  const cookingHere = useStateFlow(cookingNow);
+  const resumeStep = cookingHere !== null && cookingHere.recipeId === (recipe?.id ?? id) ? cookingHere.step : 0;
+  useEffect(() => {
+    if (resume === undefined || resume <= handledResume) return;
+    handledResume = resume;
+    setCooking(true);
+  }, [resume]);
 
   if (recipe === null) {
     return (
@@ -311,6 +333,7 @@ export function RecipeScreen({
         recipe={recipe}
         factor={factor}
         original={!simplified}
+        startAt={resumeStep}
         onDone={(made) => {
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');
@@ -358,7 +381,8 @@ export function RecipeScreen({
         />
       )}
       <ScrollView
-        contentContainerStyle={{ paddingBottom: 120 }}
+        // Room under the last line for the + and Cook buttons (bottom right), so the page scrolls clear of them.
+        contentContainerStyle={{ paddingBottom: space.lg + 2 * FAB_SIZE + space.md + space.xl }}
         scrollEventThrottle={32}
         // Flutter's _CollapsingHeader: past the photo, a compact bar (back, title, share, favourite, Feedback) takes over.
         onScroll={(e) => {
@@ -380,6 +404,7 @@ export function RecipeScreen({
           </View>
         )}
         <View style={styles.body}>
+          {cookingHere !== null && cookingHere.recipeId === recipe.id && <TimerChip onPress={() => setCooking(true)} />}
           {AdaptLogic.hasBanner(recipe.notes) && (
             <View style={{ borderRadius: radius.md, padding: space.md, backgroundColor: t.tertiaryContainer }}>
               <Text style={{ color: t.onSurface }}>
@@ -426,9 +451,13 @@ export function RecipeScreen({
           )}
           {recipe.yieldText !== null && recipe.yieldText.trim() !== '' && <Text style={{ color: t.onSurfaceVariant }}>Makes {recipe.yieldText}</Text>}
 
+          {/* Bug hunt 2026-12-02: on the right of the heading the stepper often sat under the + and Cook buttons (bottom
+              right), so More servings, Standardize and the Simplify switch needed a scroll first. They are on the left
+              now, and the whole Simplify card is its switch. */}
           <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>INGREDIENTS</Text>
-            {base !== null && shownServings !== null && (
+          </View>
+          {base !== null && shownServings !== null && (
               <View style={styles.stepper}>
                 <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityRole="button" accessibilityLabel="Fewer servings" style={[styles.round, { borderColor: t.onSurface }]}>
                   <Icon name="remove_rounded" size={24} color={t.onSurface} />
@@ -438,11 +467,10 @@ export function RecipeScreen({
                   <Icon name="add_rounded" size={24} color={t.onSurface} />
                 </Pressable>
               </View>
-            )}
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', marginTop: space.sm }}>
+          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.lg }}>
             {base !== null && shownServings !== null && shownServings !== base && (
-              <Pressable onPress={() => setServings(null)} accessibilityRole="button" style={{ flex: 1 }}>
+              <Pressable onPress={() => setServings(null)} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                   Scaled from {base} · <Text style={{ color: t.primary, fontWeight: '700' }}>Reset</Text>
                 </Text>
@@ -490,10 +518,13 @@ export function RecipeScreen({
           </View>}
           {simplifyOn && (
             <Pressable
+              onPress={() => setSimplify(!simplified)}
               onLongPress={() => { if (!simplifying) setMenu(true); }}
               accessibilityHint="Long press to pick how hard to simplify"
               style={[styles.simplify, { backgroundColor: simplified ? t.primaryContainer : t.surfaceContainer }]}
             >
+              {/* The switch leads, so the + and Cook buttons at the bottom right never sit on it. */}
+              {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: t.onSurface, fontWeight: '600' }}>Simplify and standardize</Text>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
@@ -513,7 +544,6 @@ export function RecipeScreen({
                   </Text>
                 )}
               </View>
-              {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
             </Pressable>
           )}
           {simplifyOn && undo !== null && simplified && !simplifying && (
@@ -657,6 +687,7 @@ export function RecipeScreen({
           adapt={advanced && !adaptOff && family === null ? onAdapt : null}
           copyTo={family === null ? copyTo : (family.copyTo ?? null)}
           shared={family === null ? null : { plan: family.plan, menu: family.menu, toggleFavorite: () => family.setMarks({ favorite: !family.marks.favorite }) }}
+          onSignIn={onSignIn}
         />
         {steps.length > 0 && (
           <CookInvite invite={inviting ? invite : null} size={FAB_SIZE}>
@@ -770,7 +801,7 @@ const styles = StyleSheet.create({
   stat: { paddingHorizontal: space.xl, paddingVertical: 2, gap: 2, flexShrink: 1 },
   // flexWrap: where the servings stepper doesn't fit beside the heading, it moves under it instead of covering it.
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, flexWrap: 'wrap', rowGap: space.sm },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm, alignSelf: 'flex-start' },
   round: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   compact: { position: 'absolute', top: 0, left: 0, right: 0 },

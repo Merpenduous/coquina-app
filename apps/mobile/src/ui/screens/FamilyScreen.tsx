@@ -27,9 +27,11 @@ import {
   type SharedMarks,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Switch } from '../brandSwitch';
 import { Text, TextInput } from '../typography';
 import { BackBar, Button } from '../components';
+import { SignInButtons } from '../signInButtons';
 import { CookbookDialog, familyBoxCookbook, GROUP_COOKBOOK_LABEL } from './CookbookDialog';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
@@ -127,7 +129,10 @@ export function FamilyScreen({ family, auth, notify, familyBox, sharedMarks, gro
         <Text style={{ color: t.onSurface }}>One meal plan and one grocery list for everyone at home. Everyone keeps their own recipes.</Text>
         {message !== null && <Note text={message} />}
         {user === null ? (
-          <Note text="Sign in to share a meal plan and a grocery list with your family." />
+          <>
+            <Note text="Sign in to share a meal plan and a grocery list with your family." />
+            <SignInButtons auth={auth} />
+          </>
         ) : (
           <>
             {choices.length > 0 && !(startAtFamily && f !== null) && (
