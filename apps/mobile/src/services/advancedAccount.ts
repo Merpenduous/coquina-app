@@ -4,10 +4,12 @@
 // 1. users/{uid}/settings/advanced {enabled, off}: while signed in, the phone's switches follow the doc, and a switch
 //    flipped on this phone is written to it (the website's Account page writes the same doc). An account without the
 //    doc gets this phone's switches written up once, so the website shows what the phone has.
+//    Todd (2026-12-03): the "Shopping partner links" switch rides in the same doc as `partnerLinks`, written on its own
+//    (core shop/partnerLinkSync.ts), so a server that doesn't take that field yet never blocks the other switches.
 // 2. families/{fid} for every family the person is in (familyMembers/{uid}.familyIds): settings.familyBlock is true
 //    while any of them turns advanced features off for this person (the owner's per-member switch, or the family-wide
 //    switch). The server refuses such a person's AI requests too, so a missed button still sends nothing.
-import { AdvancedAccounts, FamilyOwners, MutableStateFlow, type AdvancedAccount, type AuthService, type Closeable, type SettingsStore, type StateFlow } from '@coquina/core';
+import { AdvancedAccounts, FamilyOwners, MutableStateFlow, PartnerLinkSync, type AdvancedAccount, type AuthService, type Closeable, type SettingsStore, type StateFlow } from '@coquina/core';
 import { doc, getFirestore, onSnapshot, serverTimestamp, setDoc } from '@react-native-firebase/firestore';
 
 type Doc = Record<string, unknown>;
@@ -49,10 +51,14 @@ export function startAdvancedAccountSync(auth: AuthService, settings: SettingsSt
   };
 
   const watchUser = (id: string): void => {
+    const partner = new PartnerLinkSync(settings, (fields) =>
+      setDoc(doc(db, `users/${id}/settings/advanced`), { ...fields, updatedAt: serverTimestamp() }, { merge: true }));
+    stops.push(() => partner.close());
     stops.push(
       onSnapshot(
         doc(db, `users/${id}/settings/advanced`),
         (snap) => {
+          partner.onDoc(snap.exists() ? (snap.data() as Doc) : null);
           const a = AdvancedAccounts.fromDoc(snap.exists() ? (snap.data() as Doc) : null);
           if (a === null) {
             remote = null;

@@ -4,6 +4,7 @@ import { STORE_CHAIN_LABELS, SUGGESTED_STORES, storeChainOf } from '../../src/gr
 import { groceryItem } from '../../src/model/models';
 
 const item = (id: string, name: string) => groceryItem(id, name.toLowerCase(), name);
+const ON = { enabled: true } as const;
 
 describe('WalmartSearch', () => {
   test('a plain public search link, %20 for spaces', () => {
@@ -20,7 +21,7 @@ describe('AzureSearch', () => {
     expect(AzureSearch.url('and/or salt')).toBe('https://www.azurestandard.com/shop/search/and%2For%20salt');
     expect(AzureSearch.url('jalapeño')).toBe('https://www.azurestandard.com/shop/search/jalape%C3%B1o');
     expect(AzureSearch.urlForItem(item('1', '2 lb ripe Roma tomatoes, diced'))).toBe('https://www.azurestandard.com/shop/search/roma%20tomatoes');
-    expect(stepShopStops('azure', [item('1', 'black beans')])[0]!.url).toBe('https://www.azurestandard.com/shop/search/black%20beans');
+    expect(stepShopStops('azure', [item('1', 'black beans')], ON)[0]!.url).toBe('https://www.azurestandard.com/shop/search/black%20beans');
   });
 });
 
@@ -50,7 +51,7 @@ describe('AzureSearch: search results, never a category page (Todd 2026-12-02)',
     expect(AzureSearch.query({ ...almonds, brand: 'Azurest' })).toBe('slivered almonds');
     // Meijer and Walmart keep the brand in front; the stop's query is the one its search got.
     expect(stepShopQuery('walmart', { ...almonds, brand: 'Blue Diamond' })).toBe('blue diamond slivered almonds');
-    expect(stepShopStops('azure', [{ ...almonds, brand: 'Blue Diamond' }])[0]).toMatchObject({
+    expect(stepShopStops('azure', [{ ...almonds, brand: 'Blue Diamond' }], ON)[0]).toMatchObject({
       query: 'slivered almonds',
       url: 'https://www.azurestandard.com/shop/search/slivered%20almonds',
     });
@@ -174,7 +175,7 @@ describe('chains', () => {
 });
 
 describe('StepShop', () => {
-  const stops = stepShopStops('meijer', [item('a', 'Roma tomatoes'), item('b', 'Milk'), item('c', 'Eggs')]);
+  const stops = stepShopStops('meijer', [item('a', 'Roma tomatoes'), item('b', 'Milk'), item('c', 'Eggs')], ON);
 
   test('stops are the items in order, each with its own Meijer search', () => {
     expect(stops.map((s) => s.url)).toEqual([

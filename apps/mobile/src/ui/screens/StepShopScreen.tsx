@@ -17,8 +17,11 @@ import {
   STEP_SHOP_SITES,
   StepShop,
   navigationFor,
+  partnerNote,
+  plainLink,
   stepShopStops,
   type AzureGatePhase,
+  type ShopLinkContext,
   type GroceryItem,
   type StepShopChain,
   type StepShopTrip,
@@ -43,11 +46,14 @@ const WebView = RNWebView as unknown as ComponentType<AndroidWebViewProps & RefA
 export function StepShopScreen({
   chain,
   items,
+  links,
   onClose,
   onMarkBought,
 }: {
   chain: StepShopChain;
   items: readonly GroceryItem[];
+  /** The "Shopping partner links" switch and Walmart's alcohol rule: every link goes through core shop/partnerLinks.ts. */
+  links: ShopLinkContext;
   onClose: () => void;
   /** Checks off on the list the items the person said they added. */
   onMarkBought: (items: readonly GroceryItem[]) => void;
@@ -55,7 +61,7 @@ export function StepShopScreen({
   const t = useTheme();
   const site = STEP_SHOP_SITES[chain];
   // The list as it was when the trip started, so checking items off elsewhere doesn't shift the steps.
-  const [stops] = useState(() => stepShopStops(chain, items));
+  const [stops] = useState(() => stepShopStops(chain, items, links));
   const [trip, setTrip] = useState<StepShopTrip>(StepShop.start);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
@@ -69,6 +75,9 @@ export function StepShopScreen({
   const stop = stops[trip.index];
   const added = StepShop.addedItems(trip, stops);
   const signingIn = gate !== 'shopping';
+  // Azure's account and sign-in pages (before the items) are never partner links: always plain. Item links went through
+  // the partner-link wrapper in stepShopStops.
+  const azurePage = AzureGate.pageUrl(gate, stops[0]?.url ?? '');
 
   // The check never hangs: after CHECK_TIMEOUT_MS it shows the sign-in step, where the person can go on.
   useEffect(() => {
@@ -121,6 +130,10 @@ export function StepShopScreen({
                   ? `${added.length} of ${stops.length} added on ${site.site}`
                   : stop.item.name}
           </Text>
+          {/* "Partner link", only while this item's link carries a partner tag (never today: core PARTNER_PROGRAMS is empty). */}
+          {!signingIn && !trip.done && partnerNote([stop]) !== null && (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{partnerNote([stop])}</Text>
+          )}
         </View>
         <Pressable
           onPress={() => web.current?.goBack()}
@@ -144,7 +157,7 @@ export function StepShopScreen({
         <WebView
           key={`panel-${reloads}`}
           ref={web}
-          source={{ uri: AzureGate.pageUrl(gate, stops[0]!.url) ?? stop.url }}
+          source={{ uri: azurePage !== null ? plainLink(azurePage, { store: 'azure' }) : stop.url }}
           javaScriptEnabled
           domStorageEnabled
           thirdPartyCookiesEnabled
