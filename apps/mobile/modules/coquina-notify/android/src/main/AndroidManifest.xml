@@ -9,5 +9,15 @@
         <receiver
             android:name="digital.bluegrass.coquina.ui.cooking.TimerAlarmReceiver"
             android:exported="false" />
+        <!-- Cook timers on time (launch audit S1): "Alarms & reminders" turned on for Coquina -> running timers are set
+             again as exact alarms. Exported so the system's broadcast reaches it on every Android version; the action
+             is a protected broadcast (only the system can send it) and the receiver checks it. -->
+        <receiver
+            android:name="digital.bluegrass.coquina.ui.cooking.ExactAlarmPermissionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
