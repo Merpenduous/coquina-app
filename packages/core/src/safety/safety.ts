@@ -77,7 +77,7 @@ export class SafetyProblem extends Error {
 }
 
 export const SafetyText = {
-  reportFailed: "Couldn't send the report just now. Check your connection, or email todd@bluegrass.digital.",
+  reportFailed: "Couldn't send the report just now. Check your connection, or email app.support@coquina.cooking.",
   blockFailed: "Couldn't block them just now. Try again in a moment.",
   unblockFailed: "Couldn't unblock them just now. Try again in a moment.",
   notInBuild: "This isn't available in this build.",

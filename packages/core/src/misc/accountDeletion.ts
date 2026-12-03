@@ -38,10 +38,10 @@ export const AccountDeletionMessages = {
   NOT_VERIFIED:
     'Your account was NOT deleted: the server could not confirm this copy of Coquina (this happens on phones without ' +
     'Google Play services). Nothing was removed, here or in the cloud. Please try again later, or email ' +
-    'todd@bluegrass.digital to have your account deleted.',
+    'app.support@coquina.cooking to have your account deleted.',
   UNAVAILABLE: "Account deletion isn't available in this build yet.",
   NOT_READY:
-    'Account deletion is still being switched on. Nothing was removed. Please try again later, or email todd@bluegrass.digital to have your account deleted.',
+    'Account deletion is still being switched on. Nothing was removed. Please try again later, or email app.support@coquina.cooking to have your account deleted.',
 } as const;
 
 /** Test double: answers result and counts calls. */

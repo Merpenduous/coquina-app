@@ -12,7 +12,7 @@ export const ABOUT_SITE = SITE_ORIGIN;
 
 /** Where questions and requests go: the address the privacy policy, terms and delete-account page already give
  * (web/site/config.js SITE.supportEmail). */
-export const SUPPORT_EMAIL = 'todd@bluegrass.digital';
+export const SUPPORT_EMAIL = 'app.support@coquina.cooking';
 
 export const AboutUrls = {
   privacy: `${ABOUT_SITE}/privacy`,
