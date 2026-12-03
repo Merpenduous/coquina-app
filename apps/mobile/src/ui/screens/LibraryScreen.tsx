@@ -375,8 +375,12 @@ export function LibraryScreen({
       ? undefined
       : held.failed
         ? // Offline and never opened here: the entry names it by its id in the box (the plan opens it there).
-          (r: Recipe, day: number, slot: MealSlot) => data.plan.upsert(planEntry(newId(), day, 'RECIPE', r.title, { recipeId: held.key, course: slot }))
-        : (r: Recipe, day: number, slot: MealSlot) => void family.planRecipe(r, day, slot, held.tidy);
+          (r: Recipe, day: number, slot: MealSlot) => {
+            const e = planEntry(newId(), day, 'RECIPE', r.title, { recipeId: held.key, course: slot });
+            data.plan.upsert(e);
+            return e;
+          }
+        : (r: Recipe, day: number, slot: MealSlot) => family.planRecipe(r, day, slot, held.tidy);
   // Todd (2026-12-01): Select on My box, then Select all / Add to family recipes / Move to family recipes.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());

@@ -38,6 +38,17 @@ export const PlanEntryMenu = {
   /** "Moved to Thursday lunch": what the Undo line says after Move to another day. */
   movedText: (day: number, slot: MealSlot): string => `Moved to ${PlanEntryMenu.weekday(day)} ${MealSlots.label(slot).toLowerCase()}`,
 
+  /**
+   * Move to another day's picker (bug hunt 2026-12-03): it opens on the meal's own day and meal, selected and scrolled
+   * into view, not on Today with the meal's day somewhere off to the right. The strip of days is Add to a day's (today
+   * and the [pickDays] - 1 after), stretched to take in a meal planned before today or further ahead.
+   */
+  moveStart(entry: Pick<PlanEntry, 'epochDay' | 'course'>, today: number, pickDays: number): { readonly first: number; readonly count: number; readonly day: number; readonly slot: MealSlot } {
+    const first = Math.min(today, entry.epochDay);
+    const last = Math.max(today + pickDays - 1, entry.epochDay + 6);
+    return { first, count: last - first + 1, day: entry.epochDay, slot: PlanEntryMenu.slotOf(entry) };
+  },
+
   /** The hold menu's title: "Tuesday dinner: Chicken soup". */
   title: (entry: Pick<PlanEntry, 'epochDay' | 'course' | 'title'>): string =>
     `${PlanEntryMenu.weekday(entry.epochDay)} ${MealSlots.label(PlanEntryMenu.slotOf(entry)).toLowerCase()}: ${entry.title}`,

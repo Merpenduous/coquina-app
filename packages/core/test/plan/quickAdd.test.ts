@@ -1,6 +1,7 @@
 // Plan quick add (Todd, 2026-12-02): double-tap a day, type, pick.
 import { expect, test } from 'vitest';
-import { QuickAdd, type QuickAddRecipe } from '../../src/plan/quickAdd';
+import { MEAL_SLOTS } from '../../src/model/plan';
+import { QUICK_ADD_SLOTS, QuickAdd, type QuickAddRecipe } from '../../src/plan/quickAdd';
 
 const box: QuickAddRecipe[] = [
   { id: 'a', title: 'Spaghetti Carbonara', from: 'mine' },
@@ -30,7 +31,13 @@ test('nothing typed: every recipe A-Z, no name row; the list is capped', () => {
 test('the meal: the one tapped, else Dinner', () => {
   expect(QuickAdd.slotFor(null)).toBe('DINNER');
   expect(QuickAdd.slotFor('BREAKFAST')).toBe('BREAKFAST');
-  expect(QuickAdd.slotFor('SNACK')).toBe('DINNER');
+  // Bug hunt 2026-12-03 (#24): Snack is a chip too, as on Add to a day.
+  expect(QuickAdd.slotFor('SNACK')).toBe('SNACK');
+});
+
+test('the meal chips are Add to a day\'s: Breakfast, Lunch, Dinner, Snack', () => {
+  expect(QUICK_ADD_SLOTS).toEqual(MEAL_SLOTS);
+  expect(QUICK_ADD_SLOTS).toEqual(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
 });
 
 test('the entries: a name-only meal, and a recipe', () => {

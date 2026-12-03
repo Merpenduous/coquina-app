@@ -1,11 +1,12 @@
 // Plan quick add (Todd, 2026-12-02): double-tap a day (the website: double-click it, or its "+ Add") and a search box
 // opens. Typing searches recipe names; the FIRST row is always `Add "<typed text>" to <day>`, a meal with no recipe
-// (just a name: spaghetti, grilled cheese); Breakfast / Lunch / Dinner pick the meal (the one tapped, else Dinner).
+// (just a name: spaghetti, grilled cheese); Breakfast / Lunch / Dinner / Snack pick the meal (the one tapped, else
+// Dinner). Bug hunt 2026-12-03 (#24): Snack was missing; the chips are now Add to a day's, in its order (MEAL_SLOTS).
 // Which recipes: the plan's own place. Your own plan: My box. The family's plan: the family box and My box (the family
 // plan has always taken your own recipes too: their snapshot goes up so everyone can open them).
 import { newId } from '../grocery/merger';
 import type { MealSlot } from '../model/models';
-import { planEntry, type PlanEntry } from '../model/plan';
+import { MEAL_SLOTS, planEntry, type PlanEntry } from '../model/plan';
 import { SearchText } from '../search/dietTags';
 
 /** A recipe the box offers: from My box, or the family box (its id there). */
@@ -19,7 +20,7 @@ export type QuickAddRow =
   | { readonly kind: 'name'; readonly title: string }
   | { readonly kind: 'recipe'; readonly recipe: QuickAddRecipe };
 
-export const QUICK_ADD_SLOTS: readonly MealSlot[] = ['BREAKFAST', 'LUNCH', 'DINNER'];
+export const QUICK_ADD_SLOTS: readonly MealSlot[] = MEAL_SLOTS;
 
 /** How many recipe rows the list shows at most. */
 export const QUICK_ADD_MAX_ROWS = 50;

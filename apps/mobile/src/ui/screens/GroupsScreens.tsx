@@ -975,7 +975,7 @@ export function GroupRecipeScreen({
       data.recipes.setSimplified(recipeId, st);
       return groups.shareRecipe(groupId, copyRecipe(mineNow, { simplifiedSteps: st }), data.tidyMarks.get(recipeId)).then((x) => (x.kind === 'Ok' ? 'Simplified steps saved to your recipe and the group.' : (resultText(x) ?? 'Simplified here.')));
     },
-    plan: !mine && inFamily ? (recipe, day, slot) => void family.planRecipe(recipe, day, slot, gr.tidy ?? null) : undefined,
+    plan: !mine && inFamily ? (recipe, day, slot) => family.planRecipe(recipe, day, slot, gr.tidy ?? null) : undefined,
     edit: () => onEditOwn(recipeId),
     remove,
     menu,

@@ -1,6 +1,7 @@
 // Plan quick add (Todd, 2026-12-02): double-tap a day on the Plan tab and a search box opens. Typing searches recipe
 // names; the first row is always `Add "<typed text>" to <day>` (a meal with no recipe, just its name); Breakfast /
-// Lunch / Dinner pick the meal (Dinner unless a meal was tapped). Picking a recipe puts it on that day. The plan is the
+// Lunch / Dinner / Snack pick the meal (Dinner unless a meal was tapped; Snack since bug hunt 2026-12-03, as Add to a
+// day has it). Picking a recipe puts it on that day. The plan is the
 // one showing (the place switcher): your own plan searches My box; the family's searches the family box and My box.
 // The rows and entries are the core's (plan/quickAdd.ts); the website has the same (double-click a day, or its + Add).
 import {
