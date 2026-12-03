@@ -30,7 +30,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../typography';
-import { BackBar, Button, Chip, Empty } from '../components';
+import { BackBar, Button, Chip, Empty, FamilyPhotoBox } from '../components';
 import { useStateFlow } from '../hooks';
 import { copyRecipeTo, useCopyOptions } from './CopyTo';
 import { radius, space, useTheme } from '../theme';
@@ -368,7 +368,9 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     copyTo: { options: copyOptions, run: (key) => copyRecipeTo(key, { data, familyBox: groupName === null ? familyBox : homeBox, groups, recipe: r, own: false, tidy, from: familyBox.familyId === null ? undefined : { familyId: familyBox.familyId, id: item.key }, toMine: () => familyBox.pull(item, allMarks.get(markKey) ?? null), onOpenOwn }) },
     overlay: isOwner ? <FamilyPendingSheet visible={approvals} familyBox={familyBox} pending={pending} onClose={() => setApprovals(false)} /> : null,
   };
-  return <>{page(host)}</>;
+  // Its photos are this box's, whichever box the Recipes tab showed last (a Friend Group recipe opened from the Plan tab
+  // or by mealtime open showed a letter tile while the family box was on show).
+  return <FamilyPhotoBox.Provider value={familyBox.familyId}>{page(host)}</FamilyPhotoBox.Provider>;
 }
 
 const NO_PENDING_LIST = new MutableStateFlow<readonly PendingFamilyRecipe[]>([]);

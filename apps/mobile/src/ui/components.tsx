@@ -1,6 +1,6 @@
 // Shared pieces: the tab screens' red top bar, a recipe's photo (or its letter tile), chips and buttons.
 import { FamilyBoxLists, FetchTicket, photoSizeForPixels, RecipePhotos, SamplePhotos, type CloudPhotos, type FamilyPhotos, type PhotoSize, type Recipe } from '@coquina/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dimensions, PixelRatio, Platform, Pressable, StatusBar, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { Icon } from './icons';
 import { PhotoImage } from './photoImage';
@@ -38,23 +38,31 @@ export function setFamilyPhotos(f: FamilyPhotos | null): void {
   familyPhotos = f;
 }
 
+/** The box whose photos a recipe page shows (2026-12-03): the family box's or a Friend Group's id, set by the box
+ * recipe page (FamilyParts.tsx FamilyBoxRecipeScreen) for the hero, its early smaller copy and any tile on it. Without
+ * it (null: the Recipes tab, Rate) a family photo is the box showing's. A Friend Group recipe opened from the Plan tab or
+ * by mealtime open, while the Recipes tab last showed the family box, used to look in the family box and show a letter
+ * tile. */
+export const FamilyPhotoBox = createContext<string | null>(null);
+
 /** A family box photo as an image source: a cached file, or a website photo's address. */
 const familySource = (p: string | null): ImageSourcePropType | null => (p === null ? null : { uri: /^https:\/\//i.test(p) ? p : `file://${p}` });
 
 /** A family box recipe's photo (FAMILY_PHOTO_REF) at [size]: from the cache, else fetched while shown. */
 function useFamilyPhoto(id: string | null, size: PhotoSize): ImageSourcePropType | null {
-  const [got, setGot] = useState<string | null>(() => (id === null || familyPhotos === null ? null : familyPhotos.cached(id, size)));
+  const box = useContext(FamilyPhotoBox) ?? undefined;
+  const [got, setGot] = useState<string | null>(() => (id === null || familyPhotos === null ? null : familyPhotos.cached(id, size, box)));
   useEffect(() => {
     if (id === null || familyPhotos === null) return setGot(null);
-    const here = familyPhotos.cached(id, size);
+    const here = familyPhotos.cached(id, size, box);
     if (here !== null) return setGot(here);
     setGot(null);
     let live = true;
-    void familyPhotos.fetch(id, size).then((p) => live && setGot(p));
+    void familyPhotos.fetch(id, size, box).then((p) => live && setGot(p));
     return () => {
       live = false;
     };
-  }, [id, size]);
+  }, [id, size, box]);
   return familySource(got);
 }
 
@@ -102,14 +110,15 @@ export function useRecipePhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size:
 export function useSmallerPhoto(recipe: Pick<Recipe, 'photo' | 'photoRef'>, size: PhotoSize): ImageSourcePropType | null {
   const own = photoSource(recipe.photo) !== null;
   const ref = recipe.photoRef;
+  const box = useContext(FamilyPhotoBox) ?? undefined;
   // Looked up once per photo and size (the page re-renders often; each look is a file check).
   return useMemo(() => {
     if (own || size === 'small') return null;
     const familyId = FamilyBoxLists.photoIdOf(ref);
-    if (familyId !== null) return familySource(familyPhotos?.cachedSmaller(familyId, size) ?? null);
+    if (familyId !== null) return familySource(familyPhotos?.cachedSmaller(familyId, size, box) ?? null);
     const f = ref === null ? null : (cloudPhotos?.cachedSmaller(ref, size) ?? null);
     return f === null ? null : { uri: `file://${f}` };
-  }, [own, ref, size]);
+  }, [own, ref, size, box]);
 }
 
 /** iPhones with a Home button (SE, 6 to 8 and their Plus models, all under 800 points tall) have a 20-point status bar,
