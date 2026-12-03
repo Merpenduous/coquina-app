@@ -14,6 +14,11 @@
 // Another box than the one showing (2026-12-03, get today's meals ready; plan/mealPrefetch.ts): fetch and cached take
 // the box's id, so a Friend Group recipe planned for today gets its photo while the family box is on show. Asks are
 // sent one call per box and size.
+//
+// The recipe page names its box too (2026-12-03): a Friend Group recipe opened from the Plan tab or by mealtime open,
+// while the Recipes tab last showed the family box, looked its photo up in the family box and showed a letter tile. The
+// page (apps/mobile FamilyParts.tsx, FamilyPhotoBox in components.tsx) now hands its box's id to cached, cachedSmaller
+// and fetch, for the hero, its early smaller copy and any tile on the page.
 import type { FilePort } from '../data/filePort';
 import { isPhotoImage, photoSizesBelow, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from '../photo/photoSizes';
 import { FAMILY_PHOTOS_BATCH, type FamilyBoxRemote, type FamilyPhoto } from './familyBox';
@@ -87,9 +92,10 @@ export class FamilyPhotos {
   }
 
   /** A smaller thumbnail than [size] already here (the largest one), to show while [size] loads; null when there is
-   * none. Never calls the server (a website photo is the same address at every size, so it has none). */
-  cachedSmaller(id: string, size: PhotoSize): string | null {
-    const w = this.where(id);
+   * none. Never calls the server (a website photo is the same address at every size, so it has none). [box]: the box it
+   * is in (default: the one showing). */
+  cachedSmaller(id: string, size: PhotoSize, box?: string): string | null {
+    const w = this.where(id, box);
     if (w === null) return null;
     try {
       for (const s of photoSizesBelow(size)) {

@@ -152,3 +152,30 @@ test("another box than the one showing (get today's meals ready): named, kept un
   expect(p.cached(id(1), 'medium')).toBeNull();
   expect(new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => named, () => 'group1').cached(id(1), 'medium')).toBe(g);
 });
+
+test("a Friend Group recipe's page while the family box shows (Plan tab, mealtime open): its box's photo, never a letter tile", async () => {
+  // The family box shows (the Recipes tab's last box). The group box has a photo for this recipe; the family box has
+  // none under that id. The page names the group box for the hero (medium), its early copy (smaller) and the tile.
+  const asked: string[] = [];
+  const two = {
+    fetchPhotos: async (f: string, ids: readonly string[], size?: string) => {
+      asked.push(`${f}|${size ?? 'original'}`);
+      return f === 'group1' ? Object.fromEntries(ids.map((x) => [x, { jpeg: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0]), hash: 'h', size }])) : {};
+    },
+  } as unknown as FamilyBoxRemote;
+  const p = new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => two, () => fid, { clock: () => now, gatherMs: 1 });
+  // The tile the group box showed earlier (small) is on the phone, under the group box.
+  const small = await p.fetch(id(7), 'small', 'group1');
+  expect(small).toContain('/fp/group1/');
+  // The page's early copy and its hero: the group box's, while the family box shows.
+  expect(p.cachedSmaller(id(7), 'medium', 'group1')).toBe(small);
+  const hero = await p.fetch(id(7), 'medium', 'group1');
+  expect(hero).toContain('/fp/group1/');
+  expect(p.cached(id(7), 'medium', 'group1')).toBe(hero);
+  expect(asked).toEqual(['group1|small', 'group1|medium']);
+  // Not named (the bug): looked up in the family box, which has no photo for it.
+  expect(p.cachedSmaller(id(7), 'medium')).toBeNull();
+  expect(p.cached(id(7), 'medium')).toBeNull();
+  expect(await p.fetch(id(7), 'medium')).toBeNull();
+  expect(asked).toEqual(['group1|small', 'group1|medium', 'fam1|medium']);
+});
