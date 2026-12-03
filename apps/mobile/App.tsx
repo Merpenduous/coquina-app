@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { Alert, AppState, BackHandler, Keyboard, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, ShellTabBar, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, ShellBack, ShellTabBar, type ShellLayer, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { barcodeNames } from './src/services/scanner';
@@ -55,7 +55,7 @@ import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './sr
 import { AboveNavBar } from './src/ui/components';
 import { noteArrival, planToday, useMealtimeOpen, type MealtimeTarget } from './src/ui/mealtime';
 import type { CookInviteFor } from './src/ui/CookInvite';
-import { askToLeave, immersiveModes } from './src/ui/shellBar';
+import { askToLeave, immersiveModes, innerBack } from './src/ui/shellBar';
 
 /** The data could not open: no advanced features to offer. */
 const NO_ADVANCED = new MutableStateFlow(false);
@@ -293,56 +293,81 @@ export default function App() {
     };
   }, [opened, launchBox, launchBoxName]);
 
+  // Android's Back goes up exactly one level (core misc/shellBack.ts): the screen on show first (its back arrow, Cook
+  // mode, the browser's history, a "Discard?" form, the first-run steps: ui/shellBar.ts useBackStep), then the top
+  // screen over the tabs, then the first tab, then Android (the app goes to the background). Registered once; it reads
+  // the latest state through the ref.
+  const onBack = useRef<() => boolean>(() => false);
+  onBack.current = () => {
+    const open: ShellLayer[] = [];
+    if (inFirstRun ?? !firstRunDone) open.push('firstRun');
+    if (starter) open.push('starter');
+    if (editor !== null) open.push('editor');
+    if (tidy !== null) open.push(tidy === 'HOME' ? 'tidyHome' : 'tidyTool');
+    if (cooking !== null) open.push('cookTogether');
+    if (adaptId !== null) open.push('adapt');
+    if (mealTrains) open.push('mealTrains');
+    if (groupView !== null) open.push(groupView.recipeId !== null ? 'groupRecipe' : 'group');
+    if (friendGroupView !== null) open.push('friendGroup');
+    if (account) open.push('account');
+    if (familyBoxItem !== null) open.push('familyBoxRecipe');
+    if (recipeId !== null) open.push('recipe');
+    if (foodCourt !== null) open.push('rate');
+    if (collection) open.push('collection');
+    const step = ShellBack.step<Tab>({ inner: innerBack(), open, tab, home: 'Recipes' });
+    switch (step.kind) {
+      case 'handled':
+        return true;
+      case 'exit':
+        return false;
+      case 'tab':
+        setTab(step.tab);
+        return true;
+      case 'close':
+        closeLayer(step.layer);
+        return true;
+    }
+  };
+  const closeLayer = (layer: ShellLayer): void => {
+    switch (layer) {
+      case 'firstRun':
+        return;
+      case 'starter':
+        return setStarter(false);
+      case 'editor':
+        return setEditor(null);
+      case 'tidyTool':
+        return setTidy('HOME');
+      case 'tidyHome':
+        return setTidy(null);
+      case 'cookTogether':
+        return setCooking(cooking !== null && cooking.host && cooking.along === true ? { ...cooking, along: false } : null);
+      case 'adapt':
+        return setAdaptId(null);
+      case 'mealTrains':
+        return setMealTrains(false);
+      case 'groupRecipe':
+        return setGroupView(groupView !== null && groupView.fromLibrary !== true ? { id: groupView.id, recipeId: null } : null);
+      case 'group':
+        return setGroupView(null);
+      case 'friendGroup':
+        return setFriendGroupView(null);
+      case 'account':
+        return setAccount(false);
+      case 'familyBoxRecipe':
+        return setFamilyBoxItem(null);
+      case 'recipe':
+        return setRecipeId(null);
+      case 'rate':
+        return setFoodCourt(null);
+      case 'collection':
+        return setCollection(false);
+    }
+  };
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (editor !== null) {
-        setEditor(null);
-        return true;
-      }
-      if (starter) {
-        setStarter(false);
-        return true;
-      }
-      if (groupView !== null) {
-        setGroupView(groupView.recipeId !== null && groupView.fromLibrary !== true ? { id: groupView.id, recipeId: null } : null);
-        return true;
-      }
-      if (friendGroupView !== null) {
-        setFriendGroupView(null);
-        return true;
-      }
-      if (tidy !== null) {
-        setTidy(tidy === 'HOME' ? null : 'HOME');
-        return true;
-      }
-      if (account) {
-        setAccount(false);
-        return true;
-      }
-      if (familyBoxItem !== null) {
-        setFamilyBoxItem(null);
-        return true;
-      }
-      if (recipeId !== null) {
-        setRecipeId(null);
-        return true;
-      }
-      if (foodCourt !== null) {
-        setFoodCourt(null);
-        return true;
-      }
-      if (collection) {
-        setCollection(false);
-        return true;
-      }
-      if (tab !== 'Recipes') {
-        setTab('Recipes');
-        return true;
-      }
-      return false;
-    });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => onBack.current());
     return () => sub.remove();
-  }, [editor, starter, groupView, friendGroupView, tidy, account, familyBoxItem, recipeId, foodCourt, collection, tab]);
+  }, []);
 
   // Stable props for the kept-alive tabs (setters never change identity).
   // Todd (2026-12-01): on the Family box the + adds straight into the family box (a member's waits for the owner);

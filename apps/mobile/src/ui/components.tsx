@@ -7,6 +7,8 @@ import { PhotoImage } from './photoImage';
 import { display, Text } from './typography';
 import { FeedbackButton } from './feedback';
 import { BRAND, navBarInset, ON_BRAND, radius, space, useTheme } from './theme';
+import { useScreenVisible } from './hooks';
+import { useBackStep } from './shellBar';
 
 const SAMPLE_ASSETS: Record<string, ImageSourcePropType> = {
   sample_tomato_soup: require('../../assets/samples/sample_tomato_soup.webp'),
@@ -138,14 +140,19 @@ export function TabBar({ title, right }: { title: string; right?: ReactNode }) {
   );
 }
 
-export function BackBar({ title, onBack, right }: { title: string; onBack: () => void; right?: ReactNode }) {
+/** The bar over a screen, with its back arrow. Android's Back does what the arrow does (core misc/shellBack.ts), unless
+ * [onSystemBack] says otherwise (the in-app browser goes back in its history first). Not while the screen is a tab
+ * kept alive out of sight. */
+export function BackBar({ title, onBack, right, onSystemBack }: { title: string; onBack: () => void; right?: ReactNode; onSystemBack?: () => void }) {
   const t = useTheme();
+  const visible = useScreenVisible();
+  useBackStep(visible ? (onSystemBack ?? onBack) : null);
   return (
     <View style={[styles.backBar, { paddingTop: topInset + space.sm, backgroundColor: t.surface, borderBottomColor: t.outlineVariant }]}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={styles.backButton}>
         <Icon name="arrow_back_rounded" size={26} color={t.onSurface} />
       </Pressable>
-      <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1} accessibilityRole="header" accessibilityLabel={title}>
+      <Text style={[styles.backTitle, { color: t.onSurface }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} accessibilityRole="header" accessibilityLabel={title}>
         {title.toUpperCase()}
       </Text>
       {right}

@@ -13,7 +13,8 @@ import {
   type AuthResult,
   type AuthService,
   type DataContainer,
-  type FirstRunStep,
+  FirstRunSteps,
+  type FirstRunPlace,
   Experience,
   type ExperiencePreset,
   type GroceryStorePreference,
@@ -26,25 +27,49 @@ import { display, DISPLAY_FONT, scaled, Text } from '../typography';
 import { Button, Chip, photoSource, RecipeTile } from '../components';
 import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
+import { useBackStep } from '../shellBar';
 import { BRAND, radius, space, useTheme } from '../theme';
 import { StarterScreen } from './StarterScreen';
 import { storeBook } from '../../services/storeBook';
 import { choosePreset, EXPERIENCE_QUESTION, PresetList } from './ExperienceScreen';
 
 export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
-  const [step, setStep] = useState<FirstRunStep>('WELCOME');
+  // Where the person was when they last left first run (core firstrun/firstRunSteps.ts): leaving the app mid-way, or
+  // Back on Welcome, keeps the picks and opens here again.
+  const [step, setStepNow] = useState<FirstRunPlace>(() => FirstRunSteps.parse(data.settings.firstRunStep.value));
   const user = useStateFlow(auth.signedInUser);
   const [arrivedSignedOut, setArrivedSignedOut] = useState(true);
   // Experience (Todd, 2026-12-01): "How do you use Coquina?" right after sign-in, Home cook pre-picked. A person who
   // hides the Pantry skips the herb & spice starter.
-  const [experienceAsked, setExperienceAsked] = useState(false);
+  const starterSkipped = (): boolean => {
+    const hidden = Experience.parseHidden(data.settings.experienceHidden.value);
+    return hidden.has('pantry') || hidden.has('starter');
+  };
+  const setStep = (next: FirstRunPlace): void => {
+    setStepNow(next);
+    data.settings.setFirstRunStep(next);
+  };
+  useEffect(() => {
+    // Still in first run, said outright: the old fallback reads a finished starter as "first run done", which would
+    // skip the rest of the steps on the next start.
+    data.settings.setFirstRunDone(false);
+  }, [data]);
+  // Android's Back: one step back; on Welcome it is Android's (the app goes to the background, the step kept). The
+  // starter's pages answer first (its own back arrow).
+  useBackStep(() => {
+    const to = FirstRunSteps.back(step, starterSkipped());
+    if (to === null) return false;
+    setStep(to);
+    return true;
+  });
 
   // Move on from the sign-in step on the auth state, not only on the button's answer.
   useEffect(() => {
     if (step === 'SIGN_IN' && arrivedSignedOut && user !== null) {
       setArrivedSignedOut(false);
-      setStep('STARTER');
+      setStep('EXPERIENCE');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, user, arrivedSignedOut]);
 
   if (step === 'WELCOME')
@@ -57,19 +82,19 @@ export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; aut
         }}
       />
     );
-  if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('STARTER')} onBack={() => setStep('WELCOME')} />;
-  if (step === 'STARTER' && !experienceAsked)
-    return (
-      <ExperienceStep
-        data={data}
-        onNext={(skipStarter) => {
-          setExperienceAsked(true);
-          if (skipStarter) setStep('SAMPLES');
-        }}
-      />
-    );
-  if (step === 'STARTER') return <StarterScreen data={data} onDone={() => setStep('SAMPLES')} onClose={() => setStep('SAMPLES')} />;
-  return <SamplesStep data={data} onDone={onDone} />;
+  if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('EXPERIENCE')} onBack={() => setStep('WELCOME')} />;
+  if (step === 'EXPERIENCE') return <ExperienceStep data={data} onNext={(skipStarter) => setStep(skipStarter ? 'SAMPLES' : 'STARTER')} />;
+  // The starter's first page goes back to "How do you use Coquina?" (it asks first when something was picked).
+  if (step === 'STARTER') return <StarterScreen data={data} onDone={() => setStep('SAMPLES')} onClose={() => setStep('EXPERIENCE')} onSkip={() => setStep('SAMPLES')} />;
+  return (
+    <SamplesStep
+      data={data}
+      onDone={() => {
+        data.settings.setFirstRunStep(null);
+        onDone();
+      }}
+    />
+  );
 }
 
 function Hero({ data, onStart }: { data: DataContainer; onStart: () => void }) {

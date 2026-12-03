@@ -152,3 +152,17 @@ test('a Neural2 cook voice saved before the WaveNet switch reads as its WaveNet 
   s.setCookVoice(null);
   expect(s.cookVoice()).toBe(null);
 });
+
+test('firstRunStep_isKeptUntilFirstRunEnds_andAnExplicitFalseOutranksTheStarterFallback', () => {
+  const s = SettingsStore.inMemory();
+  expect(s.firstRunStep.value).toBeNull();
+  s.setFirstRunDone(false);
+  s.setFirstRunStep('STARTER');
+  s.setStarterDone(true); // the starter step finished mid-way through first run
+  expect(s.firstRunDone.value).toBe(false);
+  expect(s.firstRunStep.value).toBe('STARTER');
+  s.setFirstRunStep(null);
+  s.setFirstRunDone(true);
+  expect(s.firstRunStep.value).toBeNull();
+  expect(s.firstRunDone.value).toBe(true);
+});

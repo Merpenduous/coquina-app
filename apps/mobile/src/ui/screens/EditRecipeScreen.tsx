@@ -30,7 +30,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
-import { useLeaveGuard } from '../shellBar';
+import { innerBack, useLeaveGuard } from '../shellBar';
 import { AboveNavBar, BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
@@ -92,7 +92,24 @@ export function EditRecipeScreen({
   // Read once (the screen is keyed by the id), not on every keystroke: each read is a query and a JSON decode.
   const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
-  const [start, setStart] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
+  const [start, setStartNow] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
+  // The add steps taken, so each one's back arrow (and Android's Back) goes up one step (Import a recipe -> Add a
+  // recipe), not out of the whole add flow (bug hunt 2026-12-02). The step it opened on is the top.
+  const [trail, setTrail] = useState<Start[]>([]);
+  const setStart = (next: Start): void => {
+    if (next === start) return;
+    // Back to a step already on the trail (the browser's Close to Import a recipe) drops what was after it.
+    const at = trail.indexOf(next);
+    if (at >= 0) setTrail(trail.slice(0, at));
+    else setTrail([...trail, start]);
+    setStartNow(next);
+  };
+  const up = (): void => {
+    const prev = trail[trail.length - 1];
+    if (prev === undefined) return onDone(null);
+    setTrail(trail.slice(0, -1));
+    setStartNow(prev);
+  };
   // Todd's change (1.0.17): the in-app browser, reached only from Import a recipe; Check opens over it and comes back.
   const [browseUrl, setBrowseUrl] = useState<string | null>(null);
   const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (r: { id: string | null; said: string } | null) => void } | null>(null);
@@ -119,6 +136,8 @@ export function EditRecipeScreen({
           onSnap={advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') ? () => setStart('snap-cookbook') : null}
         />
         <Modal visible={review !== null} animationType="slide" onRequestClose={() => {
+          // Android's Back over the Check screen: its own back arrow's (asks before throwing the import away).
+          if (innerBack()) return;
           review?.done(null);
           setReview(null);
         }}>
@@ -146,7 +165,7 @@ export function EditRecipeScreen({
       <ImportLink
         initialUrl={initialUrl ?? ''}
         dest={dest}
-        onClose={() => onDone(null)}
+        onClose={up}
         onWriteOwn={() => setStart('own')}
         onNext={(recipe, note) => setBase({ recipe, note })}
         onBrowse={(typed) => {
@@ -155,10 +174,10 @@ export function EditRecipeScreen({
         }}
       />
     );
-  if (start === 'file') return <ImportFileScreen data={data} onClose={() => onDone(null)} shared={initialFile ?? null} ai={ai} dest={dest} />;
+  if (start === 'file') return <ImportFileScreen data={data} onClose={up} shared={initialFile ?? null} ai={ai} dest={dest} />;
   if (start === 'snap-cookbook' || start === 'snap-handwritten')
-    return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={() => setStart('choose')} onDraft={(recipe) => setBase({ recipe, note: null })} />;
-  if (start === 'own') return <WriteOwn onClose={() => onDone(null)} onNext={(recipe) => setBase({ recipe, note: null })} />;
+    return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={up} onDraft={(recipe) => setBase({ recipe, note: null })} />;
+  if (start === 'own') return <WriteOwn onClose={up} onNext={(recipe) => setBase({ recipe, note: null })} />;
   return <Choose data={data} ai={ai ?? null} dest={dest} onClose={() => onDone(null)} onPick={setStart} />;
 }
 
@@ -442,6 +461,35 @@ function Check({
     setF((now) => ({ ...now, photo: uri, photoRef: null }));
   };
   const duplicate = useMemo(() => (editingId !== null ? null : DuplicateChecker.find(base, data.recipes.all())), [base, data, editingId]);
+  // Bug hunt 2026-12-02: the back arrow, Android's Back and a tab press threw away an edit or a whole import without a
+  // word. A new recipe (an import, a paste, a snap) is unsaved work as it stands; an edit asks only once something
+  // changed (a field, a photo picked, a tag being typed).
+  const isNew = editingId === null && family === undefined;
+  const start = useMemo(() => JSON.stringify(checkFieldsOf(base)), [base]);
+  const dirty = isNew || tag.trim() !== '' || JSON.stringify(f) !== start;
+  const confirmDiscard = (then: () => void): void =>
+    Alert.alert(isNew ? 'Discard this recipe?' : 'Discard changes?', isNew ? 'It is not saved.' : 'Your changes are not saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          dropPickedExcept(null);
+          then();
+        },
+      },
+    ]);
+  const close = (): void => {
+    if (saving) return;
+    if (!dirty) {
+      dropPickedExcept(null);
+      onDone(null);
+      return;
+    }
+    confirmDiscard(() => onDone(null));
+  };
+  // A tab pressed asks the same as Back (ui/shellBar.ts).
+  useLeaveGuard(dirty && !saving ? confirmDiscard : null);
 
   const save = (): void => {
     if (f.title.trim() === '') return setError('Give it a title.');
@@ -488,10 +536,7 @@ function Check({
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar
         title={family !== undefined ? 'Edit family recipe' : editingId === null ? 'Check the recipe' : 'Edit recipe'}
-        onBack={() => {
-          dropPickedExcept(null);
-          onDone(null);
-        }}
+        onBack={close}
       />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {newHere && dest !== undefined && <DestinationRow pick={dest} verb="Saving to" />}
