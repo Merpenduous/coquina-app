@@ -1,6 +1,6 @@
 // One recipe (Flutter features/detail): photo, times, servings with scaling, ingredients in the chosen units, steps,
 // stars and ease, the chef's hat menu (RecipeActions), and Delete.
-import { copyRecipe, Mealtime, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type MealSlot, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
+import { copyRecipe, Mealtime, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
 import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
@@ -17,7 +17,7 @@ import { CookScreen } from './CookScreen';
 import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
 import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
-import { AddToDay, AddToDaySheet } from './AddToDay';
+import { AddToDay, AddToDaySheet, type PlanOnDay } from './AddToDay';
 import type { CopyTo } from './CopyTo';
 import { SimplifyCompare } from './SimplifyCompare';
 import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength } from './SimplifyMenu';
@@ -70,7 +70,7 @@ export interface SharedRecipeHost {
   saveSimplified(steps: readonly Step[]): Promise<string>;
   /** Add to a day for a recipe that isn't in your box: on the plan showing, shared so it opens from there; undefined =
    * the ordinary Add to a day. */
-  readonly plan?: (recipe: Recipe, day: number, slot: MealSlot) => void;
+  readonly plan?: PlanOnDay;
   edit(): void;
   /** Asks first, then takes it out of the box. */
   remove(): void;

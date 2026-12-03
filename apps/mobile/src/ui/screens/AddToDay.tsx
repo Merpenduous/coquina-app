@@ -6,15 +6,19 @@
 // MoveToDay keeps the entry as it is (recipe, servings, note) and only changes its day and meal; nothing already
 // on that meal is replaced. AddToDaySheet is the slide-up sheet both sit in: the recipe page's + menu, a long press on a
 // recipe tile on the Recipes tab or on the recipe page's photo and title, and the Plan tab's hold menu.
-import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
-import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, planListSource, WeekToList, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
+import { useRef, useState, type ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Switch } from '../brandSwitch';
 import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { useSheetOpen } from '../openSheets';
 import { navBarInset, radius, space, useTheme } from '../theme';
+
+/** Add to a day for a recipe that isn't in your box (FamilyService.planRecipe): answers the entry it put on the plan
+ * (null: none), so "Also add to grocery list" can tag the list lines with that meal. */
+export type PlanOnDay = (recipe: Recipe, day: number, slot: MealSlot) => Promise<PlanEntry | null> | PlanEntry | null;
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -41,8 +45,9 @@ export function AddToDay({
   recipe: Recipe;
   factor: number;
   onDone: (message: string | null) => void;
-  /** A family box recipe: puts it on the plan and shares it (FamilyService.planRecipe). */
-  plan?: (recipe: Recipe, day: number, slot: MealSlot) => void;
+  /** A family box recipe: puts it on the plan and shares it (FamilyService.planRecipe), answering the entry it made
+   * (null: none), so "Also add to grocery list" can tag the list with that meal. */
+  plan?: PlanOnDay;
   /** The whole recipe is still on its way (a family box tile held on the Recipes tab): Add waits for it. */
   loading?: boolean;
 }) {
@@ -55,15 +60,31 @@ export function AddToDay({
   const [slot, setSlot] = useState<MealSlot>(PlanCourses.defaultSlot(recipe));
   const taken = entries.filter((e) => e.epochDay === day && (e.course ?? 'DINNER') === slot);
 
-  const add = (): void => {
-    if (loading) return;
+  // One Add per opening (a double tap on Add adds once).
+  const adding = useRef(false);
+  const add = async (): Promise<void> => {
+    if (loading || adding.current) return;
+    adding.current = true;
     if (alsoList !== alsoListSaved) data.settings.setAddToDayAlsoList(alsoList);
-    for (const old of taken) data.plan.delete(old.id);
-    if (plan !== undefined) plan(recipe, day, slot);
-    else data.plan.upsert(planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot }));
+    // The recipe already on that meal stays as it is (its list lines are already its own); anything else there goes.
+    const same = taken.find((e) => e.recipeId === recipe.id) ?? null;
+    for (const old of taken) if (old !== same) data.plan.delete(old.id);
+    let entry: PlanEntry | null = same;
+    if (entry === null) {
+      if (plan !== undefined) entry = (await Promise.resolve(plan(recipe, day, slot)).catch(() => null)) ?? null;
+      else {
+        entry = planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot });
+        data.plan.upsert(entry);
+      }
+    }
     let message = `Added to ${MealSlots.label(slot).toLowerCase()} on ${planDayLabel(day, today)}`;
     if (alsoList && recipe.ingredients.length > 0) {
-      const added = data.grocery.addRecipeOnce(recipe, factor, `recipe:${recipe.id}`);
+      // Bug hunt 2026-12-03: the list lines are this meal's (plan:<entry id>), not the recipe's, so the same recipe on
+      // another day or week adds its groceries again; this meal again adds nothing (core plan/weekToList.ts).
+      const meal = entry ?? planEntry(newId(), day, 'RECIPE', recipe.title, { recipeId: recipe.id, course: slot });
+      const [from, to] = WeekToList.aroundDays(today, day, day);
+      const onList = WeekToList.onList(data.grocery.all(), meal, data.plan.range(from, to));
+      const added = !onList && data.grocery.addRecipeOnce(recipe, factor, planListSource(meal.id));
       message += added ? ', and to your grocery list.' : '. Its ingredients are already on your list.';
     }
     onDone(message);
@@ -80,7 +101,7 @@ export function AddToDay({
       onSlot={setSlot}
       note={taken.length > 0 ? `Replaces ${taken.map((e) => e.title).join(', ')}` : null}
       confirm={loading ? 'Loading…' : 'Add'}
-      onConfirm={add}
+      onConfirm={() => void add()}
       onCancel={() => onDone(null)}
     >
       <View style={styles.row}>
@@ -95,9 +116,12 @@ export function AddToDay({
  * picked, or null for Cancel; the caller moves it (PlanRepository.move) so it can offer Undo. */
 export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry: PlanEntry; onDone: (to: { day: number; slot: MealSlot } | null) => void }) {
   const today = LocalDate.now().toEpochDay();
-  const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(today, today + PICK_DAYS - 1, cb), [], [data, today]);
-  const [day, setDay] = useState(entry.epochDay >= today && entry.epochDay < today + PICK_DAYS ? entry.epochDay : today);
-  const [slot, setSlot] = useState<MealSlot>(PlanEntryMenu.slotOf(entry));
+  // Bug hunt 2026-12-03: open on the meal's own day (selected and scrolled into view) and meal, not on Today; a meal
+  // before today or more than two weeks ahead stretches the strip (core PlanEntryMenu.moveStart).
+  const [start] = useState(() => PlanEntryMenu.moveStart(entry, today, PICK_DAYS));
+  const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(start.first, start.first + start.count - 1, cb), [], [data, start]);
+  const [day, setDay] = useState(start.day);
+  const [slot, setSlot] = useState<MealSlot>(start.slot);
   const there = entries.filter((e) => e.id !== entry.id && e.epochDay === day && (e.course ?? 'DINNER') === slot);
   const unchanged = day === entry.epochDay && slot === PlanEntryMenu.slotOf(entry);
   return (
@@ -106,6 +130,8 @@ export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry:
       subtitle={entry.title}
       entries={entries}
       today={today}
+      first={start.first}
+      count={start.count}
       day={day}
       slot={slot}
       onDay={setDay}
@@ -118,12 +144,15 @@ export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry:
   );
 }
 
-/** The two weeks of days (each with the first letter of every meal it holds), the meal chips, a note, and the buttons. */
+/** The two weeks of days (each with the first letter of every meal it holds), the meal chips, a note, and the buttons.
+ * The day picked starts in view. */
 function DaySlotPicker({
   title,
   subtitle,
   entries,
   today,
+  first = today,
+  count = PICK_DAYS,
   day,
   slot,
   onDay,
@@ -138,6 +167,9 @@ function DaySlotPicker({
   subtitle?: string;
   entries: readonly PlanEntry[];
   today: number;
+  /** The strip's first day and how many it shows (Add to a day: today and the 13 after). */
+  first?: number;
+  count?: number;
   day: number;
   slot: MealSlot;
   onDay: (d: number) => void;
@@ -149,14 +181,18 @@ function DaySlotPicker({
   children?: ReactNode;
 }) {
   const t = useTheme();
+  // Scrolled once so the day picked at the start shows (a little of the day before it too), whatever its width.
+  const strip = useRef<ScrollViewInstance>(null);
+  const scrolled = useRef(false);
+  const [startDay] = useState(day);
   return (
     <View style={[styles.panel, { backgroundColor: t.surfaceContainerLow }]}>
       <View style={{ gap: 2 }}>
         <Text style={[styles.title, { color: t.onSurface }]} accessibilityRole="header">{title}</Text>
         {subtitle !== undefined && <Text style={{ color: t.onSurfaceVariant }} numberOfLines={2}>{subtitle}</Text>}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
-        {Array.from({ length: PICK_DAYS }, (_, i) => today + i).map((d) => {
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
+        {Array.from({ length: count }, (_, i) => first + i).map((d) => {
           const selected = d === day;
           const letters = MEAL_SLOTS.filter((s) => entries.some((e) => e.epochDay === d && (e.course ?? 'DINNER') === s))
             .map((s) => s[0])
@@ -168,6 +204,15 @@ function DaySlotPicker({
               accessibilityRole="button"
               accessibilityLabel={planDayLabel(d, today)}
               accessibilityState={{ selected }}
+              onLayout={
+                d === startDay
+                  ? (e) => {
+                      if (scrolled.current) return;
+                      scrolled.current = true;
+                      strip.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - space.xl), animated: false });
+                    }
+                  : undefined
+              }
               style={[styles.day, { backgroundColor: selected ? t.primary : t.surface, borderColor: t.outlineVariant }]}
             >
               <Text style={{ color: selected ? t.onPrimary : t.onSurface, fontWeight: '600' }}>{planDayLabel(d, today).split(',')[0]}</Text>

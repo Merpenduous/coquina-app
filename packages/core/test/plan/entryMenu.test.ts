@@ -117,3 +117,20 @@ test("the family's shared plan: Remove and Undo go to the family's plan", () => 
   expect(new Set(paths)).toEqual(new Set([paths[0]]));
   expect(paths[0]).toContain('fam1');
 });
+
+// Bug hunt 2026-12-03 (verify p2, new issue 2): Move to another day opened on Today with the meal's day off screen.
+test("Move to another day opens on the meal's own day and meal", () => {
+  const today = 20000;
+  // Thursday dinner, a week ahead: within the two weeks Add to a day offers.
+  expect(PlanEntryMenu.moveStart({ epochDay: today + 7, course: 'DINNER' }, today, 14)).toEqual({ first: today, count: 14, day: today + 7, slot: 'DINNER' });
+  // No meal set: Dinner, as the Plan tab shows it.
+  expect(PlanEntryMenu.moveStart({ epochDay: today + 1, course: null }, today, 14).slot).toBe('DINNER');
+  expect(PlanEntryMenu.moveStart({ epochDay: today, course: 'LUNCH' }, today, 14)).toEqual({ first: today, count: 14, day: today, slot: 'LUNCH' });
+  // Before today (last Monday's): the strip starts there, so the meal's day is in it.
+  expect(PlanEntryMenu.moveStart({ epochDay: today - 3, course: 'SNACK' }, today, 14)).toEqual({ first: today - 3, count: 17, day: today - 3, slot: 'SNACK' });
+  // Further ahead than two weeks: the strip runs on to a week past it.
+  const far = PlanEntryMenu.moveStart({ epochDay: today + 30, course: 'BREAKFAST' }, today, 14);
+  expect(far).toEqual({ first: today, count: 37, day: today + 30, slot: 'BREAKFAST' });
+  expect(far.day).toBeGreaterThanOrEqual(far.first);
+  expect(far.day).toBeLessThan(far.first + far.count);
+});

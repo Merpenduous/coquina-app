@@ -5,13 +5,13 @@
 // grocery list - that happens from meal plan". It went through a chef's hat (beside
 // Feedback, then white with red lines) before Todd settled on "a plus sign (red background, white plus)" "above the
 // ladle". What happened shows for a few seconds just above the buttons.
-import { type DataContainer, type MealSlot, type Recipe } from '@coquina/core';
+import { type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { Text } from '../typography';
 import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
-import { AddToDay, AddToDaySheet } from './AddToDay';
+import { AddToDay, AddToDaySheet, type PlanOnDay } from './AddToDay';
 import { RecipeTags } from './RecipeTags';
 import { PickMenu } from '../faces';
 import type { CopyTo } from './CopyTo';
@@ -50,7 +50,7 @@ export function RecipeActions({
   /** A family box or group recipe (Todd 2026-12-01): Add to a day goes through plan when given (it shares the recipe
    * so it opens from the plan); the heart is your own mark on it (toggleFavorite); Add tags is left out (tags change
    * with Edit); menu rows are added. */
-  shared?: { plan?: (recipe: Recipe, day: number, slot: MealSlot) => void; menu: readonly MenuItem[]; toggleFavorite: () => void } | null;
+  shared?: { plan?: PlanOnDay; menu: readonly MenuItem[]; toggleFavorite: () => void } | null;
   data: DataContainer;
   recipe: Recipe;
   factor: number;

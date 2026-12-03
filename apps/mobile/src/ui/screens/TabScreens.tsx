@@ -149,10 +149,12 @@ export function PlanScreen({
     }
   };
   // Each planned meal goes on the list once, a recipe added with "Also add to grocery list" included, and the line says
-  // what happened (core plan/weekToList.ts; bug hunt 2026-12-02).
+  // what happened (core plan/weekToList.ts; bug hunt 2026-12-02). Once per meal, not per recipe (2026-12-03): the same
+  // recipe in another week adds its groceries again. The plan around today places an older list's recipe tags.
   const addAll = async (): Promise<void> => {
     const before = data.grocery.all();
-    for (const e of WeekToList.toAdd(before, entries)) {
+    const [from, to] = WeekToList.aroundDays(today, weekStart, weekStart + 6);
+    for (const e of WeekToList.toAdd(before, entries, data.plan.range(from, to))) {
       if (e.recipeId === null) continue;
       // A family member's Sounds good planned here is the family's snapshot, not a recipe in My box; a recipe moved
       // into a box is read from there.

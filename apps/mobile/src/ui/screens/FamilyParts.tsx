@@ -357,9 +357,7 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
         (o) => (o === 'updated' ? `Simplified steps saved to ${boxName}.` : "Simplified steps sent to the family's owner for approval."),
         () => `Simplified here, but they couldn't be saved to ${boxName}.`,
       ),
-    plan: (recipe, day, slot) => {
-      if (family !== undefined) void family.planRecipe(recipe, day, slot, tidy);
-    },
+    plan: (recipe, day, slot) => (family !== undefined ? family.planRecipe(recipe, day, slot, tidy) : null),
     edit: () => onEdit?.(r),
     remove,
     menu,
