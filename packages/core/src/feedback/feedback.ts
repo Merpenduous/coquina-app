@@ -43,7 +43,7 @@ export const FeedbackMessages = {
   EMPTY: 'Tell us a little about it first.',
   TOO_LONG: `That's over ${FeedbackLimits.MESSAGE_MAX} characters. Please shorten it a little.`,
   THANKS: 'Thanks, sent',
-  NOT_CONFIGURED: "Feedback can't be sent from this copy of the app yet. Nothing was lost: please email todd@bluegrass.digital instead.",
+  NOT_CONFIGURED: "Feedback can't be sent from this copy of the app yet. Nothing was lost: please email app.support@coquina.cooking instead.",
   FAILED: "That didn't go through. Please try again in a minute.",
 } as const;
 

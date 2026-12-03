@@ -118,7 +118,7 @@ describe('CloudContracts', () => {
       expect(m.startsWith('Your account was NOT deleted')).toBe(true);
     }
     expect(AccountDeletionMessages.OFFLINE).toContain('no internet connection');
-    expect(AccountDeletionMessages.NOT_READY).toContain('todd@bluegrass.digital');
+    expect(AccountDeletionMessages.NOT_READY).toContain('app.support@coquina.cooking');
   });
 });
 
