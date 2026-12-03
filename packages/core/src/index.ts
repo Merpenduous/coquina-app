@@ -68,6 +68,7 @@ export * from './cooking/voicePack';
 export * from './cooking/handsFree';
 export * from './cooking/naturalVoice';
 export * from './cooking/timers';
+export * from './cooking/exactAlarms';
 export * from './cooking/rateLater';
 export * from './notify/notifications';
 export * from './notify/familyNotify';

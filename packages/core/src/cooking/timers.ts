@@ -354,6 +354,19 @@ export class TimerManager {
     this.book.remove(id);
   }
 
+  /** Sets every running timer's alarm again (same id: it replaces the old one). Used when the phone starts allowing
+   * exact alarms (Alarms & reminders turned on): alarms set before then were inexact and could ring a couple of minutes
+   * late; set again, they are exact. Finished timers are left alone. Returns how many were set. */
+  rearmRunning(now: number = Date.now()): number {
+    let n = 0;
+    for (const t of this.book.timers.value) {
+      if (KitchenTimers.isFinished(t, now)) continue;
+      this.alarms.schedule(t.id, t.label, t.endsAtMillis);
+      n++;
+    }
+    return n;
+  }
+
   /** Every timer and alarm (account deletion / phone wipe). */
   cancelAll(): void {
     for (const t of this.book.timers.value) this.alarms.cancel(t.id);

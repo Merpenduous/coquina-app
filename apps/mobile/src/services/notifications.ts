@@ -30,6 +30,10 @@ export const timers: TimerManager =
 
 export const mealTrainReminders: MealTrainReminders = notifyPort === null ? new InProcessMealTrainReminders() : new ChannelMealTrainReminders(notifications);
 
+/** This build can open Android's "Alarms & reminders" screen for Coquina (CoquinaNotify openExactAlarmSettings, in
+ * every store build with the module, 1013 included). */
+export const canOpenExactAlarmSettings: boolean = notifyPort !== null;
+
 export const notificationPermission: NotificationPermission = notifyPort === null ? NoNotificationPermission : new ChannelNotificationPermission(notifications);
 
 /** "How was it?" half an hour after a cook: the list in files/rate-later.json, the notification through the same
@@ -41,10 +45,13 @@ export const rateLater = new RateLater(expoFiles, RateLater.pathIn(phonePaths().
 
 let started = false;
 
-/** App start: ask the phone now, again whenever the app comes back to the front, and take its timer alarms. */
+/** App start: ask the phone now, again whenever the app comes back to the front, and take its timer alarms. When a
+ * refresh finds exact alarms newly allowed (Alarms & reminders turned on, launch audit S1), the running timers are set
+ * again, so they ring on time instead of up to a couple of minutes late. */
 export function startNotifications(): void {
   if (started) return;
   started = true;
+  notifications.onExactAllowed(() => void timers.rearmRunning());
   void notifications.refresh();
   AppState.addEventListener('change', (s) => {
     if (s === 'active') void notifications.refresh();
