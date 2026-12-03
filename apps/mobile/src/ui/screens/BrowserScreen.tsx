@@ -4,10 +4,15 @@
 // floating "Add to recipe box" button that lights up when the page carries schema.org Recipe data. Tapping it imports
 // the page already loaded (no second fetch), then the usual Check screen, then "Saved" with Open recipe / Keep browsing.
 //
-// Pop-ups: nothing is injected into pages but the one read-only script. setSupportMultipleWindows is off, so a
+// Pop-ups: nothing is injected into pages but the one read-only script (and, rarely, a plain page change: goInstead). setSupportMultipleWindows is off, so a
 // target=_blank link loads in this view and a script's window.open is dropped (as webview_flutter on Android).
-import { BrowserText, READ_PAGE_SCRIPT, addressToUrl, navigationFor, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
-import { useRef, useState, type ComponentType, type RefAttributes } from 'react';
+//
+// Recipe sites only (Todd 2026-12-03, so the App Store's "Unrestricted web access" answer is No): every page this
+// browser is asked to open goes through core browserStep. A listed recipe site (core importer/recipeSites.ts) or a
+// SafeSearch Google search loads here; any other site goes to the phone's browser and this view stays where it was.
+// Searches are Google with safe=active, put back on if a page drops it. A line under the address bar says so.
+import { BrowserText, READ_PAGE_SCRIPT, browserOpen, browserStep, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
+import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview';
@@ -23,6 +28,7 @@ interface WebHandle {
   goBack(): void;
   goForward(): void;
   reload(): void;
+  stopLoading(): void;
   injectJavaScript(script: string): void;
 }
 
@@ -68,9 +74,17 @@ export function BrowserScreen({
   // Its own bottom bar (back, forward, Add): the shell's tab bar steps aside.
   useImmersive('browser');
   const web = useRef<WebHandle>(null);
-  const first = initialUrl === null ? null : addressToUrl(initialUrl);
+  // The link typed on Import a recipe: a recipe site or a search opens here; another site opens in the phone's browser
+  // (below) and this view starts empty.
+  const opening = initialUrl === null ? null : browserOpen(initialUrl);
+  const first = opening === null ? null : opening.step.kind === 'load' ? opening.url : opening.step.kind === 'loadInstead' ? opening.step.url : null;
   const [source, setSource] = useState<string | null>(first);
   const [address, setAddress] = useState(first ?? '');
+  useEffect(() => {
+    if (opening !== null && opening.step.kind === 'outside') openOutside(opening.step.url);
+    // Once, for the link the browser was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -91,12 +105,31 @@ export function BrowserScreen({
     else onClose();
   };
 
-  const submit = (): void => {
-    const u = addressToUrl(address);
-    if (u === null) return;
-    setEditing(false);
+  /** Loads [u] here: a new address, or a reload when it is the one already asked for. */
+  const show = (u: string): void => {
     if (source === u) web.current?.reload();
     setSource(u);
+  };
+
+  /** Opens [u] here in place of the page asked for (SafeSearch put back on, a Google result link unwrapped). */
+  const goInstead = (u: string): void => {
+    // A new address loads by itself; the same one again needs the page told to go there (the only other script this
+    // browser runs, and it only navigates).
+    if (source !== u) setSource(u);
+    else web.current?.injectJavaScript(`window.location.assign(${JSON.stringify(u)}); true;`);
+  };
+
+  const submit = (): void => {
+    const o = browserOpen(address);
+    if (o === null) return;
+    setEditing(false);
+    if (o.step.kind === 'load') show(o.url);
+    else if (o.step.kind === 'loadInstead') show(o.step.url);
+    else if (o.step.kind === 'outside') {
+      // Not a recipe site: the phone's browser shows it; the bar goes back to the page still showing here.
+      openOutside(o.step.url);
+      setAddress(url ?? '');
+    }
   };
 
   const onNav = (n: Pick<WebViewNavigation, 'url' | 'canGoBack' | 'canGoForward'>): void => {
@@ -181,6 +214,14 @@ export function BrowserScreen({
           <Icon name="refresh_rounded" size={24} color={source !== null ? t.onSurface : t.outlineVariant} />
         </Pressable>
       </View>
+      {/* One sentence a piece, so a narrow phone breaks the line between them, not before the last word. */}
+      <View style={styles.note} accessible accessibilityLabel={BrowserText.sitesNote}>
+        {BrowserText.sitesNote.replace('. ', '.\n').split('\n').map((part) => (
+          <Text key={part} style={{ color: t.onSurfaceVariant, fontSize: 12, textAlign: 'center' }}>
+            {part}{' '}
+          </Text>
+        ))}
+      </View>
       <View style={{ height: 3, backgroundColor: 'transparent' }}>
         {loading && <View style={{ height: 3, width: `${Math.max(progress, 0.05) * 100}%`, backgroundColor: t.primary }} />}
       </View>
@@ -197,14 +238,25 @@ export function BrowserScreen({
             setSupportMultipleWindows={false}
             originWhitelist={['http://*', 'https://*', 'about:*']}
             onShouldStartLoadWithRequest={(r) => {
-              const n = navigationFor(r.url);
-              if (n === 'openOutside') {
-                if (r.isTopFrame !== false) void Linking.openURL(r.url).catch(() => {});
-                return false;
-              }
-              return n === 'allow';
+              const top = r.isTopFrame !== false;
+              const step = browserStep(r.url, top);
+              if (step.kind === 'load') return true;
+              if (step.kind === 'loadInstead') goInstead(step.url);
+              else if (step.kind === 'outside' && top) openOutside(step.url);
+              return false;
             }}
             onLoadStart={(e) => {
+              // The safety net: a whole page that got past the check above (on Android a form's POST does not ask)
+              // is stopped and goes to the phone's browser, so this view only ever shows recipe sites.
+              const step = browserStep(e.nativeEvent.url, true);
+              if (step.kind !== 'load') {
+                web.current?.stopLoading();
+                if (step.kind === 'outside') openOutside(step.url);
+                if (step.kind === 'loadInstead') goInstead(step.url);
+                else if (e.nativeEvent.canGoBack) web.current?.goBack();
+                else setSource(null);
+                return;
+              }
               page.current++;
               html.current = null;
               setHasRecipe(false);
@@ -297,8 +349,14 @@ export function BrowserScreen({
   );
 }
 
+/** A page that is not on a recipe site: the phone's browser (or, for tel: and mailto:, its phone and email apps). */
+function openOutside(u: string): void {
+  void Linking.openURL(u).catch(() => {});
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  note: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', paddingHorizontal: space.md, paddingBottom: 4 },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, gap: 2 },
   icon: { padding: space.sm },
   input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, fontSize: 15 },

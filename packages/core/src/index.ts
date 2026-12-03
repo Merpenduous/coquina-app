@@ -150,6 +150,7 @@ export * from './sync/addedByFallback';
 export * from './data/syncSeen';
 export * from './add/recipeEditor';
 export * from './add/browserLogic';
+export * from './importer/recipeSites';
 export * from './importer/httpUrl';
 export * from './importer/charsets';
 export * from './importer/jsoup';
