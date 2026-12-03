@@ -9,7 +9,7 @@ import type { GroceryStorePreference } from '../cloud/cloudContracts';
 import type { Closeable } from '../cooktogether/cookTogether';
 import type { DataContainer } from '../data/dataContainer';
 import { FileText, type FilePort } from '../data/filePort';
-import { withLevel } from '../data/repositories';
+import { withLevel, type PantryRepository } from '../data/repositories';
 import { addContainer } from '../pantry/containers';
 import { groceryDetailLine } from '../pantry/brand';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
@@ -282,6 +282,18 @@ export interface PantryRestock {
   readonly before: PantryItem | null;
 }
 
+/** The pantry a restock writes: the person's own (PantryRepository) or a family's (FamilyPantryRepository). */
+export type RestockPantry = Pick<PantryRepository, 'all' | 'upsert' | 'delete'>;
+
+/**
+ * Todd (2026-12-03): "groceries bought from family list go to family pantry". The pantry a check-off on the list at
+ * [familyId] fills (the list's own place, as its "at home" check): the family's pantry for the family list (that
+ * family's, even if empty: the check-off is what fills it), the person's own for theirs. Friend Groups have no list.
+ */
+export function listPantry(data: Pick<DataContainer, 'pantry' | 'familyPantry'>, familyId: string | null): RestockPantry {
+  return familyId === null ? data.pantry : data.familyPantry.forFamily(familyId);
+}
+
 /** Flutter pantry_controller pantryDuplicateOf: the pantry row that is the same thing as name (Tidy pantry's merge). */
 export function pantryDuplicateOf(pantry: readonly PantryItem[], name: string, category: PantryItem['category'], exceptId?: string): PantryItem | null {
   const clean = kotlinTrim(name);
@@ -294,8 +306,9 @@ export function pantryDuplicateOf(pantry: readonly PantryItem[], name: string, c
   return null;
 }
 
-/** Todd's change (1.0.44): bought = full in the pantry. Fills (or adds) the pantry item for item. */
-export function restockFromGrocery(data: DataContainer, item: GroceryItem): PantryRestock | null {
+/** Todd's change (1.0.44): bought = full in the pantry. Fills (or adds) the pantry item for item, in data.pantry (the
+ * List passes the pantry of the list's place: listPantry). */
+export function restockFromGrocery(data: { readonly pantry: RestockPantry }, item: GroceryItem): PantryRestock | null {
   const name = item.name.trim();
   if (name === '') return null;
   const pantry = data.pantry.all();
@@ -315,7 +328,7 @@ export function restockFromGrocery(data: DataContainer, item: GroceryItem): Pant
   return { id, before: null };
 }
 
-export function undoRestock(data: DataContainer, r: PantryRestock): void {
+export function undoRestock(data: { readonly pantry: RestockPantry }, r: PantryRestock): void {
   if (r.before === null) data.pantry.delete(r.id);
   else data.pantry.upsert([r.before]);
 }
@@ -375,8 +388,9 @@ export class GroceryController {
   private collapsed: ReadonlySet<AisleCategory> = new Set();
   private selected: ReadonlySet<string> = new Set();
   private disposed = false;
-  /** What each check-off this session did to the pantry (by grocery item id), for the check-back. */
-  private readonly restocked = new Map<string, PantryRestock>();
+  /** What each check-off this session did to the pantry (by grocery item id), and in whose pantry (null = the
+   * person's own, else the family id), for the check-back: it undoes in that same pantry. */
+  private readonly restocked = new Map<string, { readonly r: PantryRestock; readonly familyId: string | null }>();
 
   constructor(
     private readonly data: DataContainer,
@@ -582,16 +596,19 @@ export class GroceryController {
     const s = this.book.find(item.store) ?? this.book.find(this.view);
     if (checked && s !== null && this.view !== null) this.stores.update((b) => b.checkedOff(s, item, this.now()));
     this.run(() => this.data.grocery.setChecked(item.id, checked));
-    // Todd's change (1.0.44): bought = full in the pantry; checking it back on puts the pantry back.
+    // Todd's change (1.0.44): bought = full in the pantry; checking it back on puts the pantry back. Todd (2026-12-03):
+    // "groceries bought from family list go to family pantry": the pantry of the list's place (listPantry), the
+    // person's own for theirs; the check-back undoes in the pantry the check-off filled. Shopping mode is the same List.
     this.run(() => {
       if (checked) {
-        const r = restockFromGrocery(this.data, item);
-        if (r !== null) this.restocked.set(item.id, r);
+        const familyId = this.data.familyRoute.active.value;
+        const r = restockFromGrocery({ pantry: listPantry(this.data, familyId) }, item);
+        if (r !== null) this.restocked.set(item.id, { r, familyId });
       } else {
-        const r = this.restocked.get(item.id);
-        if (r !== undefined) {
+        const done = this.restocked.get(item.id);
+        if (done !== undefined) {
           this.restocked.delete(item.id);
-          undoRestock(this.data, r);
+          undoRestock({ pantry: listPantry(this.data, done.familyId) }, done.r);
         }
       }
     });
