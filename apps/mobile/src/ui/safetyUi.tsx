@@ -7,6 +7,7 @@ import {
   ReportReasons,
   SafetyProblem,
   SafetyText,
+  siteUrl,
   type AccountAgreements,
   type ContentReport,
   type ReportReason,
@@ -19,7 +20,8 @@ import { Button } from './components';
 import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
 
-const TERMS_URL = 'https://recipe-14bb2.web.app/terms';
+// The public website's terms (core misc/siteHosts.ts: coquina.cooking since 2026-12-03; Settings > About links the same page).
+const TERMS_URL = siteUrl('/terms');
 
 const toast = (m: string): void => ToastAndroid.show(m, ToastAndroid.LONG);
 

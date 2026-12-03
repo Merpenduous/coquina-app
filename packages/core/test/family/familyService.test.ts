@@ -53,6 +53,7 @@ test('an opened family invite link waits for the app; a group link is left for t
   expect(family.consumeCode()).toBe('ABCD2345');
   expect(family.pendingCode.value).toBeNull();
   expect(family.offerLink('coquina://join/ABCD2345')).toBe(false);
+  expect(FamilyLinks.codeFrom('https://coquina.cooking/family/ABCD2345')).toBe('ABCD2345');
   expect(FamilyLinks.codeFrom('https://recipe-14bb2.web.app/family/ABCD2345')).toBe('ABCD2345');
   expect(FamilyLinks.codeFrom('https://coquina.classical.coffee/family/abcd-2345?x=1')).toBe('ABCD2345');
   expect(FamilyLinks.codeFrom('coquina://family/ABCD2345/')).toBe('ABCD2345');

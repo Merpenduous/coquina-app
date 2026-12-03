@@ -56,6 +56,7 @@ test('the code box puts the hyphen in as you type', () => {
   expect(formatCodeInput('wxyz 2345')).toBe('WXYZ-2345');
   expect(formatCodeInput('WXYZ-2345X')).toBe('WXYZ-2345');
   expect(formatCodeInput('WXYZ-')).toBe('WXYZ');
+  expect(formatCodeInput('https://coquina.cooking/join/WXYZ2345')).toBe('https://coquina.cooking/join/WXYZ2345');
   expect(formatCodeInput('https://coquina.classical.coffee/join/WXYZ2345')).toBe('https://coquina.classical.coffee/join/WXYZ2345');
 });
 

@@ -15,6 +15,7 @@ import { javaMathRound, kotlinDoubleToLong, kotlinDoubleToString } from '../kotl
 import { KotlinRandom } from '../kotlin/random';
 import { JavaRegex, kotlinMatches, kotlinTake, kotlinTrim, substringBefore, trimEndChars } from '../kotlin/strings';
 import { startsWithIgnoreCase } from '../tidy/duplicates';
+import { LEGACY_SITE_ORIGINS, SITE_ORIGIN } from '../misc/siteHosts';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
 import { box, copyRecipe, MY_BOX, recipeEquals, recipeFromJson, recipeToJson, recipeToString, type Box, type Recipe } from '../model/models';
 import type { PersonalMarks } from '../family/sharedMarks';
@@ -285,8 +286,11 @@ export const inviteRotationToString = (r: InviteRotation): string =>
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const LENGTH = 8;
 const SHAPE = new RegExp(`^[${ALPHABET}]{${LENGTH}}$`);
-const LINK_BASE = 'https://coquina.classical.coffee/join/';
+// coquina.cooking since 2026-12-03 (misc/siteHosts.ts); links on the website's earlier addresses keep working.
+const LINK_BASE = `${SITE_ORIGIN}/join/`;
 const OLD_LINK_BASE = 'https://recipe-14bb2.web.app/join/';
+/** Every earlier web address of an invite link (coquina.classical.coffee, then recipe-14bb2.web.app). */
+const LEGACY_LINK_BASES: readonly string[] = LEGACY_SITE_ORIGINS.map((o) => `${o}/join/`);
 const APP_LINK_BASE = 'coquina://join/';
 
 /** Kotlin `String.filterNot { predicate(char) }`, per UTF-16 code unit. */
@@ -310,6 +314,7 @@ export const InviteCodes = {
   /** Todd's change (1.0.33): invite links point at the web app. Kotlin's `LINK_BASE` was OLD_LINK_BASE. */
   LINK_BASE,
   OLD_LINK_BASE,
+  LEGACY_LINK_BASES,
   APP_LINK_BASE,
   PLAY_URL: 'https://play.google.com/store/apps/details?id=digital.bluegrass.coquina',
 
@@ -334,18 +339,20 @@ export const InviteCodes = {
     return InviteCodes.isValidShape(cleaned) ? cleaned : null;
   },
 
-  /** `https://coquina.classical.coffee/join/CODE`, the old web.app link, or `coquina://join/CODE` (query, slash and
-   * fragment ignored). */
+  /** `https://coquina.cooking/join/CODE`, the same link on an earlier address (coquina.classical.coffee,
+   * recipe-14bb2.web.app; http too), or `coquina://join/CODE` (query, slash and fragment ignored). */
   fromLink(link: string | null | undefined): string | null {
     if (link == null) return null;
     const s = kotlinTrim(link);
-    let rest: string;
+    let rest: string | null = null;
     if (startsWithIgnoreCase(s, APP_LINK_BASE)) rest = s.substring(APP_LINK_BASE.length);
-    else if (startsWithIgnoreCase(s, LINK_BASE)) rest = s.substring(LINK_BASE.length);
-    else if (startsWithIgnoreCase(s, LINK_BASE.replace('https://', 'http://'))) rest = s.substring(LINK_BASE.length - 1);
-    else if (startsWithIgnoreCase(s, OLD_LINK_BASE)) rest = s.substring(OLD_LINK_BASE.length);
-    else if (startsWithIgnoreCase(s, OLD_LINK_BASE.replace('https://', 'http://'))) rest = s.substring(OLD_LINK_BASE.length - 1);
-    else return null;
+    else {
+      for (const base of [LINK_BASE, ...LEGACY_LINK_BASES]) {
+        if (startsWithIgnoreCase(s, base)) { rest = s.substring(base.length); break; }
+        if (startsWithIgnoreCase(s, base.replace('https://', 'http://'))) { rest = s.substring(base.length - 1); break; }
+      }
+    }
+    if (rest === null) return null;
     const code = filterNot(trimEndChars(substringBefore(substringBefore(rest, '?'), '#'), '/').toUpperCase(), (c) => c === 0x2d);
     return InviteCodes.isValidShape(code) ? code : null;
   },

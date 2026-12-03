@@ -73,10 +73,16 @@ describe('InviteCodesTest', () => {
   });
 
   test('linkShareTextAndDisplay', () => {
-    expect(InviteCodes.link('ABCD2345')).toBe('https://coquina.classical.coffee/join/ABCD2345');
+    expect(InviteCodes.link('ABCD2345')).toBe('https://coquina.cooking/join/ABCD2345');
+    expect(InviteCodes.fromLink('https://coquina.cooking/join/abcd2345')).toBe('ABCD2345');
+    expect(InviteCodes.fromLink('http://coquina.cooking/join/abcd2345/')).toBe('ABCD2345');
+    // Links handed out before the move (2026-12-03) keep working.
     expect(InviteCodes.fromLink('https://coquina.classical.coffee/join/abcd2345')).toBe('ABCD2345');
+    expect(InviteCodes.fromLink('http://coquina.classical.coffee/join/ABCD-2345?x=1')).toBe('ABCD2345');
+    expect(InviteCodes.normalize('https://coquina.classical.coffee/join/abcd2345')).toBe('ABCD2345');
+    expect(InviteCodes.fromLink('https://coquina.cooking.example.com/join/ABCD2345')).toBeNull();
     const text = InviteCodes.shareText('Family', 'ABCD2345');
-    expect(text.includes('https://coquina.classical.coffee/join/ABCD2345')).toBe(true);
+    expect(text.includes('https://coquina.cooking/join/ABCD2345')).toBe(true);
     expect(InviteCodes.display('ABCD2345')).toBe('ABCD 2345');
     expect(InviteCodes.normalize(InviteCodes.display('ABCD2345'))).toBe('ABCD2345');
   });
@@ -192,13 +198,14 @@ describe('dartOnly_inviteContract', () => {
     expect(InviteCodes.LENGTH).toBe(8);
     expect(InviteCodes.EXPIRY_DAYS).toBe(30);
     expect(InviteCodes.EXPIRY_MILLIS).toBe(2592000000);
-    expect(InviteCodes.LINK_BASE).toBe('https://coquina.classical.coffee/join/');
+    expect(InviteCodes.LINK_BASE).toBe('https://coquina.cooking/join/');
     expect(InviteCodes.OLD_LINK_BASE).toBe('https://recipe-14bb2.web.app/join/');
+    expect(InviteCodes.LEGACY_LINK_BASES).toEqual(['https://coquina.classical.coffee/join/', 'https://recipe-14bb2.web.app/join/']);
     expect(InviteCodes.APP_LINK_BASE).toBe('coquina://join/');
     expect(InviteCodes.PLAY_URL).toBe('https://play.google.com/store/apps/details?id=digital.bluegrass.coquina');
     expect(GroupNames.MAX).toBe(40);
     expect(InviteCodes.shareText('Family', 'ABCD2345')).toBe(
-      'Join "Family" on Coquina, our shared recipe box: https://coquina.classical.coffee/join/ABCD2345\n' +
+      'Join "Family" on Coquina, our shared recipe box: https://coquina.cooking/join/ABCD2345\n' +
         'No link? Open Coquina > Groups > Join with a code, and type ABCD2345',
     );
   });

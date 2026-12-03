@@ -6,10 +6,10 @@ describe('About links', () => {
   test('the four rows, in the Flutter order, on the public site', () => {
     const rows = aboutLinks({ signedIn: true, version: 'Coquina 2.0.0 (1013) · built in' });
     expect(rows.map((r) => r.label)).toEqual(['Privacy policy', 'Terms of Use', 'Delete my account', 'Contact support']);
-    expect(ABOUT_SITE).toBe('https://coquina.classical.coffee');
-    expect(rows[0]!.href).toBe('https://coquina.classical.coffee/privacy');
-    expect(rows[1]!.href).toBe('https://coquina.classical.coffee/terms');
-    expect(rows[2]!.href).toBe('https://coquina.classical.coffee/delete-account');
+    expect(ABOUT_SITE).toBe('https://coquina.cooking');
+    expect(rows[0]!.href).toBe('https://coquina.cooking/privacy');
+    expect(rows[1]!.href).toBe('https://coquina.cooking/terms');
+    expect(rows[2]!.href).toBe('https://coquina.cooking/delete-account');
     expect(rows[3]!.href.startsWith(`mailto:${SUPPORT_EMAIL}?`)).toBe(true);
     expect(AboutUrls.deleteAccount).toBe(rows[2]!.href);
   });
@@ -18,7 +18,9 @@ describe('About links', () => {
     const inRow = aboutLinks({ signedIn: true }).find((r) => r.id === 'delete')!;
     const outRow = aboutLinks({ signedIn: false }).find((r) => r.id === 'delete')!;
     expect(inRow.inApp).toBe(true);
-    expect(inRow.detail).toContain('coquina.classical.coffee/delete-account');
+    expect(inRow.detail).toContain('coquina.cooking/delete-account');
+    expect(outRow.detail).toContain('coquina.cooking/delete-account');
+    expect(`${inRow.detail} ${outRow.detail}`).not.toContain('classical.coffee');
     expect(outRow.inApp).toBe(false);
     expect(outRow.href).toBe(AboutUrls.deleteAccount);
     // Every other row opens outside the app.

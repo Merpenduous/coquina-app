@@ -5,6 +5,7 @@
 // callables in Claude/firebase/functions/families.js.
 import type { Closeable } from '../cooktogether/cookTogether';
 import { InviteCodes } from '../groups/groups';
+import { LEGACY_SITE_ORIGINS, SITE_ORIGIN } from '../misc/siteHosts';
 import { kotlinIsBlank } from '../kotlin/strings';
 import { recipe, type Recipe } from '../model/models';
 import { step } from '../model/units';
@@ -158,18 +159,21 @@ export const EmailInviteText = {
   },
 } as const;
 
-/** Links that open a family invite: https://coquina.classical.coffee/family/CODE, the old web.app one, or
- * coquina://family/CODE. */
+/** Links that open a family invite: https://coquina.cooking/family/CODE, the same link on an earlier address
+ * (coquina.classical.coffee, recipe-14bb2.web.app), or coquina://family/CODE. */
 export const FamilyLinks = {
-  /** Todd's change (1.0.33): what familyInvite hands out now; OLD_LINK_BASE links keep working. */
-  LINK_BASE: 'https://coquina.classical.coffee/family/',
+  /** Todd's change (1.0.33): what familyInvite hands out now (coquina.cooking since 2026-12-03, misc/siteHosts.ts);
+   * links on the earlier addresses keep working. */
+  LINK_BASE: `${SITE_ORIGIN}/family/`,
   OLD_LINK_BASE: 'https://recipe-14bb2.web.app/family/',
+  /** Every earlier web address of a family invite link (coquina.classical.coffee, then recipe-14bb2.web.app). */
+  LEGACY_LINK_BASES: LEGACY_SITE_ORIGINS.map((o) => `${o}/family/`) as readonly string[],
   APP_LINK_BASE: 'coquina://family/',
   /** The code inside a family invite link, or null when link is not one. */
   codeFrom(link: string | null | undefined): string | null {
     if (link == null) return null;
     const t = link.trim();
-    for (const base of [FamilyLinks.LINK_BASE, FamilyLinks.OLD_LINK_BASE, FamilyLinks.APP_LINK_BASE]) {
+    for (const base of [FamilyLinks.LINK_BASE, ...FamilyLinks.LEGACY_LINK_BASES, FamilyLinks.APP_LINK_BASE]) {
       if (t.toLowerCase().startsWith(base)) {
         let rest = t.substring(base.length);
         for (const stop of ['?', '#', '/']) {

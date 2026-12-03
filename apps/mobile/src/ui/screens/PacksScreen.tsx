@@ -1,7 +1,7 @@
 // Advanced features: the balance and the packs (Flutter features/plus/plus_screen.dart, app 1.0.13). The app is free;
 // advanced features run on actions, sold as consumable packs through the store in services/packStore.ts. The balance is
 // the server's (getQuota); the app never writes it. "See an example" shows the made-ahead demo (DemoScreen below).
-import { ACTION_PACKS, ActionCosts, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, StarterWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
+import { ACTION_PACKS, ActionCosts, COURSE_LABELS, DemoContents, DemoWords, PacksController, PacksUi, PackWords, SITE_ORIGIN, StarterWords, demoCleanUpRows, type AuthService, type DemoContent, type PacksUiState } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../typography';
@@ -12,7 +12,8 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 
 export const ADVANCED_TITLE = 'Advanced features';
-const SITE = 'https://recipe-14bb2.web.app';
+// The public website (core misc/siteHosts.ts: coquina.cooking since 2026-12-03), where Settings > About links too.
+const SITE = SITE_ORIGIN;
 
 /** What one action buys (functions/config.js ACTION_COSTS). AI economics review (2026-12-02): Adapt, Snap and Organize at
  * the server's current price (getQuota `costs`: Adapt is 2 actions while it runs on Opus, 1 on Sonnet). */

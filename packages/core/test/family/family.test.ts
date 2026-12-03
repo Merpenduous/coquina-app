@@ -31,7 +31,11 @@ describe('family', () => {
     expect(FamilySync.syncs(true)).toBe(true);
   });
 
-  test('family invite links: both web addresses and the app link', () => {
+  test('family invite links: the web address, its earlier ones, and the app link', () => {
+    expect(FamilyLinks.LINK_BASE).toBe('https://coquina.cooking/family/');
+    expect(FamilyLinks.codeFrom('https://coquina.cooking/family/ABCD2345')).toBe('ABCD2345');
+    expect(FamilyLinks.codeFrom('HTTPS://COQUINA.COOKING/FAMILY/abcd-2345#x')).toBe('ABCD2345');
+    // Links handed out before the move (2026-12-03) keep working.
     expect(FamilyLinks.codeFrom('https://recipe-14bb2.web.app/family/ABCD2345')).toBe('ABCD2345');
     expect(FamilyLinks.codeFrom('https://coquina.classical.coffee/family/abcd-2345?x=1')).toBe('ABCD2345');
     expect(FamilyLinks.codeFrom('coquina://family/ABCD2345/')).toBe('ABCD2345');
@@ -43,9 +47,9 @@ describe('family', () => {
   });
 
   test('share text', () => {
-    expect(familyInviteShareText(familyInvite('ABCD2345', 0, 'https://coquina.classical.coffee/family/ABCD2345'), 'Clarks')).toBe(
+    expect(familyInviteShareText(familyInvite('ABCD2345', 0, 'https://coquina.cooking/family/ABCD2345'), 'Clarks')).toBe(
       'Join our family "Clarks" on Coquina: one meal plan and one grocery list for all of us. Open ' +
-        'https://coquina.classical.coffee/family/ABCD2345 on your phone, or enter the code ABCD 2345 in Coquina ' +
+        'https://coquina.cooking/family/ABCD2345 on your phone, or enter the code ABCD 2345 in Coquina ' +
         '(Settings > Family). Get Coquina: https://play.google.com/store/apps/details?id=digital.bluegrass.coquina',
     );
   });
