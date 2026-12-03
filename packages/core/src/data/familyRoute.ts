@@ -8,6 +8,7 @@
 import { GroceryLists } from '../grocery/merger';
 import { kx, KxLiteral } from '../kotlin/jsonElement';
 import type { GroceryItem } from '../model/models';
+import type { PlanEntry } from '../model/plan';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
 import { FileText, type FilePort } from './filePort';
 import { LocalSyncStore } from './localSyncStore';
@@ -108,6 +109,20 @@ export class FamilyRoute {
 
   stashOf(uid: string): FamilyStash | null {
     return this.stashes.get(uid) ?? null;
+  }
+
+  /** The person's OWN plan as it waits in the stash while the tables hold their family's (deleted rows left out); []
+   * when nothing is stashed for uid. Read only: getting today's meals ready (plan/mealPrefetch.ts) looks at it too. */
+  stashedPlan(uid: string): PlanEntry[] {
+    const stash = this.stashes.get(uid);
+    if (stash === undefined) return [];
+    const out: PlanEntry[] = [];
+    for (const r of stash.plan) {
+      if (r.deleted) continue;
+      const e = SyncMappers.decodePlan(r.id, LocalSyncStore.parseFields(r.fieldsJson));
+      if (e !== null) out.push(e);
+    }
+    return out;
   }
 
   /** Family pantry (Todd 2026-12-01): items from the person's OWN pantry go on their OWN list even while the tables

@@ -10,6 +10,10 @@
 // (familyBox photosOf, not this class). The size asked for or any larger one already here is shown without a call. A
 // server from before thumbnails, or a thumbnail not made yet, sends the original, kept as <id>.jpg and then shown for
 // every size. The default is the original, so every caller from before is unchanged.
+//
+// Another box than the one showing (2026-12-03, get today's meals ready; plan/mealPrefetch.ts): fetch and cached take
+// the box's id, so a Friend Group recipe planned for today gets its photo while the family box is on show. Asks are
+// sent one call per box and size.
 import type { FilePort } from '../data/filePort';
 import { isPhotoImage, photoSizesBelow, photoSizesFrom, PHOTO_THUMB_PX, type PhotoSize } from '../photo/photoSizes';
 import { FAMILY_PHOTOS_BATCH, type FamilyBoxRemote, type FamilyPhoto } from './familyBox';
@@ -22,6 +26,8 @@ const FID = /^[A-Za-z0-9_-]{1,128}$/;
 
 interface Ask {
   readonly fid: string;
+  /** The caller named the box (it may not be the one showing). */
+  readonly pinned: boolean;
   readonly id: string;
   readonly size: PhotoSize;
   readonly resolve: (v: string | null) => void;
@@ -47,8 +53,8 @@ export class FamilyPhotos {
     return (this.o.clock ?? (() => Date.now()))();
   }
 
-  private where(id: string): { fid: string; jpg: string; url: string; file: (s: PhotoSize) => string } | null {
-    const fid = this.familyId();
+  private where(id: string, box?: string): { fid: string; jpg: string; url: string; file: (s: PhotoSize) => string } | null {
+    const fid = box ?? this.familyId();
     if (this.dir === null || fid === null || !FID.test(fid) || !ID.test(id)) return null;
     const folder = `${this.dir}/${fid}`;
     const file = (s: PhotoSize): string => (s === 'original' ? `${folder}/${id}.jpg` : `${folder}/${id}_${PHOTO_THUMB_PX[s]}.webp`);
@@ -56,9 +62,9 @@ export class FamilyPhotos {
   }
 
   /** What to show if it is already here: a file path ([size] or larger; default the original), or a website photo's
-   * https address; else null. */
-  cached(id: string, size: PhotoSize = 'original'): string | null {
-    const w = this.where(id);
+   * https address; else null. [box]: the box it is in (default: the one showing). */
+  cached(id: string, size: PhotoSize = 'original', box?: string): string | null {
+    const w = this.where(id, box);
     if (w === null) return null;
     try {
       for (const s of photoSizesFrom(size)) {
@@ -96,11 +102,12 @@ export class FamilyPhotos {
     return null;
   }
 
-  /** The photo at [size] (default: the original), fetched if need be (once); null = show the letter tile. */
-  fetch(id: string, size: PhotoSize = 'original'): Promise<string | null> {
-    const here = this.cached(id, size);
+  /** The photo at [size] (default: the original), fetched if need be (once); null = show the letter tile. [box]: the
+   * box it is in (default: the one showing). */
+  fetch(id: string, size: PhotoSize = 'original', box?: string): Promise<string | null> {
+    const here = this.cached(id, size, box);
     if (here !== null) return Promise.resolve(here);
-    const w = this.where(id);
+    const w = this.where(id, box);
     if (w === null || this.remote()?.fetchPhotos === undefined) return Promise.resolve(null);
     const k = `${w.fid}/${id}`;
     if (this.now() < (this.notBefore.get(k) ?? 0)) return Promise.resolve(null);
@@ -108,7 +115,7 @@ export class FamilyPhotos {
     const going = this.running.get(rk);
     if (going !== undefined) return going;
     const p = new Promise<string | null>((resolve) => {
-      this.waiting.push({ fid: w.fid, id, size, resolve });
+      this.waiting.push({ fid: w.fid, pinned: box !== undefined, id, size, resolve });
       this.timer ??= setTimeout(() => void this.flush(), this.o.gatherMs ?? GATHER_MS);
     });
     this.running.set(rk, p);
@@ -121,10 +128,13 @@ export class FamilyPhotos {
     const asks = this.waiting;
     this.waiting = [];
     const remote = this.remote();
-    // One call per size (a grid asks small, the recipe page medium), FAMILY_PHOTOS_BATCH at a time.
-    const bySize = new Map<PhotoSize, Ask[]>();
-    for (const a of asks) bySize.set(a.size, [...(bySize.get(a.size) ?? []), a]);
-    for (const [size, list] of bySize) await this.ask(remote, size, list);
+    // One call per box and size (a grid asks small, the recipe page medium), FAMILY_PHOTOS_BATCH at a time.
+    const groups = new Map<string, Ask[]>();
+    for (const a of asks) {
+      const k = `${a.size}|${a.fid}`;
+      groups.set(k, [...(groups.get(k) ?? []), a]);
+    }
+    for (const list of groups.values()) await this.ask(remote, list[0]!.size, list);
   }
 
   private async ask(remote: FamilyBoxRemote | null, size: PhotoSize, asks: readonly Ask[]): Promise<void> {
@@ -148,16 +158,17 @@ export class FamilyPhotos {
           continue;
         }
         const photo = got[a.id];
-        const kept = photo === undefined ? null : this.keep(fid, a.id, photo);
+        const kept = photo === undefined ? null : this.keep(fid, a.id, photo, a.pinned);
         if (kept === null) this.notBefore.set(k, this.now() + (photo === undefined ? NONE_WAIT : RETRY_WAIT));
         a.resolve(kept);
       }
     }
   }
 
-  private keep(fid: string, id: string, photo: FamilyPhoto): string | null {
-    if (this.familyId() !== fid) return null;
-    const w = this.where(id);
+  private keep(fid: string, id: string, photo: FamilyPhoto, pinned: boolean): string | null {
+    // The box showing changed meanwhile (asked for the one showing): not kept. A box named by the caller is kept.
+    if (!pinned && this.familyId() !== fid) return null;
+    const w = this.where(id, fid);
     if (w === null) return null;
     if ('url' in photo) {
       if (!/^https:\/\//i.test(photo.url)) return null;

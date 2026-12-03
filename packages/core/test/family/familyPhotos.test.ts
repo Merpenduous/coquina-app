@@ -133,3 +133,22 @@ test('asks for different sizes made together go in separate calls', async () => 
   await Promise.all([p.fetch(id(1), 'small'), p.fetch(id(2), 'medium'), p.fetch(id(3), 'small')]);
   expect(sizes.sort()).toEqual(['medium', 'small']);
 });
+
+test("another box than the one showing (get today's meals ready): named, kept under that box, one call per box", async () => {
+  const boxes: string[] = [];
+  const named = {
+    fetchPhotos: async (f: string, ids: readonly string[]) => {
+      boxes.push(f);
+      return Object.fromEntries(ids.map((x) => [x, { jpeg: jpeg(1), hash: 'h' }]));
+    },
+  } as unknown as FamilyBoxRemote;
+  const p = new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => named, () => fid, { clock: () => now, gatherMs: 1 });
+  const [g, f] = await Promise.all([p.fetch(id(1), 'medium', 'group1'), p.fetch(id(2), 'medium')]);
+  expect(boxes.sort()).toEqual(['fam1', 'group1']);
+  expect(g).toContain('/fp/group1/');
+  expect(f).toContain('/fp/fam1/');
+  // Shown when that box is on show (or named); not as the family box's.
+  expect(p.cached(id(1), 'medium', 'group1')).toBe(g);
+  expect(p.cached(id(1), 'medium')).toBeNull();
+  expect(new FamilyPhotos(nodeFiles, `${tmp}/fp`, () => named, () => 'group1').cached(id(1), 'medium')).toBe(g);
+});

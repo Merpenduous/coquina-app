@@ -154,6 +154,22 @@ test('the stash: deleted rows, other recipes and a missing stash are left alone'
   expect(rows[2]!.pending).toBe(false);
 });
 
+test("stashedPlan: the person's own plan read from the stash (get today's meals ready looks at it too), deleted rows left out", () => {
+  expect(data.familyRoute.stashedPlan('ann')).toEqual([]);
+  data.familyRoute.route('ann', 'f1', {
+    stash: {
+      plan: [
+        { id: 'x', fieldsJson: JSON.stringify({ id: 'x', epochDay: 7, kind: 'RECIPE', title: 'A', recipeId: 'a', course: 'LUNCH' }), deleted: false, pending: false, updatedAt: 5 },
+        { id: 'y', fieldsJson: JSON.stringify({ id: 'y', epochDay: 7, kind: 'RECIPE', title: 'B', recipeId: 'b' }), deleted: true, pending: false, updatedAt: 5 },
+        { id: 'z', fieldsJson: '{not json', deleted: false, pending: false, updatedAt: 5 },
+      ],
+      grocery: [],
+    },
+  });
+  expect(data.familyRoute.stashedPlan('ann').map((e) => [e.id, e.epochDay, e.recipeId, e.course])).toEqual([['x', 7, 'a', 'LUNCH']]);
+  expect(data.familyRoute.stashedPlan('nobody')).toEqual([]);
+});
+
 test('planBoxItemFor: the first box (family, then Friend Groups) whose recipes include the id', () => {
   const boxes = [
     { box: 'family', items: [{ key: 'a' }, { key: 'b' }] },

@@ -56,6 +56,7 @@ import { WelcomeScreen } from './src/ui/screens/WelcomeScreen';
 import { BRAND, navBarInset, ON_BRAND, shortScreen, space, useTheme } from './src/ui/theme';
 import { AboveNavBar } from './src/ui/components';
 import { noteArrival, planToday, useMealtimeOpen, type MealtimeTarget } from './src/ui/mealtime';
+import { useMealPrefetch } from './src/ui/mealPrefetch';
 import type { CookInviteFor } from './src/ui/CookInvite';
 import { askToLeave, immersiveModes, innerBack } from './src/ui/shellBar';
 
@@ -522,6 +523,12 @@ export default function App() {
     atRest: () => atRest.current,
     open: openMealtime,
   });
+  // Get today's meals ready (Todd, 2026-12-03): today's and tomorrow's planned recipes and photos kept on the phone ahead.
+  useMealPrefetch({
+    data: 'data' in opened ? opened.data : null,
+    cloud: 'data' in opened ? cloudFor(opened.data, auth) : null,
+    ready: 'data' in opened && inFirstRun === false && !hidden.has('plan'),
+  });
 
   if ('error' in opened) {
     return (
@@ -787,7 +794,7 @@ export default function App() {
       case 'Recipes':
         return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} court={cloud?.foodCourt ?? null} family={cloud?.family ?? null} blocked={cloud?.safety.blocked ?? null} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
-        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onOpenBoxRecipe={openFamilyBoxItem} />;
+        return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onOpenBoxRecipe={openFamilyBoxItem} readyOffline={cloud?.mealPrefetch.ready ?? null} />;
       case 'Pantry':
         return <PantryTab data={data} onOpenStarter={openStarter} onScan={scanPantry} familyBox={cloud?.familyBox ?? null} family={cloud?.family ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} />;
       case 'List':
