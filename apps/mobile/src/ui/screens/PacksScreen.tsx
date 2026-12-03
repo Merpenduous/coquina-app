@@ -33,15 +33,6 @@ const actionCosts = (quota: PacksUiState['quota']): readonly (readonly [string, 
   [ActionCosts.words(ActionCosts.of(quota, 'adapt')), 'Adapt a recipe to your preferences'],
 ];
 
-function balanceLine(s: PacksUiState): string {
-  const balance = s.quota?.balance ?? null;
-  if (!s.signedIn) return 'Sign in to use advanced features';
-  if (PacksUi.family(s)) return PackWords.family;
-  if (!s.quotaChecked) return 'Checking…';
-  if (balance === null) return s.quota === null ? "Couldn't check just now" : 'Not on sale yet';
-  return balance === 1 ? '1 action left' : `${balance} actions left`;
-}
-
 export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud: Cloud; onBack: () => void }) {
   const t = useTheme();
   const [message, setMessage] = useState<string | null>(null);
@@ -71,7 +62,7 @@ export function PacksScreen({ auth, cloud, onBack }: { auth: AuthService; cloud:
         <View style={[styles.balance, { backgroundColor: on ? t.primaryContainer : t.surfaceContainerLow }]}>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Your actions</Text>
           <Text style={{ color: on ? t.onPrimaryContainer : t.onSurface, fontSize: 26, fontWeight: '700' }} accessibilityLiveRegion="polite">
-            {balanceLine(s)}
+            {PacksUi.balanceLine(s)}
           </Text>
           {/* 2026-12-02: the one-time starter, said plainly: how many are free and what they cover (never "unlimited"). */}
           {!s.signedIn && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{StarterWords.offer}</Text>}

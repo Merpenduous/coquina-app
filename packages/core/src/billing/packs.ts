@@ -9,6 +9,7 @@
 import { AiQuotas, type AiQuota, type AuthService } from '../cloud/cloudContracts';
 import type { Closeable } from '../cooktogether/cookTogether';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
+import { countNoun } from '../misc/words';
 
 /** The three packs (the same product ids on both stores; functions/config.js ACTION_PACKS). */
 export interface ActionPack {
@@ -66,6 +67,9 @@ export const PackWords = {
   backup: 'Packs also turn on cloud backup.',
   /** 2026-12-02: the family allowlist's balance line. Never "unlimited" (AI economics review). */
   family: 'Covered by your family',
+  /** 2026-12-03: a family account that bought a pack (App Review buys one on the allowlisted reviewer account): the
+   * bought actions are kept for later, so the purchase shows ("Covered by your family · 75 bought actions saved for later"). */
+  familyBought: (n: number): string => `${PackWords.family} · ${countNoun(n, 'bought action')} saved for later`,
 };
 
 /**
@@ -169,6 +173,20 @@ const EMPTY: PacksUiState = { signedIn: false, quota: null, quotaChecked: false,
 
 export const PacksUi = {
   family: (s: PacksUiState): boolean => s.quota !== null && AiQuotas.family(s.quota),
+  /** Bought (pack) actions held: the balance less any one-time starter actions the server says are in it. */
+  bought: (q: AiQuota | null): number => Math.max((q?.balance ?? 0) - Math.max(q?.starterBalance ?? 0, 0), 0),
+  /** The big line under "Your actions" (the app's packs screen; the website's actionsLine says the same). */
+  balanceLine(s: PacksUiState): string {
+    const balance = s.quota?.balance ?? null;
+    if (!s.signedIn) return 'Sign in to use advanced features';
+    if (PacksUi.family(s)) {
+      const n = PacksUi.bought(s.quota);
+      return n > 0 ? PackWords.familyBought(n) : PackWords.family;
+    }
+    if (!s.quotaChecked) return 'Checking…';
+    if (balance === null) return s.quota === null ? "Couldn't check just now" : 'Not on sale yet';
+    return balance === 1 ? '1 action left' : `${balance} actions left`;
+  },
   /** Packs can be bought now: signed in, the server keeps a ledger, the store has the products. */
   canBuy: (s: PacksUiState): boolean => s.signedIn && s.quota !== null && AiQuotas.ledger(s.quota) && (s.offers?.length ?? 0) > 0,
   /** Why nothing can be bought (null when it can, or while still checking). */

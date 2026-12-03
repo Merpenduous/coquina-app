@@ -104,3 +104,53 @@ test('signingIn_refreshesTheState', async () => {
   expect(c.state.value.quota?.balance).toBe(12);
   c.dispose();
 });
+
+// 2026-12-03: a family (allowlisted) account that buys a pack, e.g. App Review's sandbox purchase on the reviewer
+// account, sees its bought actions kept; with none it stays "Covered by your family"; everyone else sees the count.
+test('balanceLine_family_showsBoughtActionsSavedForLater', () => {
+  const family = (balance: number | null, starterBalance: number | null = null): AiQuota =>
+    aiQuota(3, 900, null, true, { plusSource: 'FAMILY', balance, starterBalance });
+  const state = (q: AiQuota | null, signedIn = true) =>
+    ({ signedIn, quota: q, quotaChecked: true, offers: null, offersChecked: true, busy: null }) as const;
+  // Covered, nothing bought.
+  expect(PacksUi.balanceLine(state(family(0)))).toBe('Covered by your family');
+  expect(PacksUi.balanceLine(state(family(null)))).toBe('Covered by your family');
+  // Covered, a pack bought.
+  expect(PacksUi.balanceLine(state(family(75)))).toBe('Covered by your family · 75 bought actions saved for later');
+  expect(PacksUi.balanceLine(state(family(1)))).toBe('Covered by your family · 1 bought action saved for later');
+  expect(PacksUi.balanceLine(state(family(1240)))).toBe('Covered by your family · 1,240 bought actions saved for later');
+  // One-time starter actions the server says are in the balance are not "bought".
+  expect(PacksUi.balanceLine(state(family(10, 10)))).toBe('Covered by your family');
+  expect(PacksUi.balanceLine(state(family(85, 10)))).toBe('Covered by your family · 75 bought actions saved for later');
+  // Not covered: the plain count, as before.
+  expect(PacksUi.balanceLine(state(quota(75)))).toBe('75 actions left');
+  expect(PacksUi.balanceLine(state(quota(1)))).toBe('1 action left');
+  expect(PacksUi.balanceLine(state(quota(0)))).toBe('0 actions left');
+  expect(PacksUi.balanceLine(state(quota(null)))).toBe('Not on sale yet');
+  expect(PacksUi.balanceLine(state(null))).toBe("Couldn't check just now");
+  expect(PacksUi.balanceLine({ ...state(null), quotaChecked: false })).toBe('Checking…');
+  expect(PacksUi.balanceLine(state(family(75), false))).toBe('Sign in to use advanced features');
+  // A Play/none Plus source is not the family allowlist.
+  expect(PacksUi.balanceLine(state(aiQuota(0, 0, null, true, { plusSource: 'NONE', balance: 75 })))).toBe('75 actions left');
+});
+
+test('buying_onAFamilyAccount_saysAdded_andTheLineShowsTheBoughtActions', async () => {
+  const messages: string[] = [];
+  let balance = 0;
+  const store = new FakePackStore();
+  const c = new PacksController(
+    new FakeAuthService({ initialUser: ada }),
+    async () => {
+      if (store.bought.length > 0) balance = 75;
+      return aiQuota(0, 900, null, true, { plusSource: 'FAMILY', balance });
+    },
+    store,
+    { onMessage: (m) => messages.push(m), sleep: async () => {} },
+  );
+  await settle();
+  expect(PacksUi.balanceLine(c.state.value)).toBe('Covered by your family');
+  await c.buy(ACTION_PACKS[0]!);
+  expect(messages).toEqual(['Added 75 actions. Thank you!']);
+  expect(PacksUi.balanceLine(c.state.value)).toBe('Covered by your family · 75 bought actions saved for later');
+  c.dispose();
+});
