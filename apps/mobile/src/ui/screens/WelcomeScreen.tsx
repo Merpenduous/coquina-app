@@ -5,6 +5,7 @@ import {
   AuthMessages,
   FIRST_RUN_WORDS,
   GROCERY_STORE_LABELS,
+  groceryStoreForList,
   KotlinRandom,
   pickWelcomeCards,
   RecipePhotos,
@@ -27,6 +28,7 @@ import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { BRAND, radius, space, useTheme } from '../theme';
 import { StarterScreen } from './StarterScreen';
+import { storeBook } from '../../services/storeBook';
 import { choosePreset, EXPERIENCE_QUESTION, PresetList } from './ExperienceScreen';
 
 export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
@@ -182,6 +184,8 @@ function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void
   const [samples, setSamples] = useState<Recipe[] | null>(null);
   const [finishing, setFinishing] = useState(false);
   const store = useStateFlow(data.settings.storePreference);
+  // A store tapped here becomes a store pill on the List (bug hunt 2026-12-02), added as the box opens.
+  const [pickedStore, setPickedStore] = useState(false);
   useEffect(() => {
     let live = true;
     data
@@ -206,6 +210,8 @@ function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void
           onPress={() => {
             if (samples === null || finishing) return;
             setFinishing(true);
+            const listStore = pickedStore ? groceryStoreForList(data.settings.storePreference.value) : null;
+            if (listStore !== null) storeBook().update((b) => b.add(listStore));
             data.settings.setFirstRunDone(true);
             onDone();
           }}
@@ -223,7 +229,7 @@ function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void
       </Text>
       <View style={styles.pills}>
         {(Object.keys(GROCERY_STORE_LABELS) as GroceryStorePreference[]).map((s) => (
-          <Chip key={s} label={GROCERY_STORE_LABELS[s]} selected={s === store} onPress={() => data.settings.setStorePreference(s)} />
+          <Chip key={s} label={GROCERY_STORE_LABELS[s]} selected={s === store} onPress={() => { data.settings.setStorePreference(s); setPickedStore(true); }} />
         ))}
       </View>
     </StepFrame>

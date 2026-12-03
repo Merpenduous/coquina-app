@@ -2,7 +2,18 @@
 // grocery_parity.json was recorded from the compiled Kotlin.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { KotlinUnitParity } from '../../src/units/units';
+
+// Recorded from the Kotlin app before 2026-12-02, when Metric started weighing dry goods and a counted thing scaled to
+// one or less took the singular (bug hunt items 25 and 26; their own tests are test/units/kitchenUnits.test.ts). Every
+// other rule is still checked against Kotlin, row by row.
+beforeAll(() => {
+  KotlinUnitParity.on = true;
+});
+afterAll(() => {
+  KotlinUnitParity.on = false;
+});
 import { AisleCategorizer, GroceryLists, GroceryMerger } from '../../src/grocery/merger';
 import {
   groceryItemFromJson,

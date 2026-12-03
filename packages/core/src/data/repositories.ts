@@ -650,7 +650,7 @@ export class PantryRepository {
     for (const it of stored) this.outbox.pantry(before.get(it.id) ?? null, it, now);
   }
 
-  private stored(id: string): PantryItem | null {
+  protected stored(id: string): PantryItem | null {
     return this.all().find((it) => it.id === id) ?? null;
   }
 
@@ -757,6 +757,23 @@ export class PantryRepository {
       this.db.pantry.softDelete(id, now);
       this.outbox.deleted('PANTRY', id, now);
     });
+  }
+
+  /** The hold menu's Remove (bug hunt 2026-12-02: its Undo left the item gone): takes the item out and hands back
+   * exactly what was stored (count, containers, brand and size included), for Undo (restore). Null when already gone. */
+  remove(id: string): PantryItem | null {
+    return this.db.transaction(() => {
+      const was = this.stored(id);
+      if (was === null) return null;
+      this.delete(id);
+      return was;
+    });
+  }
+
+  /** Undo of remove: the item back as it was (same id). Written after the delete, so it is newer than the tombstone
+   * and revives the item everywhere it syncs (the family pantry's too). */
+  restore(item: PantryItem): void {
+    this.db.transaction(() => this.write([item]));
   }
 
   /** "I made this": the recipe's herbs, spices, blends, basics and oils drain by the amount used (PantryDraw). */

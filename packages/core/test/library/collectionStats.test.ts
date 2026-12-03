@@ -90,4 +90,16 @@ describe('time machine', () => {
     ]);
     expect(TimeMachine.label({ kind: 'notMade', years: 5 })).toBe('Not made in 5 years');
   });
+
+  // Bug hunt 2026-12-02: the starters' placeholder time (epoch millis 1) read "Added Dec 1969" with a 1969 chip.
+  test('a missing or placeholder date is unknown: no 1969 year, no row, not counted', () => {
+    const starters = [recipe('s1', 'Soup', { createdAt: 1 }), recipe('s2', 'Shakshuka', { createdAt: 0 }), recipe('s3', 'Bread', { createdAt: Date.UTC(1999, 11, 31) })];
+    const withStarters = [...box, ...starters];
+    const odd = [...cooks, { recipeId: 's1', cookedAt: 1 }];
+    expect(TimeMachine.years(withStarters, odd)).toEqual([2026, 2025, 2019, 2018, 2012]);
+    for (const y of [1969, 1970, 1999]) expect(TimeMachine.rows({ kind: 'added', year: y }, withStarters, odd, NOW)).toEqual([]);
+    expect(TimeMachine.rows({ kind: 'cooked', year: 1969 }, withStarters, odd, NOW)).toEqual([]);
+    expect(TimeMachine.rows({ kind: 'notMade', years: 5 }, withStarters, odd, NOW).map((r) => r.recipe.id)).toEqual(['b', 'a']);
+    expect(CollectionStatsOf.of(withStarters, new Map(), NOW).total).toBe(box.length + 3);
+  });
 });

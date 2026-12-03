@@ -29,8 +29,11 @@ export function SnackLine({ snack, onClose }: { snack: Snack | null; onClose: ()
       {snack.action !== null && (
         <Pressable
           onPress={() => {
-            snack.action?.run();
+            // Closed first: whatever the action says next (a "Couldn't save" when it failed) shows instead of being
+            // closed with it (bug hunt 2026-12-02: a Pantry Undo that did nothing said nothing either).
+            const run = snack.action?.run;
             onClose();
+            run?.();
           }}
           accessibilityRole="button"
           style={{ padding: space.sm }}

@@ -431,6 +431,9 @@ export interface EntitlementService {
 /** Where the person shops; picked in first run, changeable in Account. Default KROGER. Stored by its Kotlin name. */
 export type GroceryStorePreference = 'KROGER' | 'MEIJER' | 'INSTACART';
 export const GROCERY_STORE_LABELS: Readonly<Record<GroceryStorePreference, string>> = { KROGER: 'Kroger', MEIJER: 'Meijer', INSTACART: 'Instacart' };
+/** First run's "Where do you shop?" pick as a store on the List (its pill), or null for one that is not a store you
+ * walk round (Instacart). Bug hunt 2026-12-02: the pick never showed on the List. */
+export const groceryStoreForList = (p: GroceryStorePreference): string | null => (p === 'INSTACART' ? null : GROCERY_STORE_LABELS[p]);
 export const groceryStorePreferenceFromWire = (w: string): GroceryStorePreference | null =>
   w === 'KROGER' || w === 'MEIJER' || w === 'INSTACART' ? w : null;
 

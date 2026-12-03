@@ -79,6 +79,19 @@ describe('stores', () => {
     expect(data.grocery.all().every((g) => g.store === null)).toBe(true);
   });
 
+  // Bug hunt 2026-12-02: "All · 4" dropped to 2 when Milk and Tomatoes went in Kroger, and an item added in Aldi left it
+  // unchanged. The All pill counts everything still to buy; All's own list shows the ones in no store.
+  test('the All pill counts every item still to buy, in a store or not; bought ones drop out', () => {
+    const { c, data } = setup(OLD.map((g, i) => ({ ...g, store: i === 0 ? 'Aldi' : null })), ['Aldi']);
+    expect(c.state.value.onAll.length).toBe(2);
+    expect(GroceryUi.allCount(c.state.value)).toBe(3);
+    c.show('Aldi');
+    c.addManual('bananas');
+    expect(GroceryUi.allCount(c.state.value)).toBe(4);
+    c.setChecked(item(data, 'Bananas'), true);
+    expect(GroceryUi.allCount(c.state.value)).toBe(3);
+  });
+
   test('adding reads the amount and offers what was typed before', () => {
     const { c, data, book } = setup();
     c.addManual('2 lb chicken');

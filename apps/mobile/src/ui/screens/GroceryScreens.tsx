@@ -780,7 +780,7 @@ export function ListScreen({
           pick to a store the book has (else All). Todd's ask the same day: "remove the pills from the white space and
           replace them with the stores". Send to Kroger cart, Shop on <site> and Shop the list follow the pill picked. */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={styles.pills}>
-        {storeChoices(state.stores, state.onAll.length, (s) => state.counts.get(s) ?? 0).map((c) => {
+        {storeChoices(state.stores, GroceryUi.allCount(state), (s) => state.counts.get(s) ?? 0).map((c) => {
           const store = c.value;
           const on = state.view === store;
           return (

@@ -268,6 +268,9 @@ export const GroceryUi = {
   isEmpty: (s: GroceryUiState): boolean => s.toBuy.length === 0 && s.checked.length === 0 && s.skipped.length === 0,
   selecting: (s: GroceryUiState): boolean => s.selected.size > 0,
   unpushed: (s: GroceryUiState): number => s.onAll.length,
+  /** The All pill's number: everything still to buy, in a store or not (bug hunt 2026-12-02: it counted only the
+   * items in no store, so putting Milk in Kroger made "All · 4" read 3). All's own list still shows the unplaced ones. */
+  allCount: (s: GroceryUiState): number => s.toBuy.length,
 };
 
 // ------------------------------------------------------------------------------------------------ restock (1.0.44)
