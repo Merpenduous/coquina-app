@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 16.0.0",
-    "appVersionSource": "local"
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -30,14 +30,16 @@
     },
     "production": {
       "channel": "production",
-      "environment": "production"
+      "environment": "production",
+      "autoIncrement": true
     },
     "ios-simulator": {
       "extends": "production",
       "distribution": "internal",
       "ios": {
         "simulator": true
-      }
+      },
+      "autoIncrement": false
     }
   },
   "submit": {

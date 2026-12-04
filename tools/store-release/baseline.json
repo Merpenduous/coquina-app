@@ -1,0 +1,15 @@
+{
+  "_comment": "The last store builds made OUTSIDE EAS (Android 1014 was built on the PC with tools/build-short-path.ps1, so EAS never saw it). store-build.yml treats these fingerprints as already in the stores. The hashes are the production runtime versions the OTA job published for a0d65cba (#221, BUILD 1014), ebaf99ff and b6707d4 (identical; every commit since #221 is JS only). Builds made by EAS are found on EAS; this file never needs updating.",
+  "android": {
+    "build": 1014,
+    "version": "2.0.0",
+    "commit": "a0d65cba3242cb2ed45d828ffbca459017da1f28",
+    "fingerprint": "5864f592733b2da811382c12769abf852e9d063b"
+  },
+  "ios": {
+    "build": 1014,
+    "version": "2.0.0",
+    "commit": "a0d65cba3242cb2ed45d828ffbca459017da1f28",
+    "fingerprint": "69ca31331a81a9ac681999888576e34ee34ebe14"
+  }
+}

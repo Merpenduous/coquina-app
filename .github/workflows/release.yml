@@ -7,23 +7,18 @@
 #      OTA_PRODUCTION=off to stop, and publish by hand with eas update --channel production).
 #      An update reaches only builds with the SAME runtime fingerprint (native side): a native change waits for the
 #      next store build.
-#   3. Only when the repo variable STORE_RELEASES is "on":
-#      - when apps/mobile/app.config.ts's BUILD number changed (a release bump): EAS builds Android + iPhone and
-#        submits them itself: Android to Play INTERNAL testing, iPhone to TESTFLIGHT. Never Play production, never App
-#        Store review (those stay by hand: beta tracks first, staged rollout).
-#
-# STORE_RELEASES stays off until the Expo app reaches parity with Flutter. The Expo app uses the SAME package and bundle
-# id as the Flutter app with a higher build number (1000+), so the first store upload replaces Flutter for testers.
+#   3. Store builds are no longer here: store-build.yml runs after this workflow, builds on EAS only when the runtime
+#      fingerprint (the native side) changed, and submits to Play internal / TestFlight. Production waits for Todd's
+#      approval in store-production.yml. See docs/STORE-RELEASES.md. (They used to run here on a BUILD bump; a long EAS
+#      queue would then have held up the next merge's update.)
 #
 # Credentials (names only; values live in GitHub and on expo.dev, never in the repo):
 #   secrets.EXPO_TOKEN                   Expo robot token for the bluegrass-digital-strategies organization
 #   secrets.GOOGLE_SERVICES_JSON_BASE64  android google-services.json, base64 (the OTA needs its Google web client id)
 #   secrets.GOOGLE_SERVICES_PLIST_BASE64 iPhone GoogleService-Info.plist, base64 (part of the iPhone runtime fingerprint)
 #   vars.OTA_PRODUCTION                  "off" to stop production-channel updates (default: on)
-#   vars.STORE_RELEASES                  "on" to turn on EAS store builds
-#   vars.ASC_APP_ID                      App Store Connect Apple ID of Coquina (a number), for the TestFlight submit
-#   expo.dev project credentials         Android upload keystore, Play service account key, App Store Connect API key,
-#                                        and the GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_PLIST file variables
+#   expo.dev project environment         the GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_PLIST file variables
+#   (store builds and their credentials: store-build.yml and docs/STORE-RELEASES.md)
 name: release
 
 on:
@@ -133,55 +128,3 @@ jobs:
       - name: Remove google-services.json
         if: always()
         run: rm -f google-services.json GoogleService-Info.plist
-
-  store:
-    name: Store builds (Play internal + TestFlight) on a release bump
-    needs: [ci, ready]
-    if: needs.ready.outputs.ok == 'true' && vars.STORE_RELEASES == 'on'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: apps/mobile
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - name: Did this push change the build number?
-        id: bump
-        run: |
-          now=$(grep -E '^const BUILD = ' app.config.ts | tr -dc '0-9')
-          before=$(git show HEAD~1:apps/mobile/app.config.ts 2>/dev/null | grep -E '^const BUILD = ' | tr -dc '0-9' || true)
-          echo "BUILD $before -> $now"
-          if [ "$now" != "$before" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "go=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::BUILD unchanged ($now): no store build."
-          fi
-      - uses: actions/setup-node@v4
-        if: steps.bump.outputs.go == 'true'
-        with:
-          node-version: 24
-          cache: npm
-      - uses: expo/expo-github-action@v8
-        if: steps.bump.outputs.go == 'true'
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-      - run: npm ci --no-audit --no-fund
-        if: steps.bump.outputs.go == 'true'
-        working-directory: .
-      - name: Point the TestFlight submit at the App Store Connect app
-        if: steps.bump.outputs.go == 'true'
-        env:
-          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
-        run: |
-          set -euo pipefail
-          if [ -z "$ASC_APP_ID" ]; then echo "::error::Set the repo variable ASC_APP_ID (App Store Connect > Coquina > App Information > Apple ID)."; exit 1; fi
-          node -e "const f='eas.json',j=JSON.parse(require('fs').readFileSync(f,'utf8'));j.submit.production.ios={...(j.submit.production.ios||{}),ascAppId:process.env.ASC_APP_ID};require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
-      # --no-wait: EAS builds and submits on its own machines, so GitHub minutes are not spent waiting in the queue.
-      # Follow it on expo.dev > coquina > Builds / Submissions.
-      - name: Build both apps on EAS and submit them (internal / TestFlight)
-        if: steps.bump.outputs.go == 'true'
-        run: eas build --platform all --profile production --auto-submit --non-interactive --no-wait
