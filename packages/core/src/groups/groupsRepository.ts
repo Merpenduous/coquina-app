@@ -8,6 +8,7 @@
 //   once from GroupsSnapshot.pendingShares / pendingVotes until the server copy catches up, so both work offline.
 //
 // The cache and the outbox are synchronous here, so switching accounts needs no lock: it runs to the end at once.
+import { PersonNames } from '../account/personName';
 import type { AuthService, AuthUser } from '../cloud/cloudContracts';
 import { SyncMappers, type SyncOutboxWriter } from '../data/syncOutboxWriter';
 import { TidyRecords, type TidyRecord } from '../tidy/tidyMarks';
@@ -15,7 +16,7 @@ import type { Closeable } from '../cooktogether/cookTogether';
 import { EmailInviteText } from '../family/family';
 import { KotlinRandom } from '../kotlin/random';
 import { MutableStateFlow, type StateFlow } from '../kotlin/stateFlow';
-import { kotlinIsBlank, kotlinLowercase } from '../kotlin/strings';
+import { kotlinLowercase } from '../kotlin/strings';
 import { box, MY_BOX, type Box, type Recipe } from '../model/models';
 import { EMPTY_GROUPS, GroupDocs, GroupsSnapshots, type GroupsCache, type GroupsSnapshot, type PendingVote } from './groupDocs';
 import {
@@ -678,13 +679,10 @@ export class GroupsRepository {
     return groupMember(user.uid, this.displayName(user), { photoUrl: user.photoUrl, role, joinedAt: now });
   }
 
+  /** The name the group's other members see (as member and as owner of a shared recipe): the first name from the
+   * sign-in, or "A Coquina cook". Never any part of the email address (core PersonNames). */
   private displayName(user: AuthUser): string {
-    const d = user.displayName;
-    if (d !== null && !kotlinIsBlank(d)) return d;
-    const at = user.email?.indexOf('@') ?? -1;
-    const local = user.email === null ? null : at < 0 ? user.email : user.email.substring(0, at);
-    if (local !== null && !kotlinIsBlank(local)) return local;
-    return 'Me';
+    return PersonNames.firstName(user.displayName);
   }
 
   /** Firestore-style id: 20 letters and digits (never starts with the old stub prefix "group-"). */

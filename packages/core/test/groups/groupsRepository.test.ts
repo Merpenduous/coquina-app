@@ -165,6 +165,27 @@ test('share and vote queue in the outbox and show at once', async () => {
   expect(data.recipes.get(mine.id)!.favorite).toBe(true);
 });
 
+test('no name on the sign-in: the group sees "A Coquina cook" as member and sharer, never part of the email', async () => {
+  auth.setUser(authUser('cat', 'cat.fakename@example.com', null, null));
+  const g = ok(await groups.create('Family'));
+  expect(g.members.find((m) => m.uid === 'cat')!.name).toBe('A Coquina cook');
+  const mine = data.recipes.save(recipe('', 'Tomato soup'));
+  expect((await groups.shareRecipe(g.id, mine)).kind).toBe('Ok');
+  expect(groups.recipesNow(g.id)[0]!.ownerName).toBe('A Coquina cook');
+  const all = data.db.syncOutbox.next(50).map((it) => it.fieldsJson).join('\n');
+  expect(all).not.toContain('cat.fakename');
+  expect(all).toContain('A Coquina cook');
+});
+
+test('a full sign-in name shows to the group as the first name only', async () => {
+  auth.setUser(authUser('dee', 'dee@example.com', 'Dee Fakename', null));
+  const g = ok(await groups.create('Family'));
+  expect(g.members.find((m) => m.uid === 'dee')!.name).toBe('Dee');
+  const mine = data.recipes.save(recipe('', 'Pie'));
+  await groups.shareRecipe(g.id, mine);
+  expect(groups.recipesNow(g.id)[0]!.ownerName).toBe('Dee');
+});
+
 test("the server copy replaces the pending one, and others' votes average", async () => {
   auth.setUser(ann);
   const g = ok(await groups.create('Family'));

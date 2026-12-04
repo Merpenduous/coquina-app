@@ -59,7 +59,7 @@ test('signedInSharedGroupQueuesOutboxWithPrivateSplit', () => {
   // The rules' claims/{uid} shape: {slotId, updatedAt} and nothing else.
   expect(new Set(Object.keys(JSON.parse(claims[0]!.fieldsJson) as object))).toEqual(new Set(['slotId', 'updatedAt']));
   expect(claims[0]!.fieldsJson.includes(slotId)).toBe(true);
-  expect(c.mealTrains.slots(id)[0]!.claim!.volunteerName).toBe('Ann Lee');
+  expect(c.mealTrains.slots(id)[0]!.claim!.volunteerName).toBe('Ann'); // the group sees the first name only
 
   // Releasing the only day writes no index (the stale one points at a free slot and grants nothing).
   c.db.syncOutbox.clear();
@@ -69,6 +69,16 @@ test('signedInSharedGroupQueuesOutboxWithPrivateSplit', () => {
   const slots = after.filter((it) => it.collection.endsWith('/slots'));
   expect(slots.length).toBe(1);
   expect(slots[0]!.fieldsJson.includes('"volunteerUid":null')).toBe(true);
+});
+
+test('no name on the sign-in: the group sees "A Coquina cook" on the day, never part of the email', () => {
+  auth.setUser(authUser('uid-1', 'cat.fakename@example.com', null, null));
+  const id = c.mealTrains.create(draft('g42'), [mon]);
+  c.mealTrains.claim(id, mon, 'Chili', 'MEAL');
+  expect(c.mealTrains.slots(id)[0]!.claim!.volunteerName).toBe('A Coquina cook');
+  const all = outbox().map((it) => it.fieldsJson).join('\n');
+  expect(all).not.toContain('cat.fakename');
+  expect(all).toContain('A Coquina cook');
 });
 
 test('localStubGroupNeverSyncsEvenSignedIn', () => {
