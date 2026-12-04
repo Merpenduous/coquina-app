@@ -2,15 +2,18 @@
 # Play internal / TestFlight, or by hand (Run workflow).
 #
 #   ready    the release-ready summary on this run's page: what changed since the last store build (PR titles), the
-#            fingerprints, the Play internal and TestFlight status. Checks the kill switch and that the
-#            store-production environment really has a required reviewer (fails safe if the repo loses that rule,
-#            e.g. a private repo on GitHub Free).
-#   promote  environment store-production (required reviewer: Todd). After approval:
+#            fingerprints. Holds NO store key. Checks the kill switch, that the store keys are not repository secrets,
+#            and that the store-production environment really has a required reviewer (fails safe if the repo loses
+#            that rule, e.g. a private repo on GitHub Free).
+#   promote  environment store-production (required reviewer: Todd). After approval it checks the kill switch AGAIN
+#            (an approval can come up to 30 days later), then:
 #            Android -> Production, staged rollout at STORE_ROLLOUT_START (default 0.2); store-rollout.yml takes it to
 #            100 % after ~72 h. iPhone -> App Review, release automatically after approval, phased release on.
 #
 # Reject the deployment to send nothing. dry_run = read the stores, print every change, change nothing.
-# Credentials (names only): secrets.PLAY_SERVICE_ACCOUNT_JSON, ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8.
+# Credentials (names only), ENVIRONMENT secrets of store-production only (never repository secrets):
+# PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON (the production Play service account, not the testing-track one in EAS),
+# ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8.
 name: store-production
 run-name: "store-production ${{ inputs.version }}: android ${{ inputs.android_version_code || '-' }}, ios ${{ inputs.ios_build_number || '-' }}${{ inputs.dry_run && ' (dry run)' || '' }}"
 
@@ -65,13 +68,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - name: Is store-production protected by a reviewer?
+      # No environment here: any store key this job can see is a repository (or organization) secret. Refuse.
+      - name: Store keys are environment secrets only
+        env:
+          PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: node tools/store-release/cli.mjs key-scope --fail
+      - name: Is store-production protected (reviewer, main only, no admin bypass)?
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,10 +92,6 @@ jobs:
           node tools/store-release/cli.mjs gate --env "$RUNNER_TEMP/env.json"
       - name: Release-ready summary
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
           IN_VERSION: ${{ inputs.version }}
           IN_SHA: ${{ inputs.sha || github.sha }}
           IN_FROM: ${{ inputs.from_sha }}
@@ -109,25 +117,33 @@ jobs:
         run: |
           if [ "$STORE_RELEASES" != "on" ]; then echo "::error::STORE_RELEASES is not on: nothing goes to production."; exit 1; fi
           if [ "$GATE_OK" != "true" ]; then
-            echo "::error::Refusing: $GATE_REASON. Add yourself as a required reviewer of the store-production environment (Settings > Environments)."
+            echo "::error::Refusing: $GATE_REASON. Set up the store-production environment as docs/STORE-RELEASES.md says (Settings > Environments)."
             exit 1
           fi
 
   promote:
     name: Production (needs approval)
     needs: ready
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: store-production
     # The iPhone step waits for TestFlight processing (up to 90 minutes) when approved quickly.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # The kill switch again, read now: approval can come up to 30 days after `ready` checked it.
+      - name: Kill switch (read again after approval)
+        if: ${{ !inputs.dry_run }}
+        env:
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
+        run: |
+          if [ "$STORE_RELEASES" != "on" ]; then echo "::error::STORE_RELEASES is not on (checked after approval): nothing goes to production."; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Send to production
         env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
@@ -138,6 +154,7 @@ jobs:
           FRACTION: ${{ vars.STORE_ROLLOUT_START || '0.2' }}
           REPLACE: ${{ inputs.replace_rollout }}
           DRY_RUN: ${{ inputs.dry_run }}
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
         run: |
           node tools/store-release/cli.mjs promote --version "$IN_VERSION" --android-version-code "$IN_AVC" --ios-build-number "$IN_IBN" \
-            --fraction "$FRACTION" --whats-new "$WHATS_NEW" --replace-rollout "$REPLACE" --dry-run "$DRY_RUN"
+            --fraction "$FRACTION" --whats-new "$WHATS_NEW" --replace-rollout "$REPLACE" --dry-run "$DRY_RUN" --store-releases "$STORE_RELEASES"
