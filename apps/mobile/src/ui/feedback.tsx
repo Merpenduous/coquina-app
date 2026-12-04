@@ -7,6 +7,7 @@ import {
   FeedbackLimits,
   FeedbackMessages,
   FeedbackPayloads,
+  FeedbackPrivacy,
   FeedbackStatusText,
   FeedbackValidator,
   IdeaLimits,
@@ -23,7 +24,7 @@ import {
 } from '@coquina/core';
 import { IdeasScreen } from './screens/IdeasScreen';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './typography';
 import { currentDeviceInfo, feedbackStatus, sendFeedbackDoc } from '../services/feedbackRemote';
 import { discardFeedbackImages, FEEDBACK_IMAGES_MAX, pickFeedbackImages, uploadFeedbackImages } from '../services/feedbackImages';
@@ -32,6 +33,7 @@ import { useSheetOpen } from './openSheets';
 import { ensureTermsAccepted } from './safetyUi';
 import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
+import { Checkbox } from './faces';
 
 /** Todd's change (2026-11-30): Bug or Idea only; "Other" stays a valid wire value for older apps. */
 const TYPE_CHOICES = FEEDBACK_TYPE_ORDER.filter((k) => k !== 'OTHER');
@@ -65,7 +67,8 @@ export function FeedbackButton({ screen, color, pill }: { screen: string; color:
 }
 
 /** Todd's change (1.0.22): the feedback text ALSO goes up as a public idea, after the private feedback was sent.
- * Todd's change (2026-11-30): no longer a choice; every feedback from someone signed in goes on the board. */
+ * Todd's change (2026-11-30): every feedback from someone signed in goes on the board.
+ * Todd (2026-12-04): the sheet says so before Send, and "Keep this private" (core FeedbackPrivacy) skips this. */
 async function postAsIdea(auth: AuthService, ideas: IdeasRemote, agreements: AccountAgreements, message: string): Promise<string> {
   const notPosted = 'Not posted to the Ideas board';
   const user = auth.signedInUser.value;
@@ -142,6 +145,9 @@ function FeedbackSheet({
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [postNote, setPostNote] = useState<string | null>(null);
+  // null = the person hasn't touched "Keep this private": it follows the text (ticked for a support request).
+  const [privateChoice, setPrivateChoice] = useState<boolean | null>(null);
+  const keepPrivate = FeedbackPrivacy.keepPrivate(privateChoice, message);
   const [images, setImages] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [imageNote, setImageNote] = useState<string | null>(null);
@@ -186,6 +192,10 @@ function FeedbackSheet({
       );
     }
     if (r.kind !== 'Sent' || onPostIdea === undefined) return;
+    if (keepPrivate) {
+      setPostNote(FeedbackPrivacy.KEPT_PRIVATE);
+      return;
+    }
     let note: string;
     try {
       note = await onPostIdea(message);
@@ -302,7 +312,24 @@ function FeedbackSheet({
                 // 2026-11-30: signed-out feedback reached Todd but never the board, with nothing saying so.
                 <Text style={{ color: t.onSurface, fontSize: 13 }}>You&apos;re not signed in, so this goes to us only and won&apos;t show on the Ideas board for voting. Sign in under Settings to post and vote.</Text>
               )}
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>We also send the screen you were on, the app version, phone model and Android version (and your account, if you&apos;re signed in).</Text>
+              {onPostIdea !== undefined && (
+                <View style={{ gap: space.xs }}>
+                  <Text style={{ color: t.onSurface, fontSize: 13 }}>{FeedbackPrivacy.NOTICE}</Text>
+                  <Pressable
+                    onPress={() => setPrivateChoice(!keepPrivate)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: keepPrivate }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs }}
+                  >
+                    <Checkbox checked={keepPrivate} />
+                    <Text style={{ color: t.onSurface, flex: 1 }}>{FeedbackPrivacy.KEEP_PRIVATE}</Text>
+                  </Pressable>
+                  {privateChoice === null && keepPrivate && <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>{FeedbackPrivacy.AUTO_PRIVATE}</Text>}
+                </View>
+              )}
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>
+                We also send the screen you were on, the app version, {Platform.OS === 'ios' ? 'device model and iOS' : 'phone model and Android'} version (and your account, if you&apos;re signed in).
+              </Text>
               {problem !== null && <Text style={{ color: t.error }}>{problem}</Text>}
               <View style={styles.buttons}>
                 <View style={{ flex: 1 }}>

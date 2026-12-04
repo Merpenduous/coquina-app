@@ -13,6 +13,7 @@ import {
   FeedbackLimits,
   FeedbackMessages,
   FeedbackPayloads,
+  FeedbackPrivacy,
   FeedbackSendResults,
   FeedbackValidator,
   myFeedback,
@@ -143,5 +144,47 @@ describe('MyFeedback', () => {
     fake.throws = true;
     await expect(fake.mine('u')).rejects.toThrow('fake failure');
     expect(fake.asked).toEqual(['u', 'u', 'u']);
+  });
+});
+
+// Todd (2026-12-04): signed-in feedback also goes on the public Ideas board; "Keep this private" starts ticked for a
+// support request, and the person's own choice wins over the guess.
+describe('FeedbackPrivacy', () => {
+  test('support requests read as private', () => {
+    for (const m of [
+      "I can't sign in on my new phone",
+      'I was charged twice for a pack, can I get a refund?',
+      'Please delete my account',
+      'All my recipes are gone after the update',
+      "Can't access my account since yesterday",
+      'Reach me at someone@example.com',
+      'Call me at (270) 555-0123',
+      'My subscription shows the wrong date',
+      'Forgot my password',
+    ]) {
+      expect(FeedbackPrivacy.looksLikeSupport(m), m).toBe(true);
+    }
+  });
+  test('ideas and plain bugs do not', () => {
+    for (const m of [
+      'Add a dark mode for cook mode',
+      'The timer button is hard to tap on small screens',
+      'Let me sort the pantry by expiry date',
+      'Crashes when I open a recipe with no photo, build 202612021530',
+      'It would be great to share a plan with my family',
+    ]) {
+      expect(FeedbackPrivacy.looksLikeSupport(m), m).toBe(false);
+    }
+  });
+  test("the person's choice wins over the guess", () => {
+    const support = 'Please refund my purchase';
+    expect(FeedbackPrivacy.keepPrivate(null, support)).toBe(true);
+    expect(FeedbackPrivacy.keepPrivate(false, support)).toBe(false);
+    expect(FeedbackPrivacy.keepPrivate(null, 'Add dark mode')).toBe(false);
+    expect(FeedbackPrivacy.keepPrivate(true, 'Add dark mode')).toBe(true);
+  });
+  test('the notice says it is public before sending', () => {
+    expect(FeedbackPrivacy.NOTICE).toMatch(/public Ideas board/);
+    expect(FeedbackPrivacy.KEEP_PRIVATE).toBe("Keep this private (don't post to Ideas)");
   });
 });
