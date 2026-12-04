@@ -57,6 +57,45 @@ export const FeedbackValidator = {
   isValid: (message: string): boolean => FeedbackValidator.problem(message) === null,
 };
 
+// A request for help with the person's own account, money, data or contact details: words that belong with us, not on
+// a public board. Erring towards private is the safe side; the person can always untick it.
+const SUPPORT_PATTERNS: readonly RegExp[] = [
+  /\b(my|our) (account|subscription|purchase|payment|order|receipt|email|password|data)\b/i,
+  /\b(sign(ed)?|log(ged)?)[ -]?(in|out)\b|\blogin\b|\bpassword\b|\blocked out\b/i,
+  /\b(refund|refunds|refunded|charged|billing|billed|invoice|receipt|subscription|cancel my)\b/i,
+  /\bdelete (my|our)\b|\bmy (personal )?(info|information|details)\b/i,
+  /\b(can'?t|cannot|couldn'?t|unable to) (access|get into|open) (my|our)\b/i,
+  /\b(my|our) (recipes?|photos?|data|list|plans?|pantry|account|packs?|actions)\b[^.!?\n]{0,30}\b(gone|missing|lost|disappeared|vanished|deleted)\b/i,
+  /\b(help me|contact me|email me|call me|text me|get back to me|reply to me)\b/i,
+  /[^\s@]+@[^\s@]+\.[a-z]{2,}/i,
+  // A phone number, not a run of digits inside a longer one (a build stamp such as 202612021530).
+  /(?:^|[^\d])(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/,
+];
+
+/**
+ * Todd (2026-12-04): feedback from someone signed in is also posted as a public idea (after review). The sheet says so
+ * BEFORE sending, and offers "Keep this private", which starts ticked when the message reads like a support request
+ * (looksLikeSupport) until the person changes it. Private = the feedback doc only, exactly as before; nothing on the
+ * board. The feedback doc itself is unchanged (firestore.rules feedbackOk), so the choice is not recorded in it.
+ */
+export const FeedbackPrivacy = {
+  /** Shown above Send while signed in (app and website). */
+  NOTICE: "Because you're signed in, what you write may also be posted on the public Ideas board after we review it, where others can read it and vote. Tick below to keep it between you and us.",
+  KEEP_PRIVATE: "Keep this private (don't post to Ideas)",
+  /** Under the box while it was ticked for the person because the message reads like a support request. */
+  AUTO_PRIVATE: 'This looks like a request for help, so we will keep it private. Untick to post it to the Ideas board.',
+  /** Under "Thanks, sent" when it was kept private. */
+  KEPT_PRIVATE: 'Kept private: not posted to the Ideas board.',
+  /** True when the message reads like a request for help with the person's own account, money, data or contact. */
+  looksLikeSupport(message: string): boolean {
+    return SUPPORT_PATTERNS.some((p) => p.test(message));
+  },
+  /** The box's state: the person's own choice once they have made one (non-null), else what the message suggests. */
+  keepPrivate(choice: boolean | null, message: string): boolean {
+    return choice ?? FeedbackPrivacy.looksLikeSupport(message);
+  },
+} as const;
+
 /** The doc minus `createdAt`, which the sender sets to the server timestamp. */
 export interface FeedbackPayload {
   readonly type: string;
