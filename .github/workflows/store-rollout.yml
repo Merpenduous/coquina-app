@@ -1,0 +1,85 @@
+# The Play staged rollout after Todd approved a release (docs/STORE-RELEASES.md). Every 6 hours:
+#
+#   - STORE_ROLLOUT_HALT = on   -> halt the Play rollout and pause the iPhone phased release (works even with
+#                                  STORE_RELEASES off: halting is always allowed)
+#   - STORE_RELEASES not on     -> leave the rollout where it is (kill switch)
+#   - crash rate too high       -> halt, and fail the run so GitHub emails it (Play Developer Reporting API,
+#                                  user-perceived crash rate above STORE_MAX_CRASH_RATE, default 0.0109, with at least
+#                                  50 users; skipped with a notice when that API is not available)
+#   - out for STORE_ROLLOUT_HOURS (default 72) -> 100 %
+#
+# The clock starts on the first day Play reports users on the new versionCode (so Google's review does not count), or,
+# without vitals, when the store-production run that promoted it finished.
+# By hand: Run workflow > action: status | advance | halt | resume | complete.
+# Credentials (names only): secrets.PLAY_SERVICE_ACCOUNT_JSON, and ASC_API_KEY_ID / ASC_API_ISSUER_ID / ASC_API_KEY_P8 for
+# the iPhone phased release.
+name: store-rollout
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, advance, halt, resume, complete]
+        default: status
+      dry_run:
+        description: Read the stores and print every change, but change nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: store-rollout
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: setup
+        env:
+          PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
+          HALT: ${{ vars.STORE_ROLLOUT_HALT }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$PLAY_KEY" ]; then echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set: nothing to do."; exit 0; fi
+          # A scheduled run has nothing to do while store releases are off and nothing asks for a halt.
+          if [ "$EVENT" = "schedule" ] && [ "$STORE_RELEASES" != "on" ] && [ "$HALT" != "on" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::STORE_RELEASES is not on: rollout left alone."; exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          node-version: 24
+      - name: When did the last releases get approved?
+        if: steps.setup.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/workflows/store-production.yml/runs?status=success&per_page=30" > "$RUNNER_TEMP/runs.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/runs.json"
+      - name: Rollout
+        if: steps.setup.outputs.ok == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ACTION: ${{ inputs.action || 'advance' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
+          HALT: ${{ vars.STORE_ROLLOUT_HALT }}
+          HOURS: ${{ vars.STORE_ROLLOUT_HOURS || '72' }}
+          MAX_CRASH: ${{ vars.STORE_MAX_CRASH_RATE || '0.0109' }}
+        run: |
+          node tools/store-release/cli.mjs rollout --action "$ACTION" --dry-run "$DRY_RUN" --store-releases "$STORE_RELEASES" \
+            --halt "$HALT" --hours "$HOURS" --max-crash-rate "$MAX_CRASH" --runs "$RUNNER_TEMP/runs.json"

@@ -1,0 +1,252 @@
+# Store builds, automatic (docs/STORE-RELEASES.md). After every successful release run on main:
+#
+#   plan   the runtime fingerprint of the merged commit, per platform, against the last store build (EAS's build list,
+#          seeded by tools/store-release/baseline.json for 1014). Always runs; with STORE_RELEASES off it is a dry run
+#          that only reports what it would do.
+#   build  only for a platform whose native side changed, and only with STORE_RELEASES = on: EAS builds it in the cloud
+#          and submits it to the TEST track (Android -> Play internal, iPhone -> TestFlight). EAS owns the build number
+#          (eas.json appVersionSource remote + autoIncrement).
+#   handoff starts store-production.yml, which waits for Todd's approval before anything reaches production.
+#
+# Never touches production by itself. Its own workflow (not a job in release.yml) so a long EAS queue never holds up
+# the next merge's over-the-air update.
+#
+# Kill switch: STORE_RELEASES (repo variable) not "on" -> no builds. Budget: STORE_MAX_WEEKLY_BUILDS (default 4) per
+# platform per 7 days; Run workflow with force to go past it.
+# Credentials (names only): secrets.EXPO_TOKEN, GOOGLE_SERVICES_JSON_BASE64 and GOOGLE_SERVICES_PLIST_BASE64 (the same
+# files the OTA job writes, so the fingerprint is computed the same way), and optionally ASC_API_KEY_ID /
+# ASC_API_ISSUER_ID / ASC_API_KEY_P8 (picks the next marketing version). Signing and store keys live in EAS credentials.
+name: store-build
+run-name: store-build ${{ github.event.workflow_run.head_sha || github.sha }}
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build even when the fingerprint is already in a store: android, ios or all (empty = only on a change)'
+        required: false
+        default: ''
+
+concurrency:
+  group: store-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan (does the native side need a store build?)
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      platforms: ${{ steps.decide.outputs.platforms }}
+      sha: ${{ steps.sha.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      android_fp: ${{ steps.fp.outputs.android }}
+      ios_fp: ${{ steps.fp.outputs.ios }}
+      from_sha: ${{ steps.decide.outputs.from_sha }}
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - id: sha
+        working-directory: .
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+      - id: setup
+        working-directory: .
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GSERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ] || [ -z "$GSERVICES_B64" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::EXPO_TOKEN or GOOGLE_SERVICES_JSON_BASE64 is not set: no store build plan."
+          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        if: steps.setup.outputs.ok == 'true'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci --no-audit --no-fund
+        if: steps.setup.outputs.ok == 'true'
+        working-directory: .
+      # The same Firebase files release.yml's OTA job writes: they are fingerprint sources, so without them the hash
+      # would not be the one the store builds and the updates carry.
+      - name: Write the Firebase config files (never printed, removed at the end)
+        if: steps.setup.outputs.ok == 'true'
+        env:
+          GSERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GPLIST_B64: ${{ secrets.GOOGLE_SERVICES_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$GSERVICES_B64" | base64 -d > google-services.json
+          if [ -n "$GPLIST_B64" ]; then echo "$GPLIST_B64" | base64 -d > GoogleService-Info.plist; echo "IOS_OK=true" >> "$GITHUB_ENV"
+          else echo "::warning::GOOGLE_SERVICES_PLIST_BASE64 is not set: no iPhone plan."; echo "IOS_OK=false" >> "$GITHUB_ENV"; fi
+      # Computed exactly as release.yml's `eas update --environment production` computes the runtime version: the
+      # config is evaluated with the EAS production environment variables, some of which (e.g. the RevenueCat key in
+      # `extra`) are fingerprint sources. Plain `npx expo-updates fingerprint:generate` would miss them.
+      - name: Runtime fingerprints of this commit
+        id: fp
+        if: steps.setup.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          hash() { eas fingerprint:generate --platform "$1" --environment production --json --non-interactive | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).hash))"; }
+          a=$(hash android); echo "android=$a" >> "$GITHUB_OUTPUT"; echo "Android fingerprint: $a"
+          if [ "$IOS_OK" = "true" ]; then i=$(hash ios); echo "ios=$i" >> "$GITHUB_OUTPUT"; echo "iPhone fingerprint: $i"; fi
+      - name: Store builds EAS knows about (production profile)
+        if: steps.setup.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          for p in android ios; do
+            eas build:list --platform "$p" --build-profile production --limit 50 --json --non-interactive > "$RUNNER_TEMP/builds-$p.json"
+            echo "$p: $(node -e "console.log(JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/builds-$p.json','utf8')).length)") production builds on EAS"
+          done
+      - name: Decide
+        id: decide
+        if: steps.setup.outputs.ok == 'true'
+        env:
+          FORCE: ${{ github.event.inputs.force }}
+          MAX_WEEKLY: ${{ vars.STORE_MAX_WEEKLY_BUILDS || '4' }}
+          ANDROID_FP: ${{ steps.fp.outputs.android }}
+          IOS_FP: ${{ steps.fp.outputs.ios }}
+        run: |
+          set -euo pipefail
+          plats=(); from=""
+          for p in android ios; do
+            fp=$([ "$p" = android ] && echo "$ANDROID_FP" || echo "$IOS_FP")
+            if [ "$p" = ios ] && [ "$IOS_OK" != "true" ]; then continue; fi
+            force=false; if [ "$FORCE" = "$p" ] || [ "$FORCE" = "all" ]; then force=true; fi
+            out=$(GITHUB_OUTPUT=/dev/null node ../../tools/store-release/cli.mjs plan --platform "$p" --fingerprint "$fp" --builds "$RUNNER_TEMP/builds-$p.json" --max-weekly "$MAX_WEEKLY" --force "$force")
+            echo "$out"
+            build=$(echo "$out" | sed -n 's/^build=//p'); reason=$(echo "$out" | sed -n 's/^reason=//p'); last=$(echo "$out" | sed -n 's/^last_commit=//p')
+            echo "- **$p** \`${fp:0:12}\`: $( [ "$build" = true ] && echo 'needs a store build' || echo 'no build' ) ($reason)" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$build" = true ]; then plats+=("\"$p\""); [ -z "$from" ] && from="$last"; fi
+          done
+          json="[$(IFS=,; echo "${plats[*]}")]"
+          echo "platforms=$json" >> "$GITHUB_OUTPUT"
+          echo "from_sha=$from" >> "$GITHUB_OUTPUT"
+          if [ "$json" != "[]" ] && [ "${{ vars.STORE_RELEASES }}" != "on" ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Dry run:** STORE_RELEASES is not \`on\`, so nothing is built." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Would build $json, but STORE_RELEASES is not on."
+          fi
+      - name: Next marketing version
+        id: version
+        if: steps.setup.outputs.ok == 'true' && steps.decide.outputs.platforms != '[]'
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: node ../../tools/store-release/cli.mjs version
+      - name: Remove the Firebase config files
+        if: always()
+        run: rm -f google-services.json GoogleService-Info.plist
+
+  build:
+    name: EAS build + submit to the test track (${{ matrix.platform }})
+    needs: plan
+    if: vars.STORE_RELEASES == 'on' && needs.plan.outputs.platforms != '' && needs.plan.outputs.platforms != '[]'
+    runs-on: ubuntu-latest
+    # EAS's free queue is low priority; --wait keeps this job until the build and the submission are done (Actions
+    # minutes are free on a public repo).
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci --no-audit --no-fund
+        working-directory: .
+      - name: EAS's build-number counter is not below BUILD in app.config.ts
+        run: |
+          set -euo pipefail
+          eas build:version:get --platform ${{ matrix.platform }} --profile production --json --non-interactive > "$RUNNER_TEMP/remote.json" || echo '{}' > "$RUNNER_TEMP/remote.json"
+          node ../../tools/store-release/cli.mjs remote-floor --remote "$RUNNER_TEMP/remote.json"
+      # Not committed: EAS uploads this working tree. Versions are not fingerprint sources.
+      - name: Marketing version ${{ needs.plan.outputs.version }}
+        if: needs.plan.outputs.version != ''
+        run: node ../../tools/store-release/cli.mjs set-version --version "${{ needs.plan.outputs.version }}"
+      - name: Build on EAS and submit (Android -> Play internal, iPhone -> TestFlight)
+        env:
+          FP: ${{ matrix.platform == 'android' && needs.plan.outputs.android_fp || needs.plan.outputs.ios_fp }}
+        run: |
+          set -euo pipefail
+          eas build --platform ${{ matrix.platform }} --profile production --non-interactive --auto-submit --wait --json \
+            --message "ci-fp=$FP sha=${{ needs.plan.outputs.sha }}" > "$RUNNER_TEMP/build.json"
+      - name: Check the build and record it
+        env:
+          FP: ${{ matrix.platform == 'android' && needs.plan.outputs.android_fp || needs.plan.outputs.ios_fp }}
+        run: |
+          set -euo pipefail
+          node -e "
+            const b = JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP + '/build.json', 'utf8'))[0];
+            const easFp = b.fingerprint?.hash ?? b.runtime?.version ?? '';
+            const subs = (b.submissions ?? []).map((s) => s.status).join(',') || 'none';
+            console.log('EAS build', b.id, b.status, b.appVersion, '(' + b.appBuildVersion + ')', 'submission', subs);
+            if (easFp && easFp !== process.env.FP) console.log('::warning::EAS fingerprint ' + easFp + ' differs from CI ' + process.env.FP + ': over-the-air updates published by CI will not reach this build.');
+            require('fs').writeFileSync('store-build-${{ matrix.platform }}.json', JSON.stringify({ platform: '${{ matrix.platform }}', id: b.id, version: b.appVersion, build: b.appBuildVersion, fingerprint: process.env.FP, submissions: subs }));
+            require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, '- ${{ matrix.platform }}: ' + b.appVersion + ' (' + b.appBuildVersion + '), submission ' + subs + '\n');
+          "
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-build-${{ matrix.platform }}
+          path: apps/mobile/store-build-${{ matrix.platform }}.json
+
+  handoff:
+    name: Ask Todd (store-production)
+    needs: [plan, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: store-build-*
+          merge-multiple: true
+      - name: Start store-production (it waits for approval)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          get() { [ -f "store-build-$1.json" ] && node -e "console.log(JSON.parse(require('fs').readFileSync('store-build-$1.json','utf8')).$2 ?? '')" || true; }
+          version=$(get android version); [ -z "$version" ] && version=$(get ios version)
+          gh workflow run store-production.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f version="$version" \
+            -f android_version_code="$(get android build)" -f ios_build_number="$(get ios build)" \
+            -f android_fingerprint="$(get android fingerprint)" -f ios_fingerprint="$(get ios fingerprint)" \
+            -f sha="${{ needs.plan.outputs.sha }}" -f from_sha="${{ needs.plan.outputs.from_sha }}"
+          echo "Started store-production for $version: it waits for approval." >> "$GITHUB_STEP_SUMMARY"

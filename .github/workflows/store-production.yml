@@ -1,0 +1,143 @@
+# Production, behind ONE human tap (docs/STORE-RELEASES.md). Started by store-build.yml after a new build reached
+# Play internal / TestFlight, or by hand (Run workflow).
+#
+#   ready    the release-ready summary on this run's page: what changed since the last store build (PR titles), the
+#            fingerprints, the Play internal and TestFlight status. Checks the kill switch and that the
+#            store-production environment really has a required reviewer (fails safe if the repo loses that rule,
+#            e.g. a private repo on GitHub Free).
+#   promote  environment store-production (required reviewer: Todd). After approval:
+#            Android -> Production, staged rollout at STORE_ROLLOUT_START (default 0.2); store-rollout.yml takes it to
+#            100 % after ~72 h. iPhone -> App Review, release automatically after approval, phased release on.
+#
+# Reject the deployment to send nothing. dry_run = read the stores, print every change, change nothing.
+# Credentials (names only): secrets.PLAY_SERVICE_ACCOUNT_JSON, ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8.
+name: store-production
+run-name: "store-production ${{ inputs.version }}: android ${{ inputs.android_version_code || '-' }}, ios ${{ inputs.ios_build_number || '-' }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version of the builds (e.g. 2.0.1)
+        required: true
+      android_version_code:
+        description: Android versionCode on Play internal to send to production (empty = no Android)
+        required: false
+        default: ''
+      ios_build_number:
+        description: iPhone build number on TestFlight to submit for review (empty = no iPhone)
+        required: false
+        default: ''
+      sha:
+        description: Commit the builds were made from
+        required: false
+        default: ''
+      from_sha:
+        description: Commit of the previous store build (for the list of changes)
+        required: false
+        default: ''
+      android_fingerprint:
+        required: false
+        default: ''
+      ios_fingerprint:
+        required: false
+        default: ''
+      dry_run:
+        description: Read the stores and print every change, but change nothing
+        type: boolean
+        default: false
+      replace_rollout:
+        description: Android only - replace an unfinished staged rollout already on production
+        type: boolean
+        default: false
+
+concurrency:
+  group: store-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ready:
+    name: Release ready (read this, then approve)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Is store-production protected by a reviewer?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/store-production" > "$RUNNER_TEMP/env.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/env.json"
+          node tools/store-release/cli.mjs gate --env "$RUNNER_TEMP/env.json"
+      - name: Release-ready summary
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_SHA: ${{ inputs.sha || github.sha }}
+          IN_FROM: ${{ inputs.from_sha }}
+          IN_AVC: ${{ inputs.android_version_code }}
+          IN_AFP: ${{ inputs.android_fingerprint }}
+          IN_IBN: ${{ inputs.ios_build_number }}
+          IN_IFP: ${{ inputs.ios_fingerprint }}
+          GATE_OK: ${{ steps.gate.outputs.gate_ok }}
+          GATE_REASON: ${{ steps.gate.outputs.gate_reason }}
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FRACTION: ${{ vars.STORE_ROLLOUT_START || '0.2' }}
+        run: |
+          node tools/store-release/cli.mjs ready --version "$IN_VERSION" --sha "$IN_SHA" --from-sha "$IN_FROM" \
+            --android-version-code "$IN_AVC" --android-fingerprint "$IN_AFP" --ios-build-number "$IN_IBN" --ios-fingerprint "$IN_IFP" \
+            --gate-ok "$GATE_OK" --gate-reason "$GATE_REASON" --store-releases "$STORE_RELEASES" --dry-run "$DRY_RUN" --fraction "$FRACTION"
+      - name: Kill switch and approval gate
+        if: ${{ !inputs.dry_run }}
+        env:
+          STORE_RELEASES: ${{ vars.STORE_RELEASES }}
+          GATE_OK: ${{ steps.gate.outputs.gate_ok }}
+          GATE_REASON: ${{ steps.gate.outputs.gate_reason }}
+        run: |
+          if [ "$STORE_RELEASES" != "on" ]; then echo "::error::STORE_RELEASES is not on: nothing goes to production."; exit 1; fi
+          if [ "$GATE_OK" != "true" ]; then
+            echo "::error::Refusing: $GATE_REASON. Add yourself as a required reviewer of the store-production environment (Settings > Environments)."
+            exit 1
+          fi
+
+  promote:
+    name: Production (needs approval)
+    needs: ready
+    runs-on: ubuntu-latest
+    environment: store-production
+    # The iPhone step waits for TestFlight processing (up to 90 minutes) when approved quickly.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Send to production
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          WHATS_NEW: ${{ vars.STORE_WHATS_NEW }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_AVC: ${{ inputs.android_version_code }}
+          IN_IBN: ${{ inputs.ios_build_number }}
+          FRACTION: ${{ vars.STORE_ROLLOUT_START || '0.2' }}
+          REPLACE: ${{ inputs.replace_rollout }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          node tools/store-release/cli.mjs promote --version "$IN_VERSION" --android-version-code "$IN_AVC" --ios-build-number "$IN_IBN" \
+            --fraction "$FRACTION" --whats-new "$WHATS_NEW" --replace-rollout "$REPLACE" --dry-run "$DRY_RUN"
