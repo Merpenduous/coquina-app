@@ -211,6 +211,8 @@ const commands = {
       return;
     }
 
+    // The halt flag also covers an iPhone-only release (pausing is idempotent).
+    if (a.halt === 'on' && action === 'advance' && asc) await asc.setPhasedRelease('PAUSED');
     const prod = await play.readTrack('production');
     const release = stagedRelease(prod);
     summary(`Production track: ${(prod.releases ?? []).map((r) => `${r.name} ${r.status}${r.userFraction !== undefined ? ` ${Math.round(r.userFraction * 100)} %` : ''}`).join('; ') || 'empty'}`);
