@@ -2,11 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  bumpPatch, ciFingerprintTag, crashFromRows, decideBuild, environmentGate, lastStoreCommit, nextMarketingVersion,
-  prTitles, releaseReadySummary, rolloutDecision, stagedRelease,
+  DEFAULT_MAX_WEEKLY, bumpPatch, ciFingerprintTag, crashFromRows, decideBuild, environmentGate, fingerprintHash,
+  lastStoreCommit, nextMarketingVersion, parseJsonOutput, prTitles, promotingRun, releaseReadySummary, rolloutDecision,
+  runVersionCode, stagedRelease, storeKeyScope,
 } from './lib.mjs';
-import { Play } from './play.mjs';
+import { Play, parsePlayKey } from './play.mjs';
 import { Asc } from './asc.mjs';
 import { repoVersionAndBuild } from './cli.mjs';
 
@@ -49,6 +55,13 @@ test('the weekly budget stops automatic builds, force overrides', () => {
   assert.equal(decideBuild({ platform: 'ios', fingerprint: C, baseline, builds, now, maxWeekly: 4, force: true }).build, true);
 });
 
+test('the default weekly budget keeps a month within the EAS free plan (15 iOS builds)', () => {
+  assert.equal(DEFAULT_MAX_WEEKLY, 3);
+  assert.ok(DEFAULT_MAX_WEEKLY * Math.ceil(31 / 7) <= 15, 'any 31 days hold at most 5 seven-day blocks');
+  const builds = Array.from({ length: 3 }, (_, i) => ({ status: 'FINISHED', fingerprint: { hash: String(i).repeat(40) }, createdAt: '2026-12-08T00:00:00Z' }));
+  assert.equal(decideBuild({ platform: 'ios', fingerprint: C, baseline, builds, now }).budget, true);
+});
+
 test('a missing fingerprint is an error, never a build', () => {
   const d = decideBuild({ platform: 'ios', fingerprint: '', baseline, builds: [], now });
   assert.equal(d.build, false);
@@ -85,21 +98,48 @@ test('marketing version: never below the repo VERSION', () => {
 
 const staged = { name: '2.0.1 (1015)', versionCodes: ['1015'], status: 'inProgress', userFraction: 0.2 };
 
-test('rollout: waits, then completes after the hours', () => {
+test('rollout: waits, then completes after the hours, counted from the promoting run', () => {
   const base = { release: staged, storeReleases: 'on', halt: false, hours: 72 };
-  assert.equal(rolloutDecision({ ...base, startedAt: new Date('2026-12-09T12:00:00Z'), now }).action, 'wait');
-  assert.equal(rolloutDecision({ ...base, startedAt: new Date('2026-12-07T11:00:00Z'), now }).action, 'complete');
-  assert.equal(rolloutDecision({ ...base, startedAt: null, now }).action, 'wait');
+  assert.equal(rolloutDecision({ ...base, promotedAt: new Date('2026-12-09T12:00:00Z'), now }).action, 'wait');
+  assert.equal(rolloutDecision({ ...base, promotedAt: new Date('2026-12-07T11:00:00Z'), now }).action, 'complete');
 });
 
-test('rollout: the halt flag halts even with STORE_RELEASES off; the kill switch freezes', () => {
-  assert.equal(rolloutDecision({ release: staged, storeReleases: 'off', halt: true, startedAt: null, now }).action, 'halt');
+test('rollout: a rollout no store-production run sent (started by hand in Play Console) is left alone', () => {
+  const d = rolloutDecision({ release: staged, storeReleases: 'on', halt: false, promotedAt: null, now,
+    crash: { available: true, rate: 0.5, users: 1000 } });
+  assert.equal(d.action, 'none');
+  assert.match(d.reason, /not sent by a successful store-production run/);
+});
+
+test('rollout: the halt flag halts even with STORE_RELEASES off, and even a rollout started by hand; the kill switch freezes', () => {
+  assert.equal(rolloutDecision({ release: staged, storeReleases: 'off', halt: true, promotedAt: null, now }).action, 'halt');
+  assert.equal(rolloutDecision({ release: staged, storeReleases: 'on', halt: true, promotedAt: null, now }).action, 'halt');
   assert.equal(rolloutDecision({ release: { ...staged, status: 'halted' }, storeReleases: 'on', halt: true, now }).action, 'none');
-  assert.equal(rolloutDecision({ release: staged, storeReleases: 'off', halt: false, startedAt: new Date('2026-12-01T00:00:00Z'), now }).action, 'none');
+  assert.equal(rolloutDecision({ release: staged, storeReleases: 'off', halt: false, promotedAt: new Date('2026-12-01T00:00:00Z'), now }).action, 'none');
+});
+
+const run = (id, title, updated, extra = {}) => ({ id, display_title: title, status: 'completed', conclusion: 'success', head_branch: 'main', updated_at: updated, ...extra });
+
+test('rollout: only a successful, non-dry store-production run on main for THAT versionCode starts the clock', () => {
+  assert.equal(runVersionCode('store-production 2.0.1: android 1015, ios 1015'), '1015');
+  assert.equal(runVersionCode('store-production 2.0.1: android -, ios 1015'), null);
+  const runs = [
+    run(1, 'store-production 2.0.1: android 1015, ios - (dry run)', '2026-12-08T10:00:00Z'),
+    run(2, 'store-production 2.0.1: android 1015, ios -', '2026-12-08T09:00:00Z', { conclusion: 'failure' }),
+    run(3, 'store-production 2.0.1: android 10150, ios -', '2026-12-08T11:00:00Z'),
+    run(4, 'store-production 2.0.1: android 1015, ios -', '2026-12-08T12:00:00Z', { head_branch: 'other' }),
+    run(5, 'store-production 2.0.1: android 1015, ios 1015', '2026-12-07T08:00:00Z'),
+  ];
+  const r = promotingRun(runs, '1015');
+  assert.equal(r.id, 5);
+  assert.equal(r.finishedAt.toISOString(), '2026-12-07T08:00:00.000Z');
+  assert.equal(promotingRun(runs.slice(0, 4), '1015'), null, 'dry, failed, other versionCode, other branch: none counts');
+  assert.equal(promotingRun([], '1015'), null);
+  assert.equal(promotingRun(runs, undefined), null);
 });
 
 test('rollout: a high crash rate halts, too few users is no verdict', () => {
-  const base = { release: staged, storeReleases: 'on', halt: false, startedAt: new Date('2026-12-01T00:00:00Z'), now, maxCrashRate: 0.0109 };
+  const base = { release: staged, storeReleases: 'on', halt: false, promotedAt: new Date('2026-12-01T00:00:00Z'), now, maxCrashRate: 0.0109 };
   const d = rolloutDecision({ ...base, crash: { available: true, rate: 0.03, users: 400 } });
   assert.equal(d.action, 'halt');
   assert.equal(d.alarm, true);
@@ -119,12 +159,21 @@ test('stagedRelease finds only an unfinished staged release', () => {
   assert.deepEqual(stagedRelease({ releases: [staged, { status: 'completed' }] }), staged);
 });
 
-test('the gate needs a required reviewer', () => {
-  assert.equal(environmentGate({ name: 'store-production', protection_rules: [{ type: 'branch_policy' }] }).ok, false);
-  assert.equal(environmentGate({}).ok, false);
-  const g = environmentGate({ protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { login: 'someone' } }] }] });
+test('the gate needs a required reviewer, main-only branches and no administrator bypass', () => {
+  const good = { name: 'store-production', can_admins_bypass: false, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+    protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { login: 'someone' } }] }, { type: 'branch_policy' }] };
+  const g = environmentGate(good);
   assert.equal(g.ok, true);
   assert.match(g.reason, /someone/);
+  assert.equal(environmentGate({ ...good, protection_rules: [{ type: 'branch_policy' }] }).ok, false);
+  assert.equal(environmentGate({}).ok, false);
+  assert.match(environmentGate({ ...good, deployment_branch_policy: null }).reason, /every branch/);
+  assert.match(environmentGate({ ...good, can_admins_bypass: true }).reason, /bypass/);
+  assert.equal(environmentGate({ ...good, can_admins_bypass: undefined }).ok, false, 'unknown counts as on');
+  // store-rollout: no reviewer, same branch and bypass rules.
+  const rollout = { ...good, name: 'store-rollout', protection_rules: [{ type: 'branch_policy' }] };
+  assert.equal(environmentGate(rollout, { reviewer: false }).ok, true);
+  assert.equal(environmentGate({ ...rollout, deployment_branch_policy: null }, { reviewer: false }).ok, false);
 });
 
 test('the release-ready summary lists PRs, builds and the gate', () => {
@@ -258,4 +307,119 @@ test('App Store Connect: refuses while another version is with Apple; dry run wr
   const f = fakeFetch(ascRoutes([{ id: 'v1', attributes: { versionString: '2.0.0', appVersionState: 'PREPARE_FOR_SUBMISSION' } }]));
   await new Asc({ env: ascEnv, appId: '123', fetchImpl: f, dryRun: true, log: () => {} }).submitForReview({ version: '2.0.0', buildNumber: '1015', whatsNew: 'x' });
   assert.deepEqual(f.calls.filter((c) => c.method !== 'GET'), []);
+});
+
+// ---- review fixes: eas-cli output, key scope, kill switch, keys never echoed, half-finished App Review -----------------
+
+const ENV_LINE = 'Environment variables with visibility "Plain text" and "Sensitive" loaded from the "production" environment on EAS: REVENUECAT_ANDROID_KEY.';
+
+test('eas-cli JSON is read even after its "Environment variables ... loaded" line', () => {
+  const fp = JSON.stringify({ hash: C, sources: [{ type: 'dir', filePath: 'android', hash: '{x}' }] }, null, 2);
+  assert.equal(fingerprintHash(`${ENV_LINE}\n${fp}\n`), C);
+  assert.equal(fingerprintHash(fp), C, 'plain JSON still works');
+  assert.equal(fingerprintHash(`${ENV_LINE}\n${fp}\nSome trailing line } ]\n`), C, 'a trailing line too');
+  assert.equal(fingerprintHash(`warning: {not json} [nor this]\n${fp}`), C, 'a brace before the JSON that is not JSON');
+  assert.deepEqual(parseJsonOutput(`${ENV_LINE}\n[{"id":"b1"}]`), [{ id: 'b1' }], 'build:list prints an array');
+  assert.throws(() => fingerprintHash(ENV_LINE), (e) => /no JSON/.test(e.message) && !e.message.includes('REVENUECAT'));
+  assert.throws(() => fingerprintHash('{"hash":"short"}'), /40-character hash/);
+});
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cli = (args, env = {}) => {
+  try {
+    return { code: 0, out: execFileSync(process.execPath, [path.join(here, 'cli.mjs'), ...args], { encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, ...env } }) };
+  } catch (e) {
+    return { code: e.status, out: `${e.stdout}${e.stderr}` };
+  }
+};
+
+test('cli fingerprint / count-builds / record-build read eas-cli output with the leading line', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'store-release-'));
+  writeFileSync(path.join(dir, 'fp.json'), `${ENV_LINE}\n${JSON.stringify({ hash: C })}\n`);
+  assert.deepEqual(cli(['fingerprint', '--file', path.join(dir, 'fp.json')]), { code: 0, out: `${C}\n` });
+  writeFileSync(path.join(dir, 'builds.json'), `${ENV_LINE}\n[{"id":"a"},{"id":"b"}]`);
+  assert.equal(cli(['count-builds', '--builds', path.join(dir, 'builds.json')]).out, '2\n');
+  writeFileSync(path.join(dir, 'build.json'), `${ENV_LINE}\n${JSON.stringify([{ id: 'b1', status: 'FINISHED', appVersion: '2.0.1', appBuildVersion: '1015', fingerprint: { hash: C }, submissions: [{ status: 'FINISHED' }] }])}`);
+  const out = path.join(dir, 'store-build-android.json');
+  assert.equal(cli(['record-build', '--build', path.join(dir, 'build.json'), '--platform', 'android', '--fingerprint', C, '--out', out]).code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), { platform: 'android', id: 'b1', version: '2.0.1', build: '1015', fingerprint: C, submissions: 'FINISHED' });
+});
+
+test('store keys: any store key visible outside an environment is reported by name, never by value', () => {
+  assert.deepEqual(storeKeyScope({}), { ok: true, exposed: [] });
+  assert.deepEqual(storeKeyScope({ PLAY_SERVICE_ACCOUNT_JSON: ' ', ASC_API_KEY_P8: '' }), { ok: true, exposed: [] });
+  assert.deepEqual(storeKeyScope({ PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON: '{"k":1}', ASC_API_KEY_P8: 'p8' }).exposed, ['PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON', 'ASC_API_KEY_P8']);
+  const secret = 'SECRET-VALUE-123';
+  const refused = cli(['key-scope', '--fail'], { PLAY_SERVICE_ACCOUNT_JSON: secret });
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /PLAY_SERVICE_ACCOUNT_JSON is visible outside the store environments/);
+  assert.ok(!refused.out.includes(secret));
+  const warned = cli(['key-scope'], { ASC_API_KEY_P8: secret });
+  assert.equal(warned.code, 0);
+  assert.ok(!warned.out.includes(secret));
+  assert.equal(cli(['key-scope', '--fail']).code, 0);
+});
+
+test('promote: the kill switch is read again at promotion time (an approval can come days later)', () => {
+  for (const sr of ['off', '', 'ON']) {
+    const r = cli(['promote', '--version', '2.0.1', '--android-version-code', '1015', '--store-releases', sr, '--dry-run', 'false'], { PLAY_SERVICE_ACCOUNT_JSON: playKey });
+    assert.equal(r.code, 1, sr);
+    assert.match(r.out, /STORE_RELEASES is not on \(checked again after approval\)/);
+  }
+});
+
+test('a malformed Play key never shows up in an error', async () => {
+  const leaky = '{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBg';
+  for (const bad of [leaky, `x${playKey}`, playKey.slice(0, 60), '-----BEGIN PRIVATE KEY-----MIIEvQ', '{"client_email":"a","private_key":"no"}']) {
+    let msg = '';
+    try {
+      parsePlayKey(bad);
+    } catch (e) {
+      msg = e.message;
+    }
+    assert.ok(msg, 'refused');
+    assert.ok(!msg.includes('MIIE') && !msg.includes('BEGIN') && !msg.includes('service_account'), msg);
+  }
+  const damaged = JSON.stringify({ client_email: 'ci@example.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nMIIEdamaged\n-----END PRIVATE KEY-----\n' });
+  const play = new Play({ keyJson: damaged, fetchImpl: fakeFetch([]), log: () => {} });
+  await assert.rejects(play.auth(), (e) => /could not sign/.test(e.message) && !e.message.includes('MIIE'));
+  const r = cli(['promote', '--version', '2.0.1', '--android-version-code', '1015', '--store-releases', 'on'], { PLAY_SERVICE_ACCOUNT_JSON: leaky });
+  assert.equal(r.code, 1);
+  assert.ok(!r.out.includes('MIIE') && !r.out.includes('BEGIN'), r.out);
+});
+
+function halfRoutes({ versionString, attachedBuild, openSubmission = true }) {
+  return [
+    ['GET', /\/builds\?/, { data: [{ id: 'b1', attributes: { processingState: 'VALID' } }] }],
+    ['GET', /\/apps\/123\/appStoreVersions/, { data: [{ id: 'v1', attributes: { versionString, appVersionState: 'READY_FOR_REVIEW' } }] }],
+    ['GET', /\/appStoreVersions\/v1\/build$/, { data: attachedBuild ? { id: attachedBuild, attributes: { version: attachedBuild === 'b1' ? '1015' : '1014' } } : null }],
+    ['GET', /\/reviewSubmissions\?/, { data: openSubmission ? [{ id: 's9' }] : [] }],
+    ['PATCH', /\/reviewSubmissions\/s9$/, { data: { id: 's9' } }],
+  ];
+}
+
+test('App Store Connect: a half-finished submission of this version and build is finished (sent), nothing else redone', async () => {
+  const f = fakeFetch(halfRoutes({ versionString: '2.0.1', attachedBuild: 'b1' }));
+  const r = await new Asc({ env: ascEnv, appId: '123', fetchImpl: f, log: () => {}, sleep: async () => {} }).submitForReview({ version: '2.0.1', buildNumber: '1015', whatsNew: 'x' });
+  assert.equal(r.resumed, true);
+  const writes = f.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${new URL(c.url).pathname}`);
+  assert.deepEqual(writes, ['PATCH /v1/reviewSubmissions/s9']);
+  assert.equal(f.calls.at(-1).body.data.attributes.submitted, true);
+});
+
+test('App Store Connect: any other half-finished submission is refused with what to do, and nothing is written', async () => {
+  for (const [opts, re] of [
+    [{ versionString: '2.0.0', attachedBuild: 'b0' }, /2\.0\.0 is in a review submission that was never sent/],
+    [{ versionString: '2.0.1', attachedBuild: 'b0' }, /with build 1014, not 1015/],
+    [{ versionString: '2.0.1', attachedBuild: 'b1', openSubmission: false }, /no unsent review submission/],
+  ]) {
+    const f = fakeFetch(halfRoutes(opts));
+    await assert.rejects(new Asc({ env: ascEnv, appId: '123', fetchImpl: f, log: () => {}, sleep: async () => {} }).submitForReview({ version: '2.0.1', buildNumber: '1015' }), (e) => re.test(e.message) && /App Store Connect/.test(e.message));
+    assert.deepEqual(f.calls.filter((c) => c.method !== 'GET'), []);
+  }
+});
+
+test('App Store Connect: a damaged .p8 never shows up in an error', async () => {
+  const asc = new Asc({ env: { ...ascEnv, ASC_API_KEY_P8: '-----BEGIN PRIVATE KEY-----\nMIGHdamaged\n-----END PRIVATE KEY-----' }, appId: '123', fetchImpl: fakeFetch([]), log: () => {} });
+  await assert.rejects(asc.versions(), (e) => /could not sign/.test(e.message) && !e.message.includes('MIGH'));
 });

@@ -1,6 +1,8 @@
 // Google Play Developer API (publishing) and Play Developer Reporting API (vitals), for store-production.yml and
-// store-rollout.yml. The service-account key comes from the PLAY_SERVICE_ACCOUNT_JSON environment variable (a GitHub
-// secret) and never leaves this process: it is not printed, written to disk or put on a command line.
+// store-rollout.yml. The service-account key comes from the PLAY_SERVICE_ACCOUNT_JSON environment variable, which the
+// workflows fill from the ENVIRONMENT secret PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON (store-production / store-rollout
+// environments only; docs/STORE-RELEASES.md). It never leaves this process: it is not printed, written to disk or put on
+// a command line, and no error message quotes any part of it (a malformed key fails with a fixed message).
 //
 // Dry run: reads happen, every change is printed instead of sent, and the edit is discarded.
 import { createSign } from 'node:crypto';
@@ -16,10 +18,27 @@ export function hasPlayKey(env = process.env) {
   return Boolean(env.PLAY_SERVICE_ACCOUNT_JSON && env.PLAY_SERVICE_ACCOUNT_JSON.trim());
 }
 
+/**
+ * The service-account key from its JSON text. Never quotes the input: JSON.parse's own error shows the start of the
+ * text, which for a pasted key could be part of it, so every failure here is a fixed message.
+ */
+export function parsePlayKey(keyJson) {
+  let key;
+  try {
+    key = JSON.parse(keyJson);
+  } catch {
+    throw new Error('the Play service account key is not valid JSON: paste the whole downloaded .json file as the secret (its text is not shown here).');
+  }
+  if (!key || typeof key !== 'object' || typeof key.client_email !== 'string' || typeof key.private_key !== 'string' || !key.private_key.includes('PRIVATE KEY')) {
+    throw new Error('the Play service account key has no client_email / private_key: use a service account JSON key (its text is not shown here).');
+  }
+  return key;
+}
+
 export class Play {
   constructor({ keyJson = process.env.PLAY_SERVICE_ACCOUNT_JSON, dryRun = false, fetchImpl = fetch, log = console.log } = {}) {
-    if (!keyJson) throw new Error('PLAY_SERVICE_ACCOUNT_JSON is not set (GitHub secret: the Play service account JSON key).');
-    this.key = JSON.parse(keyJson);
+    if (!keyJson) throw new Error('PLAY_SERVICE_ACCOUNT_JSON is not set (environment secret PLAY_PRODUCTION_SERVICE_ACCOUNT_JSON: the production Play service account JSON key).');
+    this.key = parsePlayKey(keyJson);
     this.dryRun = dryRun;
     this.fetch = fetchImpl;
     this.log = log;
@@ -30,7 +49,12 @@ export class Play {
     if (this.token) return this.token;
     const now = Math.floor(Date.now() / 1000);
     const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(JSON.stringify({ iss: this.key.client_email, scope: SCOPES, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3000 }))}`;
-    const signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key);
+    let signature;
+    try {
+      signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key);
+    } catch {
+      throw new Error('the Play service account private_key could not sign (a damaged or truncated key?); its text is not shown here.');
+    }
     const res = await this.fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },

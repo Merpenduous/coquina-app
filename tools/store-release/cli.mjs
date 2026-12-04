@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // Store releases, the steps the store-*.yml workflows run. docs/STORE-RELEASES.md explains the pipeline.
 //
+//   node tools/store-release/cli.mjs fingerprint --file fp.json     the hash from `eas fingerprint:generate --json` output
+//   node tools/store-release/cli.mjs count-builds --builds builds.json
 //   node tools/store-release/cli.mjs plan --platform android --fingerprint <hash> --builds builds.json [--force]
+//   node tools/store-release/cli.mjs record-build --build build.json --platform android --fingerprint <hash>
+//   node tools/store-release/cli.mjs key-scope [--fail]             store keys must not be repository secrets
 //   node tools/store-release/cli.mjs version                       next marketing version (asks App Store Connect)
 //   node tools/store-release/cli.mjs set-version --version 2.0.1   writes it into THIS checkout only (never committed)
 //   node tools/store-release/cli.mjs remote-floor --remote remote.json   refuses an EAS counter below BUILD
-//   node tools/store-release/cli.mjs gate --env env.json           is store-production protected by a reviewer?
+//   node tools/store-release/cli.mjs gate --env env.json [--reviewer false --name store-rollout]   is the environment set up?
 //   node tools/store-release/cli.mjs ready ...                     the release-ready summary
 //   node tools/store-release/cli.mjs promote ... [--dry-run]       production: Play staged rollout, App Review
+//                                                                  (refuses unless --store-releases on, or a dry run)
 //   node tools/store-release/cli.mjs rollout --action advance|halt|resume|complete|status [--dry-run]
 //
 // Every change to a store is printed instead of made with --dry-run. Outputs go to $GITHUB_OUTPUT and the summary to
@@ -17,8 +22,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
-  crashFromRows, decideBuild, environmentGate, lastStoreCommit, nextMarketingVersion, prTitles, releaseReadySummary,
-  rolloutDecision, stagedRelease,
+  DEFAULT_MAX_WEEKLY, crashFromRows, decideBuild, environmentGate, fingerprintHash, lastStoreCommit, nextMarketingVersion,
+  normalizeBuildList, parseJsonOutput, prTitles, promotingRun, releaseReadySummary, rolloutDecision, stagedRelease,
+  storeKeyScope,
 } from './lib.mjs';
 import { Play, hasPlayKey } from './play.mjs';
 import { Asc, hasAscKey } from './asc.mjs';
@@ -50,6 +56,8 @@ const summary = (md) => {
 const notice = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${msg}` : msg);
 const warning = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `warning: ${msg}`);
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
+/** An eas-cli --json output file: it may start with plain lines (lib.mjs parseJsonOutput). */
+const readEasJson = (p) => parseJsonOutput(readFileSync(p, 'utf8'));
 const bool = (v) => v === true || v === 'true';
 
 export function repoVersionAndBuild(text = readFileSync(configPath, 'utf8')) {
@@ -60,12 +68,37 @@ export function repoVersionAndBuild(text = readFileSync(configPath, 'utf8')) {
 }
 
 const commands = {
+  // The runtime fingerprint from `eas fingerprint:generate --json` output (which can start with an
+  // "Environment variables ... loaded" line). Prints only the hash.
+  async fingerprint(a) {
+    console.log(fingerprintHash(readFileSync(a.file, 'utf8')));
+  },
+
+  // How many builds an `eas build:list --json` output holds.
+  async 'count-builds'(a) {
+    console.log(normalizeBuildList(readEasJson(a.builds)).length);
+  },
+
+  // Store keys must not be repository (or organization) secrets: run in a job WITHOUT an environment, with each name
+  // in STORE_KEY_SECRETS mapped from secrets.<name>. Prints names only. --fail makes a finding an error.
+  async 'key-scope'(a) {
+    const { ok, exposed } = storeKeyScope(process.env);
+    if (ok) {
+      console.log('Store keys: none is a repository or organization secret (good: they live in environment secrets only).');
+      return;
+    }
+    const msg = `${exposed.join(', ')} ${exposed.length > 1 ? 'are' : 'is'} visible outside the store environments (a repository or organization secret). Every workflow job can read it. Delete it under Settings > Secrets and variables > Actions > Repository secrets; it belongs only in the store-production / store-rollout environment secrets (docs/STORE-RELEASES.md).`;
+    summary(`**Store key exposed:** ${msg}`);
+    if (bool(a.fail)) throw new Error(msg);
+    warning(msg);
+  },
+
   // Does this platform need a store build for the fingerprint of the merged commit?
   async plan(a) {
     const platform = a.platform;
     const baseline = readJson(path.join(here, 'baseline.json'));
-    const builds = a.builds ? readJson(a.builds) : [];
-    const d = decideBuild({ platform, fingerprint: a.fingerprint, baseline, builds, maxWeekly: Number(a['max-weekly'] ?? 4), force: bool(a.force) });
+    const builds = a.builds ? readEasJson(a.builds) : [];
+    const d = decideBuild({ platform, fingerprint: a.fingerprint, baseline, builds, maxWeekly: Number(a['max-weekly'] || DEFAULT_MAX_WEEKLY), force: bool(a.force) });
     output('build', d.build);
     output('reason', d.reason);
     output('last_commit', lastStoreCommit({ platform, baseline, builds }) ?? '');
@@ -77,7 +110,7 @@ const commands = {
   async version() {
     const { version: repoVersion } = repoVersionAndBuild();
     if (!hasAscKey()) {
-      warning(`No App Store Connect key in GitHub secrets: using VERSION ${repoVersion} from app.config.ts as is.`);
+      warning(`No App Store Connect key in the store-rollout environment: using VERSION ${repoVersion} from app.config.ts as is.`);
       output('version', repoVersion);
       return;
     }
@@ -101,7 +134,12 @@ const commands = {
   // `eas build:version:get --json` -> refuse when EAS would hand out a build number at or below one already shipped.
   async 'remote-floor'(a) {
     const { build } = repoVersionAndBuild();
-    const remote = a.remote ? readJson(a.remote) : {};
+    let remote;
+    try {
+      remote = a.remote ? readEasJson(a.remote) : {};
+    } catch {
+      remote = {};
+    }
     for (const [key, label] of [['versionCode', 'Android versionCode'], ['buildNumber', 'iOS buildNumber']]) {
       if (remote[key] === undefined) {
         console.log(`${label}: no EAS counter yet; the first cloud build starts from BUILD ${build} + 1.`);
@@ -113,6 +151,19 @@ const commands = {
     }
   },
 
+  // `eas build --json --wait` output -> store-build-<platform>.json (for the hand-off) and the run summary.
+  async 'record-build'(a) {
+    const platform = a.platform;
+    const b = normalizeBuildList(readEasJson(a.build))[0];
+    if (!b) throw new Error('eas build printed no build');
+    const easFp = b.fingerprint?.hash ?? b.runtime?.version ?? '';
+    const subs = (b.submissions ?? []).map((s) => s.status).join(',') || 'none';
+    console.log('EAS build', b.id, b.status, b.appVersion, `(${b.appBuildVersion})`, 'submission', subs);
+    if (easFp && easFp !== a.fingerprint) warning(`EAS fingerprint ${easFp} differs from CI ${a.fingerprint}: over-the-air updates published by CI will not reach this build.`);
+    writeFileSync(a.out ?? `store-build-${platform}.json`, JSON.stringify({ platform, id: b.id, version: b.appVersion, build: b.appBuildVersion, fingerprint: a.fingerprint, submissions: subs }));
+    summary(`- ${platform}: ${b.appVersion} (${b.appBuildVersion}), submission ${subs}`);
+  },
+
   async gate(a) {
     let env;
     try {
@@ -120,9 +171,10 @@ const commands = {
     } catch {
       env = {};
     }
-    const g = environmentGate(env);
+    const g = environmentGate(env, { reviewer: a.reviewer !== 'false', name: a.name ?? 'store-production' });
     output('gate_ok', g.ok);
     output('gate_reason', g.reason);
+    if (!g.ok && bool(a.fail)) throw new Error(`Refusing: ${g.reason} (Settings > Environments; docs/STORE-RELEASES.md).`);
     if (!g.ok) warning(g.reason);
   },
 
@@ -138,8 +190,11 @@ const commands = {
     }
     const android = a['android-version-code'] ? { versionCode: a['android-version-code'], fingerprint: a['android-fingerprint'] } : null;
     const ios = a['ios-build-number'] ? { buildNumber: a['ios-build-number'], fingerprint: a['ios-fingerprint'] } : null;
+    // This job has no store key on purpose (the keys live only in the store-production environment). Approving runs
+    // the promotion, which refuses a versionCode that is not on Play internal and waits for TestFlight processing.
+    const notChecked = 'not checked here (no store key before approval); the promotion refuses a build that is not there';
     if (android) {
-      if (!hasPlayKey()) android.testStatus = 'unknown (no PLAY_SERVICE_ACCOUNT_JSON)';
+      if (!hasPlayKey()) android.testStatus = notChecked;
       else {
         try {
           const t = await new Play().readTrack('internal');
@@ -151,7 +206,7 @@ const commands = {
       }
     }
     if (ios) {
-      if (!hasAscKey()) ios.testStatus = 'unknown (no App Store Connect key)';
+      if (!hasAscKey()) ios.testStatus = notChecked;
       else {
         try {
           ios.testStatus = `TestFlight: ${await new Asc().buildStatus({ version, buildNumber: ios.buildNumber })}`;
@@ -171,6 +226,10 @@ const commands = {
     const bn = a['ios-build-number'];
     const whatsNew = a['whats-new'] || 'Bug fixes and improvements.';
     if (!vc && !bn) throw new Error('nothing to promote: give --android-version-code and/or --ios-build-number');
+    // The kill switch, read again when the promotion runs: an approval can come days after the ready job checked it.
+    if (!dryRun && a['store-releases'] !== 'on') {
+      throw new Error('STORE_RELEASES is not on (checked again after approval): nothing was sent to production.');
+    }
     const failures = [];
     if (vc) {
       try {
@@ -221,22 +280,27 @@ const commands = {
       return;
     }
     const vc = (release.versionCodes ?? [])[0];
-    let crash = null;
+    // Only a rollout this pipeline started: the newest successful, non-dry store-production run that sent this
+    // versionCode. Its finish time starts the clock. No such run (a rollout started by hand in Play Console): left
+    // alone, except by the halt flag.
+    let runs;
     try {
-      crash = crashFromRows(await play.crashRows(7), vc);
-    } catch (e) {
-      notice(`No crash data (Play Developer Reporting API): ${e.message.slice(0, 160)}. Relying on the halt flag.`);
+      runs = a.runs ? readJson(a.runs).workflow_runs ?? [] : [];
+    } catch {
+      runs = [];
     }
-    // The clock: the first day Play reports users on this versionCode (Google's review time does not count), else
-    // when the store-production run that promoted it finished.
-    let startedAt = crash?.firstDay ?? null;
-    if (!startedAt && a.runs) {
-      const runs = readJson(a.runs).workflow_runs ?? [];
-      const run = runs.find((r) => r.conclusion === 'success' && String(r.display_title).includes(`android ${vc},`) && !String(r.display_title).includes('dry run'));
-      if (run) startedAt = new Date(run.updated_at);
+    const run = promotingRun(runs, vc);
+    if (run) console.log(`versionCode ${vc} was sent by store-production run ${run.id}, finished ${run.finishedAt.toISOString()}.`);
+    let crash = null;
+    if (run) {
+      try {
+        crash = crashFromRows(await play.crashRows(7), vc);
+      } catch (e) {
+        notice(`No crash data (Play Developer Reporting API): ${e.message.slice(0, 160)}. Relying on the halt flag.`);
+      }
     }
     const d = rolloutDecision({
-      release, storeReleases: a['store-releases'], halt: a.halt === 'on', startedAt,
+      release, storeReleases: a['store-releases'], halt: a.halt === 'on', promotedAt: run?.finishedAt ?? null,
       hours: Number(a.hours ?? 72), maxCrashRate: Number(a['max-crash-rate'] ?? 0.0109), crash,
     });
     summary(`Rollout of ${release.name}: **${d.action}**, ${d.reason}`);
