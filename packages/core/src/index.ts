@@ -187,6 +187,7 @@ export * from './export/cookbook';
 export * from './billing/packs';
 export * from './billing/demoContent';
 export * from './account/accountDeleter';
+export * from './account/personName';
 export * from './importer/learned/learnedFormat';
 export * from './importer/shareInbox';
 export * from './library/collectionStats';

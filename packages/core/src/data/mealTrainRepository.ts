@@ -4,6 +4,7 @@
 // (the Firestore layout the rules read). The local stub groups (ids starting "group-") stay on the phone.
 //
 // The tables are synchronous here, so the writes need no lock: each runs to the end before another can start.
+import { PersonNames } from '../account/personName';
 import type { AuthService } from '../cloud/cloudContracts';
 import type { Closeable } from '../cooktogether/cookTogether';
 import { newId } from '../grocery/merger';
@@ -72,14 +73,12 @@ export class MealTrainRepository {
     return s;
   }
 
+  /** The volunteer name on a day I take, which the group sees: signed out (never synced) "You"; signed in, the first
+   * name from the sign-in, or "A Coquina cook". Never any part of the email address (core PersonNames). */
   currentName(): string {
     const u = this.auth.signedInUser.value;
     if (u === null) return MealTrainRepository.localName;
-    if (u.displayName !== null && !kotlinIsBlank(u.displayName)) return u.displayName;
-    const at = u.email?.indexOf('@') ?? -1;
-    const local = u.email === null ? null : at < 0 ? u.email : u.email.substring(0, at);
-    if (local !== null && !kotlinIsBlank(local)) return local;
-    return MealTrainRepository.localName;
+    return PersonNames.firstName(u.displayName);
   }
 
   observeAll(onValue: (t: MealTrain[]) => void): Closeable {
