@@ -1,19 +1,59 @@
 // Twin of the unit tests in coquina_flutter test/features/ideas/ideas_screen_test.dart (the ideas board's rules).
 import { expect, test } from 'vitest';
-import { idea, IdeaLimits, IdeaProblem, Ideas, IdeaVote, InMemoryIdeasRemote } from '../../src/ideas/ideas';
+import { IDEA_NAME_NOTE, IDEA_NO_NAME, idea, IdeaLimits, IdeaProblem, Ideas, IdeaVote, InMemoryIdeasRemote } from '../../src/ideas/ideas';
 
 test('first names only, and the limits', () => {
-  expect(IdeaLimits.firstName('Todd Clark')).toBe('Todd');
-  expect(IdeaLimits.firstName(null)).toBe('Someone');
-  expect(IdeaLimits.maskedName('toddclark@example.com')).toBe('to...rk');
-  expect(IdeaLimits.maskedName('david1@example.com')).toBe('da...d1');
-  expect(IdeaLimits.maskedName('david@example.com')).toBe('Anon');
-  expect(IdeaLimits.maskedName('toddclark')).toBe('to...rk');
-  expect(IdeaLimits.maskedName(null)).toBe('Anon');
-  expect(IdeaLimits.maskedName('')).toBe('Anon');
+  expect(IdeaLimits.firstName('Sam Example')).toBe('Sam');
+  expect(IdeaLimits.firstName('  Jo   Fakename  ')).toBe('Jo');
+  expect(IdeaLimits.firstName(null)).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.firstName(undefined)).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.firstName('   ')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.firstName('x'.repeat(40))).toBe('x'.repeat(IdeaLimits.nameMax));
   expect(IdeaLimits.problem('ab', '')).not.toBeNull();
   expect(IdeaLimits.problem('Dark mode', 'x'.repeat(501))).not.toBeNull();
   expect(IdeaLimits.problem('Dark mode', '')).toBeNull();
+});
+
+test('the neutral label fits the rules (1 to 30 characters) and names no email', () => {
+  expect(IDEA_NO_NAME).toBe('A Coquina cook');
+  expect(IDEA_NO_NAME.length).toBeGreaterThanOrEqual(1);
+  expect(IDEA_NO_NAME.length).toBeLessThanOrEqual(IdeaLimits.nameMax);
+  expect(IDEA_NAME_NOTE).toContain(IDEA_NO_NAME);
+  expect(IDEA_NAME_NOTE).not.toMatch(/email/i);
+});
+
+test('never any part of an email: a display name that is an email address posts as the neutral label', () => {
+  expect(IdeaLimits.firstName('sam.example@example.com')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.firstName('sam.example@example.com Example')).toBe(IDEA_NO_NAME);
+});
+
+test('display time: stored email-derived labels (and blanks) show as the neutral label; real first names show', () => {
+  // What the retired email label wrote: two characters, "...", two characters, or "Anon".
+  expect(IdeaLimits.shownName('sa...le')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('fa...e1')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('Anon')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('é😀...😀z')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('someone@example.com')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('   ')).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName(null)).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName(undefined)).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName(42)).toBe(IDEA_NO_NAME);
+  expect(IdeaLimits.shownName('Sam')).toBe('Sam');
+  expect(IdeaLimits.shownName('Coquina team')).toBe('Coquina team');
+  expect(IdeaLimits.shownName(IDEA_NO_NAME)).toBe(IDEA_NO_NAME);
+  // Not the retired shape: kept.
+  expect(IdeaLimits.shownName('Jo...')).toBe('Jo...');
+  expect(IdeaLimits.shownName('Annie')).toBe('Annie');
+});
+
+test('reading an idea doc applies the display-time name', () => {
+  const at = (firstName: unknown) => Ideas.fromFields('a', { title: 'A', uid: 'u', firstName, up: 0, down: 0, score: 0, hidden: false }, null).firstName;
+  expect(at('sa...le')).toBe(IDEA_NO_NAME);
+  expect(at('Anon')).toBe(IDEA_NO_NAME);
+  expect(at(undefined)).toBe(IDEA_NO_NAME);
+  expect(at('Sam')).toBe('Sam');
+  expect(Ideas.fromFields('b', { title: 'B', votes: 1, hidden: false }, null).firstName).toBe(IDEA_NO_NAME);
 });
 
 test('Top sorts by score then newest; Newest by time', () => {
