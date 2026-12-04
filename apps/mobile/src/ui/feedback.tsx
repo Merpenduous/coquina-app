@@ -78,7 +78,7 @@ async function postAsIdea(auth: AuthService, ideas: IdeasRemote, agreements: Acc
   if (problem !== null) return `${notPosted}. ${problem}`;
   if (!(await ensureTermsAccepted(agreements, user.uid))) return `${notPosted}.`;
   try {
-    await ideas.post(user.uid, IdeaLimits.maskedName(user.email), title, detail);
+    await ideas.post(user.uid, IdeaLimits.firstName(user.displayName), title, detail);
     return 'Also posted to the Ideas board. Others see it there once it has been reviewed.';
   } catch (e) {
     return e instanceof IdeaProblem ? `${notPosted}. ${e.message}` : `${notPosted}. Couldn't post that just now.`;

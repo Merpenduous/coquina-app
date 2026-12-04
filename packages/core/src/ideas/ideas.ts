@@ -21,6 +21,8 @@ export interface Idea {
   readonly title: string;
   readonly detail: string;
   readonly uid: string;
+  /** The name shown with the idea: the poster's first name, or IDEA_NO_NAME. Never any part of an email address
+   * (fromFields replaces a stored email-derived label). */
   readonly firstName: string;
   /** Epoch ms (0 while the server time is still on its way). */
   readonly createdAt: number;
@@ -70,7 +72,7 @@ export const Ideas = {
       title: s('title', ''),
       detail: s('detail', ''),
       uid: s('uid', ''),
-      firstName: s('firstName', 'Someone'),
+      firstName: IdeaLimits.shownName(m['firstName']),
       createdAt: createdAtMs ?? 0,
       up: old ? count('votes') : count('up'),
       down: old ? 0 : count('down'),
@@ -103,6 +105,15 @@ export const IdeaVote = {
   },
 };
 
+/** Shown for a poster with no name on their sign-in, and for an idea stored with an email-derived label. */
+export const IDEA_NO_NAME = 'A Coquina cook';
+
+/** Under the app's Share an idea box: who sees an idea, and with what name. */
+export const IDEA_NAME_NOTE = `Everyone signed in sees it, with your first name from your Google or Apple sign-in (or "${IDEA_NO_NAME}" if it has no name).`;
+
+/** The retired email-derived label: two characters, "...", two characters (counted as code points). */
+const EMAIL_DERIVED = /^.{2}\.\.\..{2}$/su;
+
 export const IdeaLimits = {
   titleMin: 3,
   titleMax: 80,
@@ -121,22 +132,23 @@ export const IdeaLimits = {
     return null;
   },
 
-  /** Todd's change (2026-11-30): the name an idea shows, from the sign-in email. The part before @ (the whole thing if
-   * there is no @): its first two characters, "...", its last two ("toddclark@x.com" -> "to...rk"). Five characters or
-   * fewer, or no email -> "Anon". The full email never goes on the board. */
-  maskedName(email: string | null | undefined): string {
-    const e = (email ?? '').trim();
-    const at = e.indexOf('@');
-    const local = [...(at < 0 ? e : e.substring(0, at))];
-    if (local.length <= 5) return 'Anon';
-    return `${local.slice(0, 2).join('')}...${local.slice(-2).join('')}`;
-  },
-
-  /** First name only: "Todd Clark" -> "Todd"; no name -> "Someone". */
+  /** The name a new idea is posted with (2026-12-04, as the privacy policy says): the first word of the account's
+   * display name from its Google or Apple sign-in ("Sam Example" -> "Sam"). No name -> IDEA_NO_NAME. Never anything
+   * from an email address: a name with an @ in it is treated as no name. */
   firstName(displayName: string | null | undefined): string {
     const n = (displayName ?? '').trim().split(/\s+/)[0] ?? '';
-    if (n === '') return 'Someone';
+    if (n === '' || n.includes('@')) return IDEA_NO_NAME;
     return n.length > IdeaLimits.nameMax ? n.substring(0, IdeaLimits.nameMax) : n;
+  },
+
+  /** The name an idea shows, from its stored firstName, at display time. Ideas posted between 2026-11-30 and
+   * 2026-12-04 (and by app builds of that time) stored a label made from the email address: its first two and last
+   * two characters ("ab...yz") or "Anon". Those, anything with an @, and a missing or blank name all show as
+   * IDEA_NO_NAME, so no part of an email address is ever shown on the board. */
+  shownName(stored: unknown): string {
+    const n = typeof stored === 'string' ? stored.trim() : '';
+    if (n === '' || n.includes('@') || n === 'Anon' || EMAIL_DERIVED.test(n)) return IDEA_NO_NAME;
+    return n;
   },
 
   /** Highest score first (then newest); or newest first. */
