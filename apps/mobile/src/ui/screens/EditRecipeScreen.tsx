@@ -16,6 +16,7 @@ import {
   splitPaste,
   typedToRecipe,
   ImportDestinations,
+  searchOrLink,
   WebRecipeImporter,
   type AiGate,
   type CheckFields,
@@ -26,8 +27,8 @@ import {
   type Recipe,
   type RecipePart,
 } from '@coquina/core';
-import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
 import { innerBack, useLeaveGuard } from '../shellBar';
@@ -93,12 +94,12 @@ export function EditRecipeScreen({
   const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
   const [start, setStartNow] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
-  // The add steps taken, so each one's back arrow (and Android's Back) goes up one step (Import a recipe -> Add a
+  // The add steps taken, so each one's back arrow (and Android's Back) goes up one step (Search for recipes -> Add a
   // recipe), not out of the whole add flow (bug hunt 2026-12-02). The step it opened on is the top.
   const [trail, setTrail] = useState<Start[]>([]);
   const setStart = (next: Start): void => {
     if (next === start) return;
-    // Back to a step already on the trail (the browser's Close to Import a recipe) drops what was after it.
+    // Back to a step already on the trail (the browser's Close to Search for recipes) drops what was after it.
     const at = trail.indexOf(next);
     if (at >= 0) setTrail(trail.slice(0, at));
     else setTrail([...trail, start]);
@@ -110,7 +111,7 @@ export function EditRecipeScreen({
     setTrail(trail.slice(0, -1));
     setStartNow(prev);
   };
-  // Todd's change (1.0.17): the in-app browser, reached only from Import a recipe; Check opens over it and comes back.
+  // Todd's change (1.0.17): the in-app browser, reached only from Search for recipes; Check opens over it and comes back.
   const [browseUrl, setBrowseUrl] = useState<string | null>(null);
   const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (r: { id: string | null; said: string } | null) => void } | null>(null);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
@@ -192,7 +193,7 @@ function Choose({ data, ai, dest, onClose, onPick }: { data: DataContainer; ai: 
       <BackBar title="Add a recipe" onBack={onClose} />
       <View style={styles.body}>
         <DestinationRow pick={dest} />
-        <AddOption label="Import from a recipe site" note="Paste a link, or tap Share in Chrome" onPress={() => onPick('link')} />
+        <AddOption label="Search for recipes" note="Find one on Google and share it to Coquina, or paste a link" onPress={() => onPick('link')} />
         <AddOption label="Snap a cookbook page" note={snapOn ? 'Claude reads the page; keeps the photo' : 'Read on your phone; keeps the photo'} onPress={() => onPick('snap-cookbook')} />
         {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
         <AddOption label="Write my own" note="Type it in, or paste the whole recipe" onPress={() => onPick('own')} />
@@ -214,6 +215,10 @@ function AddOption({ label, note, onPress }: { label: string; note: string; onPr
 
 const importer = new WebRecipeImporter();
 
+// Search for recipes (Todd 2026-12-05; was "Import a recipe"): what the person types is searched for on Google in the
+// phone's own browser ("waffles" -> "waffles recipes"), and the recipe page they find comes back through Share ->
+// Coquina, which opens this screen on that link and reads it straight away. A link typed or pasted here is imported as
+// before, and Browse still opens Coquina's own recipe-site browser.
 function ImportLink({
   initialUrl,
   dest,
@@ -234,16 +239,18 @@ function ImportLink({
   const [url, setUrl] = useState(initialUrl);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<ImportError | null>(null);
+  /** The words last searched for: the steps for coming back with a recipe show under the box. */
+  const [searched, setSearched] = useState<string | null>(null);
+  const [noBrowser, setNoBrowser] = useState(false);
   const run = useRef(0);
-  const canImport = url.trim() !== '' && !loading;
+  const what = searchOrLink(url);
 
-  const go = async (): Promise<void> => {
-    if (!canImport) return;
+  const importLink = async (link: string): Promise<void> => {
     const mine = ++run.current;
     setLoading(true);
     setFailed(null);
     try {
-      const r = await importer.import(url, () => run.current !== mine);
+      const r = await importer.import(link, () => run.current !== mine);
       if (run.current !== mine) return;
       if (r.kind === 'failure') setFailed(r.error);
       else onNext(draftToRecipe(r.parsed.draft, importExtras(r.parsed)), missingNote(r.parsed.missing));
@@ -253,17 +260,38 @@ function ImportLink({
       if (run.current === mine) setLoading(false);
     }
   };
+  const go = (): void => {
+    if (what === null || loading) return;
+    if (what.kind === 'link') {
+      void importLink(what.url);
+      return;
+    }
+    setNoBrowser(false);
+    setSearched(url.trim());
+    void Linking.openURL(what.url).catch(() => setNoBrowser(true));
+  };
+  // A link shared into Coquina (Share -> Coquina from the browser) is read at once: the person already picked it.
+  useEffect(() => {
+    const shared = searchOrLink(initialUrl);
+    if (shared !== null && shared.kind === 'link') void importLink(shared.url);
+    // Once, for the link the screen was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const cancel = (): void => {
     run.current++;
     setLoading(false);
   };
+  const shareSteps =
+    Platform.OS === 'ios'
+      ? 'Found one you like? Tap Share in your browser, then Coquina (under More the first time), and come back here. Or copy the page link and paste it above.'
+      : 'Found one you like? In your browser tap ⋮ then Share, and pick Coquina. It comes straight back here. Or copy the page link and paste it above.';
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Import a recipe" onBack={onClose} />
+      <BackBar title="Search for recipes" onBack={onClose} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <DestinationRow pick={dest} />
-        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Recipe link</Text>
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>What do you want to make?</Text>
         <TextInput
           value={url}
           onChangeText={(s) => {
@@ -271,14 +299,14 @@ function ImportLink({
             setFailed(null);
           }}
           editable={!loading}
-          placeholder="https://"
+          autoFocus={initialUrl === ''}
+          placeholder="Waffles, or paste a recipe link"
           placeholderTextColor={t.onSurfaceVariant}
-          keyboardType="url"
           autoCapitalize="none"
           autoCorrect={false}
-          returnKeyType="go"
-          onSubmitEditing={() => void go()}
-          accessibilityLabel="Recipe link"
+          returnKeyType={what?.kind === 'link' ? 'go' : 'search'}
+          onSubmitEditing={go}
+          accessibilityLabel="What do you want to make, or a recipe link"
           style={[styles.input, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
         />
         {loading ? (
@@ -292,14 +320,24 @@ function ImportLink({
             <View style={[styles.note, { backgroundColor: t.tertiaryContainer }]}>
               <Text style={{ color: t.onSurface }}>{IMPORT_ERROR_MESSAGES[failed]}</Text>
             </View>
-            <Button label="Try again" onPress={() => void go()} />
+            <Button label="Try again" onPress={go} />
             <Button label="Write it in instead" onPress={onWriteOwn} />
           </View>
         ) : (
-          <Button label="Import" onPress={() => void go()} />
+          <Button label={what?.kind === 'link' ? 'Import' : 'Search'} onPress={go} kind={what === null ? 'outlined' : 'filled'} />
+        )}
+        {!loading && searched !== null && (
+          <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh, gap: space.xs }]} accessibilityLiveRegion="polite">
+            <Text style={{ color: t.onSurface, fontWeight: '600' }}>
+              {noBrowser ? "Couldn't open your browser." : `Searching Google for “${searched}” in your browser.`}
+            </Text>
+            <Text style={{ color: t.onSurface }}>{noBrowser ? 'Try Browse below, or paste a recipe link above.' : shareSteps}</Text>
+          </View>
         )}
         {!loading && <Button label="Browse" kind="outlined" onPress={() => onBrowse(url.trim() === '' ? null : url.trim())} />}
-        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>We read one page and keep the link to the original site.</Text>
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+          {searched === null ? 'Search opens Google in your browser. Share the recipe page to Coquina and we read it, keeping the link to the original site.' : 'We read one page and keep the link to the original site.'}
+        </Text>
       </ScrollView>
     </View>
   );

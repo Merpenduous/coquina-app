@@ -1,6 +1,6 @@
 // The in-app browser (Flutter features/add/browser/browser_screen.dart and browser_view.dart; Todd's changes 1.0.17
 // "Add a browser where there's an overlay button that says add to recipe box" and "Browser only shows when adding by
-// site"). Opened only from Import a recipe. An address/search bar, back / forward / reload, a progress bar, and a
+// site"). Opened only from Search for recipes. An address/search bar, back / forward / reload, a progress bar, and a
 // floating "Add to recipe box" button that lights up when the page carries schema.org Recipe data. Tapping it imports
 // the page already loaded (no second fetch), then the usual Check screen, then "Saved" with Open recipe / Keep browsing.
 //
@@ -74,7 +74,7 @@ export function BrowserScreen({
   // Its own bottom bar (back, forward, Add): the shell's tab bar steps aside.
   useImmersive('browser');
   const web = useRef<WebHandle>(null);
-  // The link typed on Import a recipe: a recipe site or a search opens here; another site opens in the phone's browser
+  // The link typed on Search for recipes: a recipe site or a search opens here; another site opens in the phone's browser
   // (below) and this view starts empty.
   const opening = initialUrl === null ? null : browserOpen(initialUrl);
   const first = opening === null ? null : opening.step.kind === 'load' ? opening.url : opening.step.kind === 'loadInstead' ? opening.step.url : null;
@@ -99,7 +99,7 @@ export function BrowserScreen({
   const waiting = useRef<((h: string | null) => void) | null>(null);
 
   // Android's Back (core misc/shellBack.ts): a page back in the browser's history, and from its first page back to
-  // Import a recipe (the arrow's own step), never out of the whole add flow.
+  // Search for recipes (the arrow's own step), never out of the whole add flow.
   const systemBack = (): void => {
     if (canBack) web.current?.goBack();
     else onClose();

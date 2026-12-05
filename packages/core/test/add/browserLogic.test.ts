@@ -1,7 +1,7 @@
 // Twin of coquina_flutter test/features/add/browser_logic_test.dart (Todd's change 1.0.17). decodePageHtml has no
 // twin: react-native-webview hands the page back as a message, already a plain string.
 import { expect, test } from 'vitest';
-import { addressToUrl, BROWSER_SEARCH_URL, browserOpen, browserStep, isRecipeSiteUrl, navigationFor, searchUrl, webHost } from '../../src/add/browserLogic';
+import { addressToUrl, BROWSER_SEARCH_URL, browserOpen, browserStep, isRecipeSiteUrl, navigationFor, searchOrLink, searchUrl, webHost } from '../../src/add/browserLogic';
 import { hostIsUnder, isRecipeHost, RECIPE_SITES } from '../../src/importer/recipeSites';
 import { stepShopStep } from '../../src/grocery/stepShop';
 
@@ -15,6 +15,16 @@ test('addressToUrl: addresses load, other text searches', () => {
   expect(addressToUrl('best Recipes for soup')).toBe('https://www.google.com/search?safe=active&q=best+Recipes+for+soup');
   expect(addressToUrl('mailto:me@example.test')!.startsWith(BROWSER_SEARCH_URL)).toBe(true);
   expect(addressToUrl('   ')).toBeNull();
+});
+
+test('searchOrLink: Search for recipes searches words and imports links', () => {
+  expect(searchOrLink('waffles')).toEqual({ kind: 'search', url: 'https://www.google.com/search?safe=active&q=waffles+recipes' });
+  expect(searchOrLink('  chicken pot pie ')).toEqual({ kind: 'search', url: 'https://www.google.com/search?safe=active&q=chicken+pot+pie+recipes' });
+  expect(searchOrLink('best recipe for soup')!.url).toBe('https://www.google.com/search?safe=active&q=best+recipe+for+soup');
+  expect(searchOrLink('https://www.allrecipes.com/recipe/1')).toEqual({ kind: 'link', url: 'https://www.allrecipes.com/recipe/1' });
+  expect(searchOrLink('allrecipes.com/recipe/1')).toEqual({ kind: 'link', url: 'https://allrecipes.com/recipe/1' });
+  expect(searchOrLink('Try this! https://example.com/pie. via Chrome')).toEqual({ kind: 'link', url: 'https://example.com/pie' });
+  expect(searchOrLink('   ')).toBeNull();
 });
 
 test('navigationFor: web pages load, tel/mailto go outside, the rest is blocked', () => {
