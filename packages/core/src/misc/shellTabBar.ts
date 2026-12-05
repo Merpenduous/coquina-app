@@ -12,7 +12,7 @@ export type ImmersiveMode =
   | 'cook'
   /** Cooking along in a Cook together session (its own Cook mode). */
   | 'cookTogether'
-  /** The in-app browser on Import a recipe (its own bottom bar). */
+  /** The in-app browser on Search for recipes (its own bottom bar). */
   | 'browser'
   /** Snap a recipe: taking and cropping the photos. */
   | 'snap';

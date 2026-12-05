@@ -55,6 +55,30 @@ export function searchUrl(text: string): string {
   return `${BROWSER_SEARCH_URL}${encodeQueryComponent(q)}`;
 }
 
+/**
+ * Search for recipes (Todd 2026-12-05: "waffles" opens a Google search for "waffles recipes" in the phone's browser).
+ * SafeSearch on, as the in-app browser; " recipes" added unless the words already say recipe.
+ */
+export function recipesSearchUrl(text: string): string {
+  const words = text.trim();
+  const q = /recipe/i.test(words) ? words : `${words} recipes`;
+  return `${BROWSER_SEARCH_URL}${encodeQueryComponent(q)}`;
+}
+
+/**
+ * The Search for recipes box: a link (a whole address, a bare site such as "allrecipes.com/recipe/1", or shared text
+ * with a link in it) is imported; any other words are searched for on Google. null for an empty box.
+ */
+export function searchOrLink(input: string): { kind: 'link' | 'search'; url: string } | null {
+  const text = input.trim();
+  if (text === '') return null;
+  const inText = /[hH][tT][tT][pP][sS]?:\/\/[^\s<>"']+/.exec(text);
+  if (inText !== null) return { kind: 'link', url: inText[0].replace(/[.,);!?]+$/, '') };
+  const address = addressToUrl(text);
+  if (address !== null && !address.startsWith(BROWSER_SEARCH_URL)) return { kind: 'link', url: address };
+  return { kind: 'search', url: recipesSearchUrl(text) };
+}
+
 /** allow: load it here; openOutside: hand it to the phone (tel:, mailto:); block: ignore it. */
 export type BrowserNavigation = 'allow' | 'openOutside' | 'block';
 
