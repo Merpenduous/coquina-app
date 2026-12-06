@@ -9,7 +9,9 @@
 //
 // Recipe sites only (Todd 2026-12-03, so the App Store's "Unrestricted web access" answer is No): every page this
 // browser is asked to open goes through core browserStep. A listed recipe site (core importer/recipeSites.ts) or a
-// SafeSearch Google search loads here; any other site goes to the phone's browser and this view stays where it was.
+// SafeSearch Google search loads here. Any other site is not shown here: a card offers to import the recipe from its
+// link (Todd, feedback 2026-12-05: "It opens a new browser when it should stay in Coquina. I can't import") or to open it
+// in the phone's browser, and this view stays where it was.
 // Searches are Google with safe=active, put back on if a page drops it. A line under the address bar says so.
 import { BrowserText, READ_PAGE_SCRIPT, browserOpen, browserStep, pageHasRecipe, type ImportError, type ImportResult } from '@coquina/core';
 import { useEffect, useRef, useState, type ComponentType, type RefAttributes } from 'react';
@@ -36,7 +38,7 @@ interface WebHandle {
 // to never; the props used here are the shared ones, so the Android set types them.
 const WebView = RNWebView as unknown as ComponentType<AndroidWebViewProps & RefAttributes<WebHandle>>;
 
-type Panel = { kind: 'none' } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string | null; said: string };
+type Panel = { kind: 'none' } | { kind: 'outside'; url: string } | { kind: 'importing' } | { kind: 'noRecipe' } | { kind: 'failed'; message: string } | { kind: 'saved'; id: string | null; said: string };
 
 /** "https://www.allrecipes.com/recipe/21014/pancakes/" -> "allrecipes.com"; anything else as it is. */
 export function siteOf(address: string): string {
@@ -54,6 +56,7 @@ export function BrowserScreen({
   onOpenRecipe,
   onWriteOwn,
   onSnap,
+  onImportLink = null,
 }: {
   initialUrl: string | null;
   onClose: () => void;
@@ -69,6 +72,9 @@ export function BrowserScreen({
   onWriteOwn: () => void;
   /** Snap a recipe; offered only while Advanced features are on. */
   onSnap: (() => void) | null;
+  /** Imports the recipe from a link on a site this browser doesn't show (the Search for recipes importer); null = the
+   * phone's browser opens it, as before. */
+  onImportLink?: ((url: string) => void) | null;
 }) {
   const t = useTheme();
   // Its own bottom bar (back, forward, Add): the shell's tab bar steps aside.
@@ -80,8 +86,13 @@ export function BrowserScreen({
   const first = opening === null ? null : opening.step.kind === 'load' ? opening.url : opening.step.kind === 'loadInstead' ? opening.step.url : null;
   const [source, setSource] = useState<string | null>(first);
   const [address, setAddress] = useState(first ?? '');
+  /** A page this browser doesn't show: the card (import it, or the phone's browser); tel: and mailto: go straight out. */
+  const leaving = (u: string): void => {
+    if (onImportLink !== null && /^https?:\/\//i.test(u)) setPanel({ kind: 'outside', url: u });
+    else openOutside(u);
+  };
   useEffect(() => {
-    if (opening !== null && opening.step.kind === 'outside') openOutside(opening.step.url);
+    if (opening !== null && opening.step.kind === 'outside') leaving(opening.step.url);
     // Once, for the link the browser was opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -126,8 +137,8 @@ export function BrowserScreen({
     if (o.step.kind === 'load') show(o.url);
     else if (o.step.kind === 'loadInstead') show(o.step.url);
     else if (o.step.kind === 'outside') {
-      // Not a recipe site: the phone's browser shows it; the bar goes back to the page still showing here.
-      openOutside(o.step.url);
+      // Not a recipe site: the card offers to import it or open it outside; the bar goes back to the page still showing here.
+      leaving(o.step.url);
       setAddress(url ?? '');
     }
   };
@@ -242,7 +253,7 @@ export function BrowserScreen({
               const step = browserStep(r.url, top);
               if (step.kind === 'load') return true;
               if (step.kind === 'loadInstead') goInstead(step.url);
-              else if (step.kind === 'outside' && top) openOutside(step.url);
+              else if (step.kind === 'outside' && top) leaving(step.url);
               return false;
             }}
             onLoadStart={(e) => {
@@ -251,7 +262,7 @@ export function BrowserScreen({
               const step = browserStep(e.nativeEvent.url, true);
               if (step.kind !== 'load') {
                 web.current?.stopLoading();
-                if (step.kind === 'outside') openOutside(step.url);
+                if (step.kind === 'outside') leaving(step.url);
                 if (step.kind === 'loadInstead') goInstead(step.url);
                 else if (e.nativeEvent.canGoBack) web.current?.goBack();
                 else setSource(null);
@@ -293,7 +304,7 @@ export function BrowserScreen({
             }}
           />
         )}
-        {source !== null && (
+        {(source !== null || panel.kind === 'outside') && (
           <View style={styles.overlay} pointerEvents="box-none">
             {panel.kind === 'none' ? (
               <Pressable
@@ -306,6 +317,30 @@ export function BrowserScreen({
               </Pressable>
             ) : (
               <View style={[styles.card, { backgroundColor: t.surface }]} accessibilityLiveRegion="polite">
+                {panel.kind === 'outside' && (
+                  <>
+                    <Text style={{ color: t.onSurface, fontWeight: '700' }}>{siteOf(panel.url)}</Text>
+                    <Text style={{ color: t.onSurface }}>{BrowserText.outside}</Text>
+                    <Button
+                      label={BrowserText.importIt}
+                      onPress={() => {
+                        const u = panel.url;
+                        keepBrowsing();
+                        onImportLink?.(u);
+                      }}
+                    />
+                    <Button
+                      label={BrowserText.openOutside}
+                      kind="outlined"
+                      onPress={() => {
+                        const u = panel.url;
+                        keepBrowsing();
+                        openOutside(u);
+                      }}
+                    />
+                    <Button label={BrowserText.keepBrowsing} kind="outlined" onPress={keepBrowsing} />
+                  </>
+                )}
                 {panel.kind === 'importing' && <Text style={{ color: t.onSurface }}>{BrowserText.reading}</Text>}
                 {panel.kind === 'noRecipe' && (
                   <>

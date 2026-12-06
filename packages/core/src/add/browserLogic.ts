@@ -231,5 +231,10 @@ export const BrowserText = {
   openRecipe: 'Open recipe',
   keepBrowsing: 'Keep browsing',
   /** The line under the address bar (Todd 2026-12-03). */
-  sitesNote: "Coquina's browser opens recipe sites. Other links open in your browser.",
+  sitesNote: "Coquina's browser opens recipe sites. A recipe on another site can still be imported.",
+  /** A link to a site the browser doesn't show (Todd, feedback 2026-12-05: "It opens a new browser when it should stay
+   * in Coquina. I can't import"): the page is imported from its link, or opened in the phone's browser if asked. */
+  outside: "Coquina's browser doesn't open this site, but it can import the recipe from it.",
+  importIt: 'Import the recipe',
+  openOutside: 'Open in my browser',
 } as const;

@@ -197,3 +197,19 @@ export const AddPopup = {
     return store === null ? line : `${line} · ${store}`;
   },
 } as const;
+
+/**
+ * Who put a line on the family's list, under the line (Todd, feedback 2026-12-06: "In family, put who added it to the
+ * list"): "Added by Sarah", "Added by you". Only on a shared list; nothing for a line without addedBy (an older app)
+ * or one from someone no longer in the family. [nameOf] as AddPopup's.
+ */
+export function addedByLine(
+  by: string | null | undefined,
+  c: { readonly me: string | null; readonly shared: boolean },
+  nameOf: (uid: string) => string | null | undefined,
+): string | null {
+  if (!c.shared || by == null || by === '') return null;
+  if (by === c.me) return 'Added by you';
+  const n = firstName(nameOf(by));
+  return n === null ? null : `Added by ${n}`;
+}

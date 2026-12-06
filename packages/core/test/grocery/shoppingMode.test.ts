@@ -9,6 +9,7 @@ import { GroceryRepository } from '../../src/data/repositories';
 import { SyncMappers } from '../../src/data/syncOutboxWriter';
 import {
   AddPopup,
+  addedByLine,
   AddWatch,
   firstName,
   itemsText,
@@ -308,5 +309,25 @@ describe('the push to a locked phone (shoppingUntil)', () => {
     await expect(d.setShopping(1)).resolves.toBeUndefined();
     const old = new FamilyNotifyDevices(new Push(), { put: async () => {}, remove: async () => {} }, new MutableStateFlow(authUser('me', null, 'Me', null)), SettingsStore.inMemory(), 'ios', new MutableStateFlow<string | null>('f1'));
     await expect(old.setShopping(1)).resolves.toBeUndefined();
+  });
+});
+
+describe('addedByLine (feedback 2026-12-06: who added a family list line)', () => {
+  const names = new Map([['u-sarah', 'Sarah Jane Smith'], ['u-blank', '  ']]);
+  const nameOf = (uid: string): string | null => names.get(uid) ?? null;
+  const fam = { me: 'u-me', shared: true };
+
+  test('names the member by first name, and says you for your own', () => {
+    expect(addedByLine('u-sarah', fam, nameOf)).toBe('Added by Sarah');
+    expect(addedByLine('u-me', fam, nameOf)).toBe('Added by you');
+  });
+
+  test('says nothing on your own list, without addedBy, or for someone not known', () => {
+    expect(addedByLine('u-sarah', { me: 'u-me', shared: false }, nameOf)).toBeNull();
+    expect(addedByLine(null, fam, nameOf)).toBeNull();
+    expect(addedByLine(undefined, fam, nameOf)).toBeNull();
+    expect(addedByLine('', fam, nameOf)).toBeNull();
+    expect(addedByLine('u-gone', fam, nameOf)).toBeNull();
+    expect(addedByLine('u-blank', fam, nameOf)).toBeNull();
   });
 });
