@@ -16,6 +16,7 @@
 import {
   AddPopup,
   AddWatch,
+  addedByLine,
   MutableStateFlow,
   Shopping,
   SHOPPING_HEARTBEAT_MS,
@@ -81,6 +82,8 @@ export interface ShoppingMode {
   closePopup(): void;
   /** Goes up by one each time the cart should wiggle. */
   readonly wiggle: number;
+  /** "Added by Sarah" for a line of the family's list (core addedByLine); null on your own list. */
+  addedBy(by: string | null | undefined): string | null;
 }
 
 /** Shopping mode for the List: [onEnded] hears the line to say when it ended by itself. */
@@ -205,6 +208,7 @@ export function useShoppingMode(o: { data: DataContainer; family?: FamilyService
   }, [inSight]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nameOf = (uid: string): string | null => fam?.members.find((m) => m.uid === uid)?.name ?? null;
+  const meNow = useStateFlow(me);
   const popup: PopupText | null = adds === null || adds.length === 0 ? null : { ...AddPopup.parts(adds, nameOf), text: AddPopup.text(adds, nameOf) };
 
   return {
@@ -218,6 +222,7 @@ export function useShoppingMode(o: { data: DataContainer; family?: FamilyService
     popup: inSight ? popup : null,
     closePopup: () => setAdds(null),
     wiggle,
+    addedBy: (by: string | null | undefined): string | null => addedByLine(by, { me: meNow?.uid ?? null, shared }, nameOf),
   };
 }
 

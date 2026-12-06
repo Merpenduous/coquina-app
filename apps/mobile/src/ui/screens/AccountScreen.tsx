@@ -31,6 +31,9 @@ import { Icon } from '../icons';
 import { DefaultBoxRow } from './DefaultBoxRow';
 import { EXPERIENCE_TITLE, ExperienceScreen, useHidden } from './ExperienceScreen';
 
+/** The least time "Get the latest update" spins before it says what it found. */
+const UPDATE_SPIN_MS = 2500;
+
 /** "Get the latest update", under the version line. Todd (2026-12-01): "can i force a rebuild to current?" Asks for the
  * newest over-the-air update, downloads it and restarts into it; none: says so. Hidden where updates are off (a
  * development build). Disabled while a sync is writing, so the restart never cuts one off. */
@@ -42,21 +45,28 @@ function LatestUpdate({ syncing }: { syncing: boolean }) {
   const get = async (): Promise<void> => {
     setLine(null);
     setState('checking');
+    // Todd (feedback 2026-12-02): "have it spin 2.5 seconds so it feels legit". What it says shows only once the
+    // spinner has turned for UPDATE_SPIN_MS; a real update still downloads and restarts as soon as it can.
+    const spun = new Promise<void>((done) => setTimeout(done, UPDATE_SPIN_MS));
+    const say = async (text: string): Promise<void> => {
+      await spun;
+      setLine(text);
+    };
     try {
       const check = await Updates.checkForUpdateAsync();
       if (!check.isAvailable) {
-        setLine('You have the latest update.');
+        await say('You have the latest update.');
         return;
       }
       setState('downloading');
       const got = await Updates.fetchUpdateAsync();
       if (!got.isNew) {
-        setLine('You have the latest update.');
+        await say('You have the latest update.');
         return;
       }
       await Updates.reloadAsync(); // the app restarts into the new version
     } catch {
-      setLine("Couldn't get the update. Check the connection and try again.");
+      await say("Couldn't get the update. Check the connection and try again.");
     } finally {
       setState('idle');
     }

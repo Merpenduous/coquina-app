@@ -263,13 +263,6 @@ export function PantryScreen({
         run: () => act(() => PantryMoves.undo(pantry, other, m)),
       });
     });
-  const copyMine = (): void => {
-    const n = PantryMoves.toCopy(data.pantry.all(), data.familyPantry.all()).length;
-    Alert.alert(FamilyPantryWords.copyMine, FamilyPantryWords.copyConfirm(n), [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Copy', onPress: () => act(() => say(FamilyPantryWords.copied(PantryMoves.copyAll(data.pantry, data.familyPantry)))) },
-    ]);
-  };
   // Todd (2026-12-02): "Move my pantry to the family pantry": the whole pantry, after a confirm that says how many;
   // what the family pantry already has is combined with it as Tidy pantry combines duplicates (core PantryMoves.moveAll);
   // Undo puts everything back.
@@ -375,7 +368,7 @@ export function PantryScreen({
 
   const body = (): React.ReactNode => {
     if (items === null) return null;
-    // An empty family pantry: start from yours (a copy, with a confirm), or add things with +.
+    // An empty family pantry: start from yours (moved, with a confirm and Undo), or add things with +.
     if (items.length === 0 && onFamily) {
       return (
         <View style={[styles.starterCard, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
@@ -383,7 +376,8 @@ export function PantryScreen({
             {FamilyPantryWords.emptyTitle}
           </Text>
           <Text style={{ color: t.onSurfaceVariant, textAlign: 'center' }}>{FamilyPantryWords.emptyText}</Text>
-          {mineCount > 0 && <Button label={FamilyPantryWords.copyMine} onPress={copyMine} />}
+          {/* Todd (feedback 2026-12-02): "Move to family pantry not copy". */}
+          {mineCount > 0 && <Button label={FamilyPantryWords.moveAllMenu} onPress={moveMine} />}
           <Pressable onPress={() => setDialog({ editing: null })} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }}>
             <Text style={{ color: t.primary }}>Add things myself</Text>
           </Pressable>

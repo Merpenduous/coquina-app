@@ -113,6 +113,9 @@ export function EditRecipeScreen({
   };
   // Todd's change (1.0.17): the in-app browser, reached only from Search for recipes; Check opens over it and comes back.
   const [browseUrl, setBrowseUrl] = useState<string | null>(null);
+  // A link on a site the browser doesn't show, handed back to Search for recipes to import (feedback 2026-12-05); n
+  // remounts the screen so it reads at once, as a shared link does.
+  const [handed, setHanded] = useState<{ url: string; n: number } | null>(null);
   const [review, setReview] = useState<{ recipe: Recipe; note: string | null; done: (r: { id: string | null; said: string } | null) => void } | null>(null);
   const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const advancedOff = useStateFlow(data.settings.advancedOff);
@@ -135,6 +138,10 @@ export function EditRecipeScreen({
           onOpenRecipe={(id) => onDone(id)}
           onWriteOwn={() => setStart('own')}
           onSnap={advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') ? () => setStart('snap-cookbook') : null}
+          onImportLink={(u) => {
+            setHanded((h) => ({ url: u, n: (h?.n ?? 0) + 1 }));
+            setStart('link');
+          }}
         />
         <Modal visible={review !== null} animationType="slide" onRequestClose={() => {
           // Android's Back over the Check screen: its own back arrow's (asks before throwing the import away).
@@ -164,7 +171,8 @@ export function EditRecipeScreen({
   if (start === 'link')
     return (
       <ImportLink
-        initialUrl={initialUrl ?? ''}
+        key={handed === null ? 'link' : `link-${handed.n}`}
+        initialUrl={handed?.url ?? initialUrl ?? ''}
         dest={dest}
         onClose={up}
         onWriteOwn={() => setStart('own')}

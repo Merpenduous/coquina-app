@@ -584,6 +584,7 @@ export function ListScreen({
   const renderRow = (row: GroceryRow, index: number, muted = false): ReactNode => {
     const item = row.item;
     const picked = state.selected.has(item.id);
+    const addedBy = shop.addedBy(item.addedBy);
     const tap = (): void => (onAll || selecting ? vm.select(item) : check(item, !item.checked));
     return (
       <Pressable
@@ -599,6 +600,8 @@ export function ListScreen({
         <View style={{ flex: 1 }}>
           <Text style={{ color: muted ? t.onSurfaceVariant : t.onSurface, fontSize: shop.on ? 20 : 16, textDecorationLine: muted ? 'line-through' : 'none' }}>{row.text}</Text>
           {!muted && row.detail !== null && row.detail.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: shop.on ? 15 : 13 }}>{row.detail}</Text>}
+          {/* Todd (feedback 2026-12-06): "In family, put who added it to the list" (core addedByLine). */}
+          {!muted && addedBy !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: shop.on ? 14 : 12 }}>{addedBy}</Text>}
         </View>
         {onAll && !muted && (
           <Pressable
