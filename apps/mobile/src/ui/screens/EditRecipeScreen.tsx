@@ -539,7 +539,7 @@ function Check({
 
   const save = (): void => {
     if (f.title.trim() === '') return setError('Give it a title.');
-    if (lineItems(f.ingredients).length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
+    if (lineItems(f.ingredients).length === 0 && lineItems(f.optional ?? '').length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
     if (family !== undefined) {
       if (saving) return;
       setSaving(true);
@@ -620,6 +620,8 @@ function Check({
         </View>
         <CourseChips selected={f.courses} onToggle={(c) => set({ courses: toggled(f.courses, c) })} />
         <Field label={`Ingredients (${lineItems(f.ingredients).length})`} value={f.ingredients} onChange={(ingredients) => set({ ingredients })} multiline />
+        {/* Todd (2026-12-07): the Optional section. Move a line between the two boxes to make it optional or not. */}
+        <Field label={`Optional ingredients (${lineItems(f.optional ?? '').length})`} value={f.optional ?? ''} onChange={(optional) => set({ optional })} multiline short />
         <Field label={`Steps (${lineItems(f.steps).length})`} value={f.steps} onChange={(steps) => set({ steps })} multiline />
         {family === undefined && <Field label="Notes" value={f.notes} onChange={(notes) => set({ notes })} multiline short />}
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Tags</Text>

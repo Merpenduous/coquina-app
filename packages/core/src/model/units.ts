@@ -50,6 +50,11 @@ export interface Ingredient {
   readonly name: string;
   readonly note: string | null;
   readonly section: string | null;
+  /** Todd's change (2026-12-07), not in Kotlin: in the recipe's Optional section (model/optionalIngredients.ts). Left
+   * out (never false) when it is an ordinary ingredient. */
+  readonly optional?: true;
+  /** Only with optional: switched off, so the grocery list and pantry leave it out. Left out when on. */
+  readonly off?: true;
 }
 
 export function ingredient(
@@ -64,6 +69,7 @@ export function ingredient(
     name: fields.name ?? raw,
     note: fields.note ?? null,
     section: fields.section ?? null,
+    ...(fields.optional === true ? { optional: true as const, ...(fields.off === true ? { off: true as const } : {}) } : {}),
   };
 }
 

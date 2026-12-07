@@ -14,7 +14,7 @@ import { PhotoImage } from '../photoImage';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
-import { StandardizeIngredients, type Ingredient, type StandardizedLine } from '@coquina/core';
+import { OptionalIngredients, StandardizeIngredients, type Ingredient, type IngredientRow, type StandardizedLine } from '@coquina/core';
 import { StandardizeReview } from './StandardizeReview';
 import { FAB_SIZE, fabIcon, RecipeActions, RecipeFlash, type MenuItem, type SoundsGood } from './RecipeActions';
 import { AddToDay, AddToDaySheet, type PlanOnDay } from './AddToDay';
@@ -68,6 +68,9 @@ export interface SharedRecipeHost {
   readonly removeLabel: string;
   /** Saves simplified steps to the shared copy; says what happened. */
   saveSimplified(steps: readonly Step[]): Promise<string>;
+  /** Saves the ingredients after an optional one was switched on or off (2026-12-07); what to say, or null for nothing
+   * (it simply worked). Left out: the switches can't be changed here. */
+  saveIngredients?(ingredients: readonly Ingredient[]): Promise<string | null>;
   /** Add to a day for a recipe that isn't in your box: on the plan showing, shared so it opens from there; undefined =
    * the ordinary Add to a day. */
   readonly plan?: PlanOnDay;
@@ -340,6 +343,20 @@ export function RecipeScreen({
     setStdUndo(null);
   };
 
+  // Optional ingredients' switches (2026-12-07): saved on the recipe itself, like its heart and stars; on a shared box
+  // recipe only by whoever may edit it (the shared copy changes for everyone), and not while it is still loading.
+  const canSwitch = !loading && (family === null || (family.canChange && family.saveIngredients !== undefined));
+  const setIngredientOn = (index: number, on: boolean): void => {
+    if (!canSwitch) return;
+    if (family === null) {
+      data.recipes.update(id, (r) => copyRecipe(r, { ingredients: OptionalIngredients.setOn(r.ingredients, index, on) }));
+      return;
+    }
+    const next = OptionalIngredients.setOn(recipe.ingredients, index, on);
+    setFamilyRecipe((r) => (r === null ? r : copyRecipe(r, { ingredients: next })));
+    void family.saveIngredients?.(next).then((said) => { if (said !== null) setFlash(said); });
+  };
+
   if (cooking) {
     return (
       <CookScreen
@@ -526,23 +543,54 @@ export function RecipeScreen({
               </Pressable>
             </View>
           )}
-          {recipe.ingredients.map((ing, i) => {
-            const on = ticked.has(i);
-            const toggle = (): void => {
-              const next = new Set(ticked);
-              if (on) next.delete(i);
-              else next.add(i);
-              setTicked(next);
+          {(() => {
+            // Todd (2026-12-07): optional ingredients show under their own heading, each with an on/off switch; the
+            // stored list keeps its order (steps point at ingredients by index).
+            const { main, optional } = OptionalIngredients.split(recipe.ingredients);
+            const row = ({ ingredient: ing, index: i }: IngredientRow): React.ReactNode => {
+              const on = ticked.has(i);
+              const used = OptionalIngredients.isOn(ing);
+              const toggle = (): void => {
+                const next = new Set(ticked);
+                if (on) next.delete(i);
+                else next.add(i);
+                setTicked(next);
+              };
+              return (
+                <View key={i} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Pressable onPress={toggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={[styles.ingredient, { flex: 1 }]}>
+                    <Checkbox checked={on} />
+                    <Text style={[styles.line, { color: on || !used ? t.onSurfaceVariant : t.onSurface, flex: 1, textDecorationLine: on ? 'line-through' : 'none' }]}>
+                      {displayFull(IngredientFormatter.display(ing, factor, units))}
+                    </Text>
+                  </Pressable>
+                  {ing.optional === true && (
+                    <Switch
+                      value={used}
+                      onValueChange={(v) => setIngredientOn(i, v)}
+                      disabled={!canSwitch}
+                      accessibilityLabel={`Use ${ing.name}`}
+                      testID={`optional-switch-${i}`}
+                    />
+                  )}
+                </View>
+              );
             };
             return (
-              <Pressable key={i} onPress={toggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={styles.ingredient}>
-                <Checkbox checked={on} />
-                <Text style={[styles.line, { color: on ? t.onSurfaceVariant : t.onSurface, flex: 1, textDecorationLine: on ? 'line-through' : 'none' }]}>
-                  {displayFull(IngredientFormatter.display(ing, factor, units))}
-                </Text>
-              </Pressable>
+              <>
+                {main.map(row)}
+                {optional.length > 0 && (
+                  <>
+                    <Text style={{ color: t.primary, fontWeight: '700', marginTop: space.md }}>{OptionalIngredients.heading}</Text>
+                    <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                      {canSwitch ? "Switch off what you'll skip. It stays off the grocery list." : 'Only the person who added this recipe can switch these.'}
+                    </Text>
+                    {optional.map(row)}
+                  </>
+                )}
+              </>
             );
-          })}
+          })()}
 
           {!loading && <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
@@ -819,7 +867,11 @@ function shareTextOf(r: Recipe): string {
   if (url !== null) return `${r.title}\n${url}`;
   const out: string[] = [r.title];
   if (r.description.trim() !== '') out.push('', r.description);
-  if (r.ingredients.length > 0) out.push('', 'Ingredients', ...r.ingredients.map((i) => `- ${i.raw}`));
+  if (r.ingredients.length > 0) {
+    const { main, optional } = OptionalIngredients.textLines(r.ingredients, (i) => i.raw);
+    out.push('', 'Ingredients', ...main.map((l) => `- ${l}`));
+    if (optional.length > 0) out.push('', OptionalIngredients.heading, ...optional.map((l) => `- ${l}`));
+  }
   if (r.steps.length > 0) out.push('', 'Steps', ...r.steps.map((s, i) => `${i + 1}. ${s.text}`));
   return out.join('\n');
 }

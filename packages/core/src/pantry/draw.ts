@@ -14,6 +14,7 @@ import {
   type PantryItem,
   type Recipe,
 } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import { MEASURE_UNITS, type Ingredient } from '../model/units';
 import { UnitConverter } from '../units/units';
 import { drainContainers, reconcileContainers } from './containers';
@@ -288,7 +289,7 @@ export const PantryDraw = {
   draw(r: Recipe, pantry: readonly PantryItem[], now: number, factor = 1.0, rates: PantryDrawRates = DEFAULT_RATES): PantryUse[] {
     const taken = new Map<string, number>();
     const exact = new Map<string, number>();
-    const used = r.ingredients.filter((it) => !kotlinIsBlank(it.name) && !PantryNames.isAssumed(it.name));
+    const used = r.ingredients.filter((it) => !kotlinIsBlank(it.name) && !PantryNames.isAssumed(it.name) && OptionalIngredients.isOn(it));
     for (const ing of used) {
       for (const item of PantryMatcher.itemsFor(ing.name, pantry)) {
         const share = PantryPackage.ofItem(item)?.shareUsedBy(ing, factor) ?? null;

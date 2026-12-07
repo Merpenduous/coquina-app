@@ -9,6 +9,7 @@ export * from './units/units';
 export * from './parse/parsing';
 export * from './grocery/merger';
 export * from './model/models';
+export * from './model/optionalIngredients';
 export * from './pantry/names';
 export * from './pantry/logic';
 export * from './pantry/package';

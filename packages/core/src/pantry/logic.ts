@@ -3,6 +3,7 @@
 // come next.
 import { AisleCategorizer } from '../grocery/merger';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim, trimChars } from '../kotlin/strings';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import { pantryItem, type AisleCategory, type PantryCategory, type PantryItem, type PantryLevel, type Recipe } from '../model/models';
 import { PantryIndex, PantryNames } from './names';
 
@@ -53,6 +54,7 @@ export const PantryLogic = {
       let missing = 0;
       for (const ing of r.ingredients) {
         if (kotlinIsBlank(ing.name)) continue;
+        if (OptionalIngredients.isOptional(ing)) continue; // never "missing" (2026-12-07)
         real++;
         if (index.mark(ing.name) === 'NEED' && ++missing > allowMissing) break;
       }

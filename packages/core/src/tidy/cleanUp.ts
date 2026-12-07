@@ -9,6 +9,7 @@ import { GroceryMerger } from '../grocery/merger';
 import { kotlinJsonEncode } from '../kotlin/json';
 import { JavaRegex, JavaRegexExt, kotlinIsBlank, kotlinLowercase, kotlinTrim, removePrefix, removeSuffix } from '../kotlin/strings';
 import { copyRecipe, ingredientsEqual, stepsEqual, stringsEqual, type Recipe } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import type { Ingredient, Step } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
 import { AiAnswers, AiJson, type AiAnswer } from './organize';
@@ -179,7 +180,7 @@ function at<T>(xs: readonly T[], i: number): T {
 }
 
 const applyIngredient = (old: Ingredient, line: string): Ingredient =>
-  line === (kotlinIsBlank(old.raw) ? old.name : old.raw) ? old : IngredientParser.parse(line, old.section);
+  line === (kotlinIsBlank(old.raw) ? old.name : old.raw) ? old : OptionalIngredients.keepFlags(old, IngredientParser.parse(line, old.section));
 
 const applyStep = (old: Step, line: string): Step =>
   line === old.text ? old : { ...old, text: line, highlights: old.highlights.filter((it) => line.includes(it)) };

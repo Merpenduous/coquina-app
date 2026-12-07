@@ -975,6 +975,14 @@ export function GroupRecipeScreen({
       data.recipes.setSimplified(recipeId, st);
       return groups.shareRecipe(groupId, copyRecipe(mineNow, { simplifiedSteps: st }), data.tidyMarks.get(recipeId)).then((x) => (x.kind === 'Ok' ? 'Simplified steps saved to your recipe and the group.' : (resultText(x) ?? 'Simplified here.')));
     },
+    // Optional ingredients' switches (2026-12-07): your own recipe changes, and the group gets the new copy.
+    saveIngredients: mine
+      ? (ingredients) => {
+          const now = data.recipes.update(recipeId, (x) => copyRecipe(x, { ingredients }));
+          if (now === null) return Promise.resolve('Switched here only.');
+          return groups.shareRecipe(groupId, now, data.tidyMarks.get(recipeId)).then((x) => (x.kind === 'Ok' ? null : (resultText(x) ?? 'Switched on your recipe only.')));
+        }
+      : undefined,
     plan: !mine && inFamily ? (recipe, day, slot) => family.planRecipe(recipe, day, slot, gr.tidy ?? null) : undefined,
     edit: () => onEditOwn(recipeId),
     remove,
