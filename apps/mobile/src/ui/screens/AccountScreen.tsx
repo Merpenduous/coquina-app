@@ -217,15 +217,8 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
         <VoiceSettings data={data} natural={cloud?.naturalVoice ?? null} />
         {cloud !== null && user !== null && <BlockedPeopleSection safety={cloud.safety} blocked={blocked} />}
         <Text style={[styles.h2, { color: t.onSurface }]}>Settings</Text>
-        {cloud !== null && (
-          <Pressable onPress={() => openSub(setFamilyOpen)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: t.onSurface, fontSize: 16 }}>Family</Text>
-              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>One meal plan and one grocery list for the whole family, while everyone keeps their own recipes.</Text>
-            </View>
-            <Icon name="chevron_right_rounded" size={24} color={t.onSurfaceVariant} />
-          </Pressable>
-        )}
+        {/* Todd (2026-12-07, "simplify" #9): Family lives on the Groups tab with Friend Groups and Cooking Classes; its
+            card there opens the same Family screen. A family invite link still opens it here at once. */}
         {/* Experience (Todd, 2026-12-01): "How do you use Coquina?", and every switch it sets. */}
         <Pressable onPress={() => openSub(setExperienceOpen)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
           <View style={{ flex: 1 }}>
@@ -286,7 +279,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
             <Text style={{ color: t.onSurface, fontSize: 16 }}>Advanced features for me</Text>
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
               {familyBlock
-                ? 'Your family has turned advanced features off for you (Settings > Family). They can only be turned back on there.'
+                ? 'Your family has turned advanced features off for you (Groups > Family). They can only be turned back on there.'
                 : user !== null
                   ? "On: AI help is offered to you. Off: none is offered and nothing is sent for it. For you only: it follows your account to every phone and the website, and your family's settings don't change."
                   : 'On: AI help is offered on this phone. Off: none is offered and nothing is sent for it.'}

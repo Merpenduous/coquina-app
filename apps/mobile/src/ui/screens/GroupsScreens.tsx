@@ -440,7 +440,7 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                 ) : (
                   <>
                     <Text style={{ color: t.onSurface, fontWeight: '600', fontSize: 16 }}>No family yet</Text>
-                    <Text style={{ color: t.onSurfaceVariant }}>Share one meal plan and grocery list. Got a family invite? Use Join with a code below. To start a family, go to Settings {'>'} Family.</Text>
+                    <Text style={{ color: t.onSurfaceVariant }}>Share one meal plan and grocery list. Tap here to start a family, or use Join with a code below for an invite.</Text>
                   </>
                 )}
               </Pressable>
