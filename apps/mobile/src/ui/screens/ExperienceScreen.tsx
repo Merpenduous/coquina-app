@@ -11,6 +11,7 @@ import { BackBar } from '../components';
 import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Text } from '../typography';
+import { RATE_ON } from '../features';
 
 export const EXPERIENCE_TITLE = 'Experience';
 export const EXPERIENCE_QUESTION = 'How do you use Coquina?';
@@ -87,7 +88,7 @@ export function ExperienceScreen({ data, onBack }: { data: DataContainer; onBack
         <Text style={[styles.h2, { color: t.onSurface }]} accessibilityRole="header">
           Show on screen
         </Text>
-        {EXPERIENCE_FEATURES.map((f) => (
+        {EXPERIENCE_FEATURES.filter((f) => RATE_ON || f.name !== 'rate').map((f) => (
           <View key={f.name} style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.onSurface, fontSize: 16 }}>{f.label}</Text>

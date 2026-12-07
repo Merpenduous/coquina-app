@@ -30,6 +30,7 @@ import { AddToDaySheet, MoveToDay } from './AddToDay';
 import { SnackLine, type Snack } from '../snackLine';
 import { FillWeek } from './FillWeek';
 import { FamilyWishes } from './FamilyParts';
+import { SOUNDS_GOOD_ON } from '../features';
 import { PlaceButton, PlaceNote, usePlaces } from '../PlaceSwitcher';
 import { PlanQuickAdd, type QuickAddDay } from './PlanQuickAdd';
 import { planToday } from '../mealtime';
@@ -191,7 +192,7 @@ export function PlanScreen({
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <TabBar title="Plan" right={<View style={{ marginRight: space.sm }}><PlaceButton tab="plan" placed={placed} /></View>} />
       <PlaceNote note={placed.shown.note} />
-      {family != null && <FamilyWishes family={family} />}
+      {SOUNDS_GOOD_ON && family != null && <FamilyWishes family={family} />}
       <View style={styles.weekRow}>
         <Pressable onPress={() => setWeekStart(weekStart - 7)} accessibilityLabel="Previous week" hitSlop={10}>
           <View style={styles.arrow}><Icon name="chevron_left_rounded" size={32} color={t.primary} /></View>

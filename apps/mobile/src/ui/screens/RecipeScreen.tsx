@@ -12,6 +12,7 @@ import { display, Text, TextInput } from '../typography';
 import { BackBar, Button, topInset, useRecipePhoto, useSmallerPhoto } from '../components';
 import { PhotoImage } from '../photoImage';
 import { Checkbox, EaseFace, EaseRow, StarRating } from '../faces';
+import { EASE_FACES_ON } from '../features';
 import { FeedbackButton } from '../feedback';
 import { CookScreen } from './CookScreen';
 import { OptionalIngredients, StandardizeIngredients, type Ingredient, type IngredientRow, type StandardizedLine } from '@coquina/core';
@@ -485,10 +486,10 @@ export function RecipeScreen({
             <StarRating rating={recipe.rating} size={RATING_SIZE} onRate={(n) => (family !== null ? family.setMarks({ rating: n }) : data.recipes.setRating(recipe.id, n))} />
           </View>
           {family !== null && family.ratingNote !== null && <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{family.ratingNote}</Text>}
-          <View style={styles.ratingRow}>
+          {EASE_FACES_ON && <View style={styles.ratingRow}>
             <Text style={[styles.ratingLabel, { color: t.onSurfaceVariant }]}>Ease of Cooking</Text>
             <EaseRow ease={recipe.easeRating} size={RATING_SIZE} onPick={(e) => (family !== null ? family.setMarks({ easeRating: e }) : data.recipes.setEase(recipe.id, e))} />
-          </View>
+          </View>}
           {stats.length > 0 && (
             <View style={styles.statRow}>
               {stats.map(([label, m], i) => (
@@ -747,7 +748,7 @@ export function RecipeScreen({
                 <View key={p.uid} style={[styles.ratingRow, { gap: space.sm, paddingVertical: 2 }]}>
                   <Text style={{ color: t.onSurface, fontSize: 15, flexShrink: 1, minWidth: 80 }} numberOfLines={1}>{p.name}</Text>
                   {p.rating !== null && <StarRating rating={p.rating} size={18} />}
-                  {p.easeRating !== null && <EaseFace ease={p.easeRating} />}
+                  {EASE_FACES_ON && p.easeRating !== null && <EaseFace ease={p.easeRating} />}
                   {p.favorite && <Icon name="favorite_rounded" size={20} color={t.primary} label="A favorite" />}
                 </View>
               ))}

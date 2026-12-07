@@ -82,6 +82,7 @@ import { useHidden } from './ExperienceScreen';
 import { AddToDay, AddToDaySheet } from './AddToDay';
 import { SnackLine, type Snack } from '../snackLine';
 import { PendingRecipeSheet } from './PendingRecipeScreen';
+import { SOUNDS_GOOD_ON } from '../features';
 
 /** Narrower than 360 dp (a 320 dp phone, or Display size turned up). */
 const narrowScreen = Dimensions.get('window').width < 360;
@@ -537,7 +538,7 @@ export function LibraryScreen({
         setQuery={setQuery}
         shownCount={shown.length}
         haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null}
-        soundsGood={myUid === null ? null : { people: soundsGoodPeople, loading: court !== null && !courtLoaded }}
+        soundsGood={!SOUNDS_GOOD_ON || myUid === null ? null : { people: soundsGoodPeople, loading: court !== null && !courtLoaded }}
         onSheet={setSheetOpen}
         settings={data.settings}
       />
