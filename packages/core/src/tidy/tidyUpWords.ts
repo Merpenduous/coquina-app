@@ -38,7 +38,7 @@ function priced(q: AiQuota | null) {
     } satisfies TidyUpOption,
     cleanUp: {
       title: 'Fix the text',
-      body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay as they are.',
+      body: 'Fixes spelling, stray web text and messy ingredient lines. Amounts, times and temperatures stay as they are.',
       cost: `${amount(1, family)} per recipe`,
     } satisfies TidyUpOption,
   };
