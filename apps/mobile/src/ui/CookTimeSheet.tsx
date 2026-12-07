@@ -3,7 +3,7 @@
 // you click Finish or I made it").
 //
 // AfterCookSheet: after Save or Finish in Cook mode, and after "I made this". It says the cook was logged, lets you fix
-// how long it took (your own recipes; it goes into Your Avg, core MakeTime.change), and offers Edit recipe. Not now
+// how long it took (it goes into Your Avg, core MakeTime.change; on a family or group recipe, your own marks), and offers Edit recipe. Not now
 // closes it.
 // AverageSheet: tapping Your Avg (or "Set your time") sets the time by hand (core MakeTime.setAverage): it keeps as many
 // cooks behind it as before, so later cooks blend in at the same weight. Clear takes it off the recipe.
@@ -57,7 +57,7 @@ function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode
 export interface AfterCook {
   /** "Logged. Enjoy!" and the like; null when nothing was logged (Finish without saving). */
   readonly message: string | null;
-  /** The cook just logged, when its time can be fixed (your own recipe); null otherwise. */
+  /** The cook just logged, when its time can be fixed (your own recipe, or your time on a family or group recipe); null otherwise. */
   readonly cookId: string | null;
   /** Its seconds as logged (0 or null: no time). */
   readonly seconds: number | null;
