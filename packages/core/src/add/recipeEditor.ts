@@ -63,6 +63,24 @@ export function splitPaste(text: string): { recipe: Recipe } | { error: string }
   }
 }
 
+/** Todd (2026-12-07, "simplify" #2): "Write my own" is one box, typed or pasted; the check screen after it has the fields. */
+export const WRITE_OWN_HINT = 'Title on the first line, then the ingredients and steps. Type it, or paste a whole recipe and we split it up.';
+
+/** "Write my own": the box split into a recipe (a title alone is fine: the check screen fills the rest), or a message. */
+export function writtenToRecipe(text: string): { recipe: Recipe } | { error: string } {
+  const empty = { error: 'Write the recipe first: at least its title, on the first line.' };
+  const lines = lineItems(text);
+  const first = lines[0];
+  if (first === undefined) return empty;
+  try {
+    const r = draftToRecipe(PasteSplitter.split(text));
+    return { recipe: r.title !== '' ? r : copyRecipe(r, { title: first }) };
+  } catch {
+    const draft = { title: first, description: '', servings: null, yieldText: null, prepMinutes: null, cookMinutes: null, totalMinutes: null, ingredients: [], steps: lines.slice(1) };
+    return { recipe: draftToRecipe(draft) };
+  }
+}
+
 export interface TypedRecipe {
   readonly title: string;
   readonly serves: string;

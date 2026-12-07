@@ -1,7 +1,7 @@
 // The add / edit rules (coquina_flutter features/add: drafts.dart, add_controllers.dart): paste and type become a
 // recipe, the check screen's save keeps what an edit should, and unchanged lines keep their parsed form.
 import { expect, test } from 'vitest';
-import { checkedRecipe, checkFieldsOf, digitsOnly, draftToRecipe, intOrNull, lineItems, rebuildIngredients, splitPaste, typedToRecipe } from '../../src/add/recipeEditor';
+import { checkedRecipe, checkFieldsOf, digitsOnly, draftToRecipe, intOrNull, lineItems, rebuildIngredients, splitPaste, typedToRecipe, writtenToRecipe } from '../../src/add/recipeEditor';
 import { copyRecipe, recipe } from '../../src/model/models';
 import { step } from '../../src/model/units';
 import { IngredientParser } from '../../src/parse/parsing';
@@ -15,6 +15,16 @@ test('paste it all splits the text; blank text is an error, not a recipe', () =>
   expect('recipe' in r && r.recipe.ingredients.map((i) => i.name)).toEqual(['flour', 'butter', 'eggs']);
   expect('recipe' in r && r.recipe.steps.length).toBe(2);
   expect('error' in splitPaste('   ')).toBe(true);
+});
+
+test('write my own: one box, a whole recipe or a title alone; blank is a message', () => {
+  const r = writtenToRecipe(page);
+  expect('recipe' in r && r.recipe.title).toBe('Lemon Bars');
+  expect('recipe' in r && r.recipe.ingredients.length).toBe(3);
+  const t = writtenToRecipe('  Waffles  ');
+  expect('recipe' in t && t.recipe.title).toBe('Waffles');
+  expect('recipe' in t && t.recipe.ingredients.length).toBe(0);
+  expect('error' in writtenToRecipe(' \n ')).toBe(true);
 });
 
 test('type it in needs a title; numbers are digits; courses are normalized', () => {
