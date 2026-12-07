@@ -7,16 +7,32 @@ import { recipe } from '../../src/model/models';
 class FakeRemote implements SharedMarksRemote {
   docs = new Map<string, Map<string, PersonalMarks>>();
   puts: [string, string, PersonalMarks | null][] = [];
+  timed: boolean[] = [];
   private cbs = new Map<string, (m: Map<string, PersonalMarks>) => void>();
   listen(uid: string, cb: (m: Map<string, PersonalMarks>) => void) {
     this.cbs.set(uid, cb);
     cb(new Map(this.docs.get(uid) ?? []));
     return { close: () => void this.cbs.delete(uid) };
   }
-  async put(uid: string, key: string, marks: PersonalMarks | null) {
+  async put(uid: string, key: string, marks: PersonalMarks | null, withTime = false) {
     this.puts.push([uid, key, marks]);
+    this.timed.push(withTime);
   }
 }
+
+// Todd (2026-12-06): your time to make it on a family or group recipe is yours to edit (firestore.rules sharedMarkOk).
+test('your time is written only when it changes; clearing it to 0 and 0 reads as none', () => {
+  const remote = new FakeRemote();
+  remote.docs.set('ann', new Map([['f_F_1', { ...NO_MARKS, rating: 4 }]]));
+  const m = new SharedMarks(remote, new MutableStateFlow<string | null>('ann'));
+  m.start();
+  void m.set('f_F_1', { makeSecondsTotal: 2700, makeTimedCount: 1 });
+  expect(SharedMarkKeys.apply(recipe('x', 'Soup'), m.get('f_F_1')).makeSecondsTotal).toBe(2700);
+  void m.set('f_F_1', { favorite: true });
+  void m.set('f_F_1', { makeSecondsTotal: 0, makeTimedCount: 0 });
+  expect(remote.timed).toEqual([true, false, true]);
+  expect(SharedMarkKeys.from({ makeSecondsTotal: 0, makeTimedCount: 0 }).makeTimedCount).toBeUndefined();
+});
 
 test('keys, reading a doc, and applying marks to the shared copy', () => {
   expect(SharedMarkKeys.family('F1', 'abc')).toBe('f_F1_abc');

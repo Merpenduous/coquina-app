@@ -17,8 +17,9 @@ export interface PersonalMarks {
   readonly notes: string;
   /** Cook history the person brought with a recipe they moved into the box (Todd, 2026-12-02: "moving to family box
    * should move everything"): how often they cooked it and their make-time average. Written by the server when the
-   * move lands (familyRecipes.js addToFamilyBox, lib/moveCarry.js); the app and website never write these, and keep
-   * them by writing their own marks with merge. Absent = none. */
+   * move lands (familyRecipes.js addToFamilyBox, lib/moveCarry.js). Since 2026-12-06 the person writes their own
+   * make-time too (Your Avg, the after-cook sheet: SharedMarksRemote.put withTime); cookedCount stays server-only.
+   * Absent = none. */
   readonly cookedCount?: number;
   readonly makeSecondsTotal?: number;
   readonly makeTimedCount?: number;
@@ -29,9 +30,11 @@ export const NO_MARKS: PersonalMarks = { rating: null, easeRating: null, favorit
 export interface SharedMarksRemote {
   /** Every mark doc of the person; called again on each change (an empty map when there are none or it fails). */
   listen(uid: string, onMarks: (marks: Map<string, PersonalMarks>) => void): Closeable;
-  /** Writes one (null = delete it: nothing left to keep). Writes only rating, easeRating, favorite, notes and at, merged
-   * into the doc (firestore.rules sharedMarkOk), so the cook history the server put there stays. */
-  put(uid: string, key: string, marks: PersonalMarks | null): Promise<void>;
+  /** Writes one (null = delete it: nothing left to keep). Writes rating, easeRating, favorite, notes and at, merged
+   * into the doc (firestore.rules sharedMarkOk), so the cook history the server put there stays; with [withTime] also
+   * your time to make it, makeSecondsTotal and makeTimedCount (Todd, 2026-12-06: edit cook times on family and group
+   * recipes; 0 and 0 clear it). cookedCount is never written. */
+  put(uid: string, key: string, marks: PersonalMarks | null, withTime?: boolean): Promise<void>;
 }
 
 const star = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? v : null);
@@ -125,6 +128,6 @@ export class SharedMarks {
     if (SharedMarkKeys.isEmpty(next)) m.delete(key);
     else m.set(key, next);
     this.flow.value = m;
-    return this.remote.put(uid, key, SharedMarkKeys.isEmpty(next) ? null : next);
+    return this.remote.put(uid, key, SharedMarkKeys.isEmpty(next) ? null : next, 'makeSecondsTotal' in patch || 'makeTimedCount' in patch);
   }
 }

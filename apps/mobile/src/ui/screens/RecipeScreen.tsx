@@ -361,6 +361,14 @@ export function RecipeScreen({
     void family.saveIngredients?.(next).then((said) => { if (said !== null) setFlash(said); });
   };
 
+  /** Todd (2026-12-06, "yes" to family and group recipes): your time on a shared recipe lives in your own marks
+   * (users/{uid}/sharedMarks, firestore.rules sharedMarkOk); [change] works on the recipe as you see it. */
+  const setSharedTime = (change: (r: Recipe) => Recipe): void => {
+    if (family === null) return;
+    const next = change(recipe);
+    family.setMarks({ makeSecondsTotal: next.makeSecondsTotal, makeTimedCount: next.makeTimedCount });
+  };
+
   if (cooking) {
     return (
       <CookScreen
@@ -374,7 +382,9 @@ export function RecipeScreen({
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');
           // Todd (2026-12-06): "prompts you to edit the recipe when you click Finish"; a saved cook's time can be fixed.
-          if (made || (finished === true && (family === null || family.canChange))) setAfter({ message: made ? 'Logged. Enjoy!' : null, cookId: made && cook !== undefined && own !== null && family === null ? cook.id : null, seconds: cook?.seconds ?? null });
+          // A family or group recipe's timed cook goes into your own time there, as your own recipe's does.
+          if (made && family !== null && cook !== undefined && cook.seconds !== null) setSharedTime((r) => MakeTime.add(r, cook.seconds));
+          if (made || (finished === true && (family === null || family.canChange))) setAfter({ message: made ? 'Logged. Enjoy!' : null, cookId: made && cook !== undefined && (own !== null || family !== null) ? cook.id : null, seconds: cook?.seconds ?? null });
         }}
       />
     );
@@ -405,8 +415,8 @@ export function RecipeScreen({
     : {};
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
-  /** Your own recipe (not a family box or group copy, whose time the server keeps): its times can be edited here. */
-  const timeEditable = family === null && own !== null && !loading;
+  /** Your own recipe, or your own time on a family box or group recipe (since 2026-12-06): editable here. */
+  const timeEditable = !loading && (family !== null || own !== null);
   // While a shared recipe loads (only its tile is known: the total time), Prep and Cook hold their places with a blank
   // bar (null), so nothing below moves when they come in (bug hunt p4, 2026-12-03).
   const stats: Array<[string, number | null]> = [];
@@ -786,7 +796,11 @@ export function RecipeScreen({
           canEdit={family === null || family.canChange}
           onEdit={family !== null ? family.edit : onEdit}
           onClose={(minutes) => {
-            if (minutes !== undefined && after.cookId !== null) data.recipes.setCookTime(after.cookId, minutes === null ? null : minutes * 60);
+            if (minutes !== undefined && after.cookId !== null) {
+              const to = minutes === null ? null : minutes * 60;
+              if (family !== null) setSharedTime((r) => MakeTime.change(r, after.seconds, to));
+              else data.recipes.setCookTime(after.cookId, to);
+            }
             setAfter(null);
           }}
         />
@@ -796,7 +810,8 @@ export function RecipeScreen({
           minutes={avgMinutes}
           onCancel={() => setEditAvg(false)}
           onSave={(m) => {
-            data.recipes.setMakeAverage(recipe.id, m);
+            if (family !== null) setSharedTime((r) => MakeTime.setAverage(r, m));
+            else data.recipes.setMakeAverage(recipe.id, m);
             setEditAvg(false);
           }}
         />
