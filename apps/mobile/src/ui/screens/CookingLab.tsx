@@ -3,7 +3,8 @@
 // is an attempt; each can carry what worked, what failed, changes and substitutions, the time difference, and who it
 // was cooked for (core cooking/cookLab.ts). "Add to my notes" copies the changes and time into the recipe's notes. Free;
 // on this phone and in the backup zip. Hidden with Settings > Experience > Cooking lab.
-import { copyRecipe, CookLabs, EMPTY_COOK_LAB, type CookLab, type CookLog, type DataContainer, type Recipe } from '@coquina/core';
+import { copyRecipe, CookLabs, EMPTY_COOK_LAB, MakeTime, type CookLab, type CookLog, type DataContainer, type Recipe } from '@coquina/core';
+import { minutesOf } from '../CookTimeSheet';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../components';
@@ -39,9 +40,10 @@ export function CookingLabSection({ data, recipe }: { data: DataContainer; recip
             {lab !== null && lab.failed !== '' && <Text style={{ color: t.onSurface }}>Didn't work: {lab.failed}</Text>}
             {lab !== null && lab.changes !== '' && <Text style={{ color: t.onSurface }}>Changes: {lab.changes}</Text>}
             {lab !== null && lab.minutes !== null && <Text style={{ color: t.onSurface }}>Time: {CookLabs.minutesText(lab.minutes)}</Text>}
+            {lab !== null && (lab.madeSeconds ?? 0) > 0 && <Text style={{ color: t.onSurface }}>Took {MakeTime.format(Number(minutesOf(lab.madeSeconds!)))}</Text>}
             <View style={styles.rowButtons}>
               <Pressable onPress={() => setEditing(c)} accessibilityRole="button" hitSlop={8}>
-                <Text style={{ color: t.primary, fontWeight: '700' }}>{lab === null ? 'Add notes' : 'Edit notes'}</Text>
+                <Text style={{ color: t.primary, fontWeight: '700' }}>{CookLabs.hasNotes(lab) ? 'Edit notes' : (lab?.madeSeconds ?? null) !== null ? 'Add notes or time' : 'Add notes'}</Text>
               </Pressable>
               {line !== null && (
                 <Pressable
@@ -65,8 +67,10 @@ export function CookingLabSection({ data, recipe }: { data: DataContainer; recip
         <LabEditor
           cook={editing}
           onCancel={() => setEditing(null)}
-          onSave={(lab) => {
+          onSave={(lab, minutes) => {
             data.recipes.setCookLab(editing.id, lab);
+            // Todd (2026-12-06): a cook's time, fixed here, moves Your Avg with it.
+            if (minutes !== undefined) data.recipes.setCookTime(editing.id, minutes === null ? null : minutes * 60);
             setEditing(null);
           }}
         />
@@ -75,7 +79,7 @@ export function CookingLabSection({ data, recipe }: { data: DataContainer; recip
   );
 }
 
-function LabEditor({ cook, onCancel, onSave }: { cook: CookLog; onCancel: () => void; onSave: (lab: CookLab) => void }) {
+function LabEditor({ cook, onCancel, onSave }: { cook: CookLog; onCancel: () => void; onSave: (lab: CookLab, minutes: number | null | undefined) => void }) {
   const t = useTheme();
   const was = cook.lab ?? EMPTY_COOK_LAB;
   const [worked, setWorked] = useState(was.worked);
@@ -84,6 +88,10 @@ function LabEditor({ cook, onCancel, onSave }: { cook: CookLog; onCancel: () => 
   const [occasion, setOccasion] = useState(was.occasion);
   const [minutes, setMinutes] = useState(was.minutes === null ? '' : String(Math.abs(was.minutes)));
   const [longer, setLonger] = useState(was.minutes === null || was.minutes > 0);
+  /** How long it took: only for a cook whose time is known (logged on this phone since 2026-12-06). */
+  const timeKnown = (was.madeSeconds ?? null) !== null;
+  const tookWas = minutesOf(was.madeSeconds ?? null);
+  const [took, setTook] = useState(tookWas);
   const field = (label: string, value: string, set: (s: string) => void, multiline = true) => (
     <View style={{ gap: 4 }}>
       <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{label}</Text>
@@ -99,7 +107,7 @@ function LabEditor({ cook, onCancel, onSave }: { cook: CookLog; onCancel: () => 
   );
   const save = (): void => {
     const n = Number.parseInt(minutes, 10);
-    onSave(CookLabs.of({ worked, failed, changes, occasion, minutes: Number.isFinite(n) && n > 0 ? (longer ? n : -n) : null }));
+    onSave(CookLabs.of({ worked, failed, changes, occasion, minutes: Number.isFinite(n) && n > 0 ? (longer ? n : -n) : null }), timeKnown && took !== tookWas ? MakeTime.parseMinutes(took) : undefined);
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
@@ -109,6 +117,18 @@ function LabEditor({ cook, onCancel, onSave }: { cook: CookLog; onCancel: () => 
             <Text style={{ color: t.onSurface, fontSize: 20, fontWeight: '700' }} accessibilityRole="header">
               {dateText(cook.cookedAt)}
             </Text>
+            {timeKnown && (
+              <View style={{ gap: 4 }}>
+                <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>How long it took (minutes; it counts in Your Avg)</Text>
+                <TextInput
+                  value={took}
+                  onChangeText={(s) => setTook(s.replace(/[^0-9]/g, '').slice(0, 3))}
+                  keyboardType="number-pad"
+                  accessibilityLabel="How long it took, in minutes"
+                  style={[styles.input, { width: 80, color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+                />
+              </View>
+            )}
             {field('What worked', worked, setWorked)}
             {field("What didn't", failed, setFailed)}
             {field('Changes and substitutions', changes, setChanges)}

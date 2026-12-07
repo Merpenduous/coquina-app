@@ -13,6 +13,10 @@ export interface CookLab {
   readonly minutes: number | null;
   /** Who or what it was cooked for ("Christmas 2026", "Our wedding"). */
   readonly occasion: string;
+  /** How long this cook took, in seconds, as it counts in the recipe's average (Todd, 2026-12-06: fix a cook's time).
+   * 0 = logged with no time. Absent = not known (logged before 2026-12-06, or on another phone): only the average can
+   * be changed for it, not this cook on its own. */
+  readonly madeSeconds?: number | null;
 }
 
 export const EMPTY_COOK_LAB: CookLab = { worked: '', failed: '', changes: '', minutes: null, occasion: '' };
@@ -21,12 +25,17 @@ const text = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 
 
 export const CookLabs = {
   isEmpty: (l: CookLab | null | undefined): boolean =>
-    l === null || l === undefined || (l.worked === '' && l.failed === '' && l.changes === '' && l.minutes === null && l.occasion === ''),
+    l === null || l === undefined || (!CookLabs.hasNotes(l) && (l.madeSeconds ?? null) === null),
+
+  /** Any of the notes (not just the cook's time). */
+  hasNotes: (l: CookLab | null | undefined): boolean =>
+    l !== null && l !== undefined && (l.worked !== '' || l.failed !== '' || l.changes !== '' || l.minutes !== null || l.occasion !== ''),
 
   /** Tidied: trimmed text, whole minutes between -600 and 600. */
   of(f: Partial<CookLab>): CookLab {
     const m = typeof f.minutes === 'number' && Number.isFinite(f.minutes) ? Math.max(-600, Math.min(600, Math.round(f.minutes))) : null;
-    return { worked: text(f.worked), failed: text(f.failed), changes: text(f.changes), minutes: m === 0 ? null : m, occasion: text(f.occasion).slice(0, 80) };
+    const secs = typeof f.madeSeconds === 'number' && Number.isFinite(f.madeSeconds) && f.madeSeconds >= 0 ? Math.min(12 * 60 * 60, Math.trunc(f.madeSeconds)) : null;
+    return { worked: text(f.worked), failed: text(f.failed), changes: text(f.changes), minutes: m === 0 ? null : m, occasion: text(f.occasion).slice(0, 80), ...(secs !== null ? { madeSeconds: secs } : {}) };
   },
 
   /** Only what is set (the backup zip and the side table). */
@@ -37,6 +46,7 @@ export const CookLabs = {
     if (l.changes !== '') out['changes'] = l.changes;
     if (l.minutes !== null) out['minutes'] = l.minutes;
     if (l.occasion !== '') out['occasion'] = l.occasion;
+    if (l.madeSeconds !== undefined && l.madeSeconds !== null) out['madeSeconds'] = l.madeSeconds;
     return out;
   },
 
@@ -44,7 +54,7 @@ export const CookLabs = {
   fromJson(v: unknown): CookLab {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return EMPTY_COOK_LAB;
     const o = v as Record<string, unknown>;
-    return CookLabs.of({ worked: o['worked'] as string, failed: o['failed'] as string, changes: o['changes'] as string, minutes: o['minutes'] as number, occasion: o['occasion'] as string });
+    return CookLabs.of({ worked: o['worked'] as string, failed: o['failed'] as string, changes: o['changes'] as string, minutes: o['minutes'] as number, occasion: o['occasion'] as string, madeSeconds: o['madeSeconds'] as number });
   },
 
   /** "12 min longer", "5 min shorter", or null. */

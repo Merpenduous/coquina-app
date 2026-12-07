@@ -34,7 +34,7 @@ test('tidied: trimmed text, whole minutes in range, zero minutes is none', () =>
   expect(CookLabs.noteLine(CookLabs.of({ worked: 'great' }), 0)).toBeNull();
 });
 
-test('a cook keeps its notes; empty notes remove them; a cook without notes has no lab key', () => {
+test('a cook keeps its notes; empty notes remove them, keeping only its time (madeSeconds, 2026-12-06)', () => {
   const c = repo();
   const r = c.recipes.save(recipe('', 'Bread'));
   const plain = c.recipes.logCook(cookLog('', r.id, 5));
@@ -42,14 +42,15 @@ test('a cook keeps its notes; empty notes remove them; a cook without notes has 
   let seen: CookLog[] = [];
   const sub = c.recipes.observeCooks(r.id, (cs) => (seen = cs));
   expect(seen.map((x) => x.id)).toEqual([id, plain]);
-  expect(seen[0]!.lab).toEqual({ ...EMPTY_COOK_LAB, failed: 'too salty', occasion: 'Christmas 2026' });
-  expect('lab' in seen[1]!).toBe(false);
+  expect(seen[0]!.lab).toEqual({ ...EMPTY_COOK_LAB, failed: 'too salty', occasion: 'Christmas 2026', madeSeconds: 0 });
+  expect(CookLabs.hasNotes(seen[1]!.lab)).toBe(false);
+  expect(seen[1]!.lab?.madeSeconds).toBe(0);
   c.recipes.setCookLab(plain, CookLabs.of({ worked: 'perfect crumb' }));
   expect(seen.find((x) => x.id === plain)?.lab?.worked).toBe('perfect crumb');
   c.recipes.setCookLab(id, EMPTY_COOK_LAB);
-  expect('lab' in seen.find((x) => x.id === id)!).toBe(false);
+  expect(seen.find((x) => x.id === id)!.lab).toEqual({ ...EMPTY_COOK_LAB, madeSeconds: 0 });
   sub.close();
-  expect(c.recipes.allCooks().map((x) => x.lab?.worked ?? null)).toEqual(['perfect crumb', null]);
+  expect(c.recipes.allCooks().map((x) => x.lab?.worked ?? null)).toEqual(['perfect crumb', '']);
 });
 
 test('the backup zip carries the notes, and an import brings them back', () => {
@@ -57,11 +58,11 @@ test('the backup zip carries the notes, and an import brings them back', () => {
   const r = c.recipes.save(recipe('', 'Soup'));
   c.recipes.logCook({ ...cookLog('', r.id, 7), lab: CookLabs.of({ changes: 'less salt', minutes: -5 }) });
   const json = c.recipes.allCooks().map((x) => cookLogToJson(x));
-  expect(json[0]!['lab']).toEqual({ changes: 'less salt', minutes: -5 });
+  expect(json[0]!['lab']).toEqual({ changes: 'less salt', minutes: -5, madeSeconds: 0 });
   expect('lab' in cookLogToJson(cookLog('a', 'b', 1))).toBe(false);
   const back = json.map(cookLogFromJson);
   const d = repo();
   const r2 = d.recipes.save(recipe('', 'Soup'));
   d.recipes.addCooks(back.map((x) => ({ ...x, recipeId: r2.id })));
-  expect(d.recipes.allCooks()[0]!.lab).toEqual({ ...EMPTY_COOK_LAB, changes: 'less salt', minutes: -5 });
+  expect(d.recipes.allCooks()[0]!.lab).toEqual({ ...EMPTY_COOK_LAB, changes: 'less salt', minutes: -5, madeSeconds: 0 });
 });
