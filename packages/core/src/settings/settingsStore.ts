@@ -18,6 +18,7 @@ import { MEAL_SLOTS } from '../model/plan';
 import { LibrarySorts, type LibrarySort } from '../search/libraryFilters';
 import type { PantrySort } from '../pantry/pantryScreen';
 import { RecipeFilters, type RecipeFilter } from '../search/recipeSearch';
+import { RecentSearches } from '../search/recentSearches';
 import { decodePreferences, encodePreferences, pref, PreferencesCorruptionError, type PreferenceValue } from './preferencesProto';
 
 export type Preferences = ReadonlyMap<string, PreferenceValue>;
@@ -115,6 +116,7 @@ export const SettingsKeys = {
   advancedOff: 'advanced_off',
   addToDayAlsoList: 'add_to_day_also_list',
   libraryFilters: 'library_filters',
+  recentSearches: 'recent_searches',
   readingTextPercent: 'reading_text_percent',
   cloudSyncEntitledUid: 'cloud_sync_entitled_uid',
   syncCursors: 'sync_cursors',
@@ -365,6 +367,18 @@ export class SettingsStore {
   );
   setLibraryFilters = (filters: readonly RecipeFilter[]): void =>
     this.put(SettingsKeys.libraryFilters, filters.length === 0 ? null : pref.string(RecipeFilters.encodeAll(filters)));
+
+  /** Todd (2026-12-07): the Recipes search box's recent searches, newest first. This phone only, never synced. */
+  readonly recentSearches = this.view<readonly string[]>((p) => RecentSearches.decode(PrefRead.string(p, SettingsKeys.recentSearches)), sameList);
+  addRecentSearch = (text: string): void => {
+    const next = RecentSearches.add(this.recentSearches.value, text);
+    if (!sameList(next, this.recentSearches.value)) this.put(SettingsKeys.recentSearches, pref.string(RecentSearches.encode(next)));
+  };
+  removeRecentSearch = (text: string): void => {
+    const next = RecentSearches.remove(this.recentSearches.value, text);
+    this.put(SettingsKeys.recentSearches, next.length === 0 ? null : pref.string(RecentSearches.encode(next)));
+  };
+  clearRecentSearches = (): void => this.put(SettingsKeys.recentSearches, null);
 
   /** Todd's change (1.0.25): the recipe page's and Cook mode's text size, percent of normal (80..200, default 100). */
   readonly readingTextPercent = this.view((p) => clamp(PrefRead.integer(p, SettingsKeys.readingTextPercent) ?? 100, READING_TEXT_MIN, READING_TEXT_MAX));
