@@ -6,6 +6,7 @@
 import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Text, TextInput } from '../typography';
 import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
 import { canOpenExactAlarmSettings, notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
@@ -35,6 +36,8 @@ export interface CookTogetherHooks {
   readonly askKeep: (title: string, answer: (save: boolean) => void) => void;
 }
 
+/** Cook mode's own keep-awake hold, apart from the busy-sync (awakeWhileBusy.ts) and shopping (shoppingMode.tsx) ones. */
+const KEEP_AWAKE_TAG = 'coquina-cook';
 
 export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = 0, box = null }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back from the timer chip: the step its timer was started on (ui/cookingNow.ts). */ startAt?: number; /** A family box or friend group recipe: where the timer chip opens it again (ui/cookingNow.ts). */ box?: CookingBoxRecipe | null }) {
   const t = useTheme();
@@ -86,6 +89,13 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     [step, recipe.ingredients, factor, units],
   );
   const found = useMemo(() => (step === undefined ? [] : TimerDetector.find(step.text)), [step]);
+
+  // Todd (2026-12-06): the screen stays on while Cook mode is open (Cook together's cooking along too), and goes back
+  // to normal sleep when it closes. expo-keep-awake is in the store builds already, so this goes out over the air.
+  useEffect(() => {
+    void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    return () => void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
+  }, []);
 
   // Cook Together: report the step for the host's progress view.
   const onPage = together?.onPage;
