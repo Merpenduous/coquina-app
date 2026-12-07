@@ -7,6 +7,7 @@
 import { kotlinJsonEncode } from '../kotlin/json';
 import { kotlinIsBlank, kotlinLowercase, kotlinTrim } from '../kotlin/strings';
 import { recipe, type Recipe } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import { step } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
 import { DietTags } from '../search/dietTags';
@@ -183,7 +184,7 @@ export const AdaptLogic = {
       yieldText: original.yieldText,
       sourceUrl: original.sourceUrl,
       sourceName: original.sourceName,
-      ingredients: adapted.ingredients.map((line) => IngredientParser.parse(line)),
+      ingredients: OptionalIngredients.markFound(adapted.ingredients.map((line) => IngredientParser.parse(line))),
       steps: adapted.steps.map((line) => step(line)),
       tags: original.tags.filter((t) => !DietTags.isDiet(t)),
       courses: original.courses,

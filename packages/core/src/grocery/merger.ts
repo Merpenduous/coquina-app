@@ -4,6 +4,7 @@
 import { IngredientParser } from '../parse/parsing';
 import { JavaRegex, JavaRegexExt, kotlinIsBlank, kotlinLowercase, kotlinSplit, kotlinTrim, replaceFirstCharUppercase, substringBefore, trimChars } from '../kotlin/strings';
 import { AISLES, groceryItem, type AisleCategory, type GroceryItem, type PantryItem, type Recipe } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import { amount as mkAmount, ingredient, isRange, MEASURE_UNITS, timesAmount, type Amount, type MeasureUnit, type UnitSystem } from '../model/units';
 import { ALWAYS_ASSUMED, PantryIndex } from '../pantry/names';
 import { FreeUnits, IngredientFormatter, UnitConverter } from '../units/units';
@@ -306,6 +307,7 @@ export const GroceryLists = {
     const out: GroceryItem[] = [];
     for (const ing of r.ingredients) {
       if (kotlinIsBlank(ing.name)) continue;
+      if (!OptionalIngredients.isOn(ing)) continue; // an optional ingredient switched off (2026-12-07)
       const key = GroceryMerger.keyOf(ing.name);
       if (ALWAYS_ASSUMED.has(key)) continue;
       out.push(

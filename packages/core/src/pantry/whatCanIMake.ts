@@ -2,6 +2,7 @@
 // make with what's in the pantry", and the ones a thing or two short, saying what. Same matching as PantryLogic.canMake
 // (a pantry mark per ingredient), so the count on the card and the "Ready to cook" list always agree.
 import { kotlinLowercase, kotlinTrim } from '../kotlin/strings';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import type { PantryItem, Recipe } from '../model/models';
 import { MarkingPantryIndex } from './logic';
 
@@ -24,6 +25,7 @@ function match(r: Recipe, index: MarkingPantryIndex, maxMissing: number): Pantry
   for (const ing of r.ingredients) {
     const name = kotlinTrim(ing.name);
     if (name === '') continue;
+    if (OptionalIngredients.isOptional(ing)) continue; // never "missing" (2026-12-07)
     real++;
     const mark = index.mark(ing.name);
     if (mark !== 'NEED' && mark !== 'LOW') continue;

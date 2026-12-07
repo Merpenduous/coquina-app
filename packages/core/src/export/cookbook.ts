@@ -11,6 +11,7 @@
 // Cooking Class's), every recipe in it or one tag's, made by any member from the group's screen. Nothing is stored.
 import { kotlinIsBlank, kotlinTrim } from '../kotlin/strings';
 import { MY_BOX, type Recipe } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 
 export type CookbookPick = 'ALL' | 'FAVORITES' | 'TAG';
 
@@ -146,13 +147,19 @@ export const Cookbook = {
       if (r.ingredients.length > 0) {
         out.push('<h3>INGREDIENTS</h3><ul>');
         let section: string | null = null;
-        for (const i of r.ingredients) {
+        const { main, optional } = OptionalIngredients.split(r.ingredients);
+        for (const { ingredient: i } of main) {
           const s = i.section === null ? null : kotlinTrim(i.section);
           if (s !== null && s !== '' && s !== section) {
             section = s;
             out.push(`</ul><h4>${esc(s)}</h4><ul>`);
           }
           out.push(`<li>${esc(kotlinTrim(i.raw))}</li>`);
+        }
+        // Todd (2026-12-07): optional ingredients print under their own heading, whether switched on or off.
+        if (optional.length > 0) {
+          out.push(`</ul><h4>${esc(OptionalIngredients.heading)}</h4><ul>`);
+          for (const { ingredient: i } of optional) out.push(`<li>${esc(kotlinTrim(i.raw))}</li>`);
         }
         out.push('</ul>');
       }

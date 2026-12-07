@@ -5,6 +5,7 @@
 import { kotlinLines, kotlinTrim } from '../kotlin/strings';
 import { copyRecipe, CourseLogic, MY_BOX, recipe, type Course, type Recipe } from '../model/models';
 import { step, type Ingredient, type Step } from '../model/units';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import { IngredientParser, PasteSplitter, StepLinker, type RecipeDraft } from '../parse/parsing';
 
 /** A draft plus what an import knows beyond the text. */
@@ -17,9 +18,10 @@ export interface DraftExtras {
   readonly stepSections?: readonly (string | null)[];
 }
 
-/** Kotlin `draftToRecipe`. */
+/** Kotlin `draftToRecipe`. Todd (2026-12-07): lines that say they are optional ("optional", "if desired", "for
+ * garnish", or under an Optional heading) land in the Optional section, on. */
 export function draftToRecipe(d: RecipeDraft, x: DraftExtras = {}): Recipe {
-  const ingredients = d.ingredients.map((line, i) => IngredientParser.parse(line, x.ingredientSections?.[i] ?? null));
+  const ingredients = OptionalIngredients.markFound(d.ingredients.map((line, i) => IngredientParser.parse(line, x.ingredientSections?.[i] ?? null)));
   const steps = d.steps.map((text, i) => step(text, { section: x.stepSections?.[i] ?? null }));
   return recipe('', kotlinTrim(d.title), {
     description: d.description,
@@ -89,14 +91,24 @@ export function typedToRecipe(t: TypedRecipe): Recipe | null {
   return copyRecipe(r, { courses: CourseLogic.normalize(t.courses) });
 }
 
-/** Unchanged lines keep their parsed form and section; new lines join the section above them. */
-export function rebuildIngredients(original: readonly Ingredient[], lines: readonly string[]): Ingredient[] {
+/** Unchanged lines keep their parsed form and section; new lines join the section above them. [optional] (2026-12-07):
+ * the lines of the editor's Optional box, after the main ones; a line keeps its on/off when it stays optional, and a
+ * line moved between the boxes changes section (a main line is never "off"). */
+export function rebuildIngredients(original: readonly Ingredient[], lines: readonly string[], optional: readonly string[] = []): Ingredient[] {
+  const main = rebuildLines(original, lines).map((i) => OptionalIngredients.withOptional(i, false));
+  if (optional.length === 0) return main;
+  const opt = rebuildLines(original.filter(OptionalIngredients.isOptional).concat(original.filter((i) => !OptionalIngredients.isOptional(i))), optional, original.find(OptionalIngredients.isOptional)?.section ?? null)
+    .map((i) => OptionalIngredients.withOptional(i, true));
+  return [...main, ...opt];
+}
+
+function rebuildLines(original: readonly Ingredient[], lines: readonly string[], firstSection?: string | null): Ingredient[] {
   const pool = new Map<string, Ingredient[]>();
   for (const i of original) {
     const k = kotlinTrim(i.raw);
     pool.set(k, [...(pool.get(k) ?? []), i]);
   }
-  let section = original[0]?.section ?? null;
+  let section = firstSection !== undefined ? firstSection : (original[0]?.section ?? null);
   return lines.map((line) => {
     const list = pool.get(line);
     const kept = list !== undefined && list.length > 0 ? list.shift()! : IngredientParser.parse(line, section);
@@ -133,6 +145,8 @@ export interface CheckFields {
   readonly cook: string;
   readonly total: string;
   readonly ingredients: string;
+  /** Todd (2026-12-07): the Optional section, one per line (blank when there is none). */
+  readonly optional?: string;
   readonly steps: string;
   readonly tags: readonly string[];
   readonly courses: readonly Course[];
@@ -149,7 +163,8 @@ export const checkFieldsOf = (r: Recipe): CheckFields => ({
   prep: r.prepMinutes === null ? '' : String(r.prepMinutes),
   cook: r.cookMinutes === null ? '' : String(r.cookMinutes),
   total: r.totalMinutes === null ? '' : String(r.totalMinutes),
-  ingredients: r.ingredients.map((i) => i.raw).join('\n'),
+  ingredients: r.ingredients.filter((i) => !OptionalIngredients.isOptional(i)).map((i) => i.raw).join('\n'),
+  optional: r.ingredients.filter(OptionalIngredients.isOptional).map((i) => i.raw).join('\n'),
   steps: r.steps.map((s) => s.text).join('\n'),
   tags: [...r.tags],
   courses: [...r.courses],
@@ -159,7 +174,7 @@ export const checkFieldsOf = (r: Recipe): CheckFields => ({
 
 /** CheckController.save's recipe: give it to RecipeRepository.save. editingId null = a new recipe in my box. */
 export function checkedRecipe(base: Recipe, f: CheckFields, editingId: string | null): Recipe {
-  const ingredients = rebuildIngredients(base.ingredients, lineItems(f.ingredients));
+  const ingredients = rebuildIngredients(base.ingredients, lineItems(f.ingredients), lineItems(f.optional ?? ''));
   const steps = StepLinker.link(ingredients, rebuildSteps(base.steps, lineItems(f.steps)));
   const stepsUnchanged = base.steps.map((it) => kotlinTrim(it.text)).join('\n') === lineItems(f.steps).join('\n') && base.steps.length === lineItems(f.steps).length;
   return copyRecipe(base, {
@@ -175,7 +190,7 @@ export function checkedRecipe(base: Recipe, f: CheckFields, editingId: string | 
     totalMinutes: intOrNull(f.total),
     ingredients,
     steps,
-    simplifiedSteps: editingId !== null && stepsUnchanged ? base.simplifiedSteps : null,
+    simplifiedSteps: editingId !== null && stepsUnchanged && base.simplifiedSteps !== null ? StepLinker.link(ingredients, base.simplifiedSteps) : null,
     tags: [...f.tags],
     courses: CourseLogic.normalize(f.courses),
     photo: f.photo,

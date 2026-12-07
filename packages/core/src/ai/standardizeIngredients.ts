@@ -5,6 +5,7 @@
 // the review, and applies it only when the person saves. Steps keep their text; their ingredient links are redone.
 import type { AiResult } from '../cloud/cloudContracts';
 import { copyRecipe, type Recipe } from '../model/models';
+import { OptionalIngredients } from '../model/optionalIngredients';
 import type { Ingredient } from '../model/units';
 import { IngredientParser, StepLinker } from '../parse/parsing';
 import { FunctionsAiGateway } from './functionsAiGateway';
@@ -92,7 +93,7 @@ export const StandardizeIngredients = {
   apply(r: Recipe, lines: readonly StandardizedLine[]): Recipe {
     const ingredients = lines.map((l) => {
       const old = r.ingredients[l.from]!;
-      return l.after === l.before ? old : IngredientParser.parse(l.after, old.section);
+      return l.after === l.before ? old : OptionalIngredients.keepFlags(old, IngredientParser.parse(l.after, old.section));
     });
     return copyRecipe(r, {
       ingredients,

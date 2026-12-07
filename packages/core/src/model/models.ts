@@ -359,7 +359,9 @@ const ktList = <T>(xs: readonly T[] | null, show: (x: T) => string): string => (
 
 export const ingredientToString = (i: Ingredient): string =>
   `Ingredient(raw=${i.raw}, amount=${amountToString(i.amount)}, unit=${ktStr(i.unit)}, unitText=${ktStr(i.unitText)}, ` +
-  `name=${i.name}, note=${ktStr(i.note)}, section=${ktStr(i.section)})`;
+  `name=${i.name}, note=${ktStr(i.note)}, section=${ktStr(i.section)}` +
+  // Todd's fields (2026-12-07): printed only when set, so Kotlin's text is unchanged for every other ingredient.
+  `${i.optional === true ? `, optional=true${i.off === true ? ', off=true' : ''}` : ''})`;
 
 export const stepToString = (s: Step): string =>
   `Step(text=${s.text}, section=${ktStr(s.section)}, ingredientRefs=${ktList(s.ingredientRefs, String)}, ` +
@@ -384,7 +386,8 @@ export const amountEquals = (a: Amount | null, b: Amount | null): boolean =>
 
 export const ingredientEquals = (a: Ingredient, b: Ingredient): boolean =>
   a.raw === b.raw && amountEquals(a.amount, b.amount) && a.unit === b.unit && a.unitText === b.unitText &&
-  a.name === b.name && a.note === b.note && a.section === b.section;
+  a.name === b.name && a.note === b.note && a.section === b.section &&
+  (a.optional === true) === (b.optional === true) && (a.off === true) === (b.off === true);
 
 export const stepEquals = (a: Step, b: Step): boolean =>
   a.text === b.text && a.section === b.section && listEquals(a.ingredientRefs, b.ingredientRefs, same) &&
@@ -532,6 +535,7 @@ export function ingredientFromJson(v: unknown, p = 'ingredient'): Ingredient {
     name: opt(j, 'name', str, () => raw),
     note: nul(j, 'note', str),
     section: nul(j, 'section', str),
+    ...(opt(j, 'optional', boolLike, () => false) ? { optional: true as const, ...(opt(j, 'off', boolLike, () => false) ? { off: true as const } : {}) } : {}),
   });
 }
 
@@ -595,6 +599,11 @@ export function ingredientToJson(i: Ingredient, encodeDefaults = false): Json {
   if (d || i.name !== i.raw) out['name'] = i.name;
   if (d || i.note !== null) out['note'] = i.note;
   if (d || i.section !== null) out['section'] = i.section;
+  // Todd's fields (2026-12-07): written only when true, either way, so older apps and the website see nothing new.
+  if (i.optional === true) {
+    out['optional'] = true;
+    if (i.off === true) out['off'] = true;
+  }
   return out;
 }
 

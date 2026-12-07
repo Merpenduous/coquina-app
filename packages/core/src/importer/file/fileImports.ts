@@ -21,6 +21,7 @@ import { bool, list, long, nul, obj, opt, req, str } from '../../kotlin/kxDecode
 import { kotlinIsBlank } from '../../kotlin/strings';
 import type { GroceryItem, PantryItem, Recipe } from '../../model/models';
 import type { PlanEntry } from '../../model/plan';
+import { OptionalIngredients } from '../../model/optionalIngredients';
 import { ImportedRecipeMapper } from './importedRecipeMapper';
 import { ImportedPhoto, ImportFormats, type ImportedRecipe, type ImportFormat, type ImportSession } from './importModel';
 
@@ -347,7 +348,9 @@ export class FileImports {
         const item = batch.items[i]!;
         let recipe: Recipe | null;
         try {
-          const m = ImportedRecipeMapper.toRecipe(r, { id: item.id, photo: photoPaths.get(item.id) ?? null });
+          const mapped = ImportedRecipeMapper.toRecipe(r, { id: item.id, photo: photoPaths.get(item.id) ?? null });
+          // Todd (2026-12-07): lines that say they are optional go to the Optional section; a Coquina file keeps its own.
+          const m = r.coquina !== null ? mapped : OptionalIngredients.markRecipe(mapped);
           recipe = Recipes.fits(m) ? m : null;
         } catch {
           recipe = null;

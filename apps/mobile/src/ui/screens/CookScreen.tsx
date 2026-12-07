@@ -3,7 +3,7 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -156,7 +156,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       const s = steps[i];
       return s === undefined ? '' : InlineAmounts.build(s.text, recipe.ingredients, factor, units, s.section).text;
     },
-    ingredients: recipe.ingredients.filter((i) => i.raw.trim() !== '' || i.name.trim() !== '').map((i) => (i.raw.trim() === '' ? i.name : i.raw)),
+    ingredients: OptionalIngredients.used(recipe.ingredients).filter((i) => i.raw.trim() !== '' || i.name.trim() !== '').map((i) => (i.raw.trim() === '' ? i.name : i.raw)),
     startTimer: () => {
       const f = found[0];
       if (f === undefined) return null;
