@@ -170,7 +170,7 @@ function Dashboard({ recipes, cooks, onSortUnsorted }: { recipes: readonly Recip
       ))}
       {s.noCuisine > 0 && (
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
-          Cuisines come from your tags. {onSortUnsorted !== null ? '' : 'Organize (an advanced feature) can fill in the rest.'}
+          Cuisines come from your tags. {onSortUnsorted !== null ? '' : 'Tidy up (an advanced feature) can fill in the rest.'}
         </Text>
       )}
       {s.noCuisine > 0 && onSortUnsorted !== null && (

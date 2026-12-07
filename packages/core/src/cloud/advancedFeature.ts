@@ -13,11 +13,11 @@ export const ADVANCED_FEATURES: readonly {
   readonly note: string;
   readonly kinds: ReadonlySet<AiKind>;
 }[] = [
-  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling, capitals and messy lines.', kinds: new Set<AiKind>(['TIDY', 'TIDY_BATCH', 'CLEAN_UP']) },
-  { name: 'organize', label: 'Organize', note: 'Suggests courses, tags, cuisine and collections.', kinds: new Set<AiKind>(['ORGANIZE', 'SUGGEST_TAGS', 'FILE_COLLECTIONS']) },
-  { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.', kinds: new Set<AiKind>(['SIMPLIFY', 'STANDARDIZE']) },
+  { name: 'cleanUp', label: 'Tidy up: fix the text', note: 'Fixes spelling, capitals and messy lines.', kinds: new Set<AiKind>(['TIDY', 'TIDY_BATCH', 'CLEAN_UP']) },
+  { name: 'organize', label: 'Tidy up: courses and tags', note: 'Suggests courses, tags, cuisine and collections.', kinds: new Set<AiKind>(['ORGANIZE', 'SUGGEST_TAGS', 'FILE_COLLECTIONS']) },
+  { name: 'simplify', label: 'Make it simpler', note: 'Fewer, shorter steps on a recipe.', kinds: new Set<AiKind>(['SIMPLIFY', 'STANDARDIZE']) },
   { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.', kinds: new Set<AiKind>(['ADAPT', 'ADAPT_SAVE']) },
-  { name: 'snap', label: 'Snap a recipe', note: 'Reads a handwritten card or a cookbook page from a photo.', kinds: new Set<AiKind>(['SCAN', 'LABEL']) },
+  { name: 'snap', label: 'Read a photo', note: 'Reads a handwritten card or a cookbook page from a photo.', kinds: new Set<AiKind>(['SCAN', 'LABEL']) },
   { name: 'voice', label: 'Natural reading voice', note: "Cook mode reads in a natural voice instead of the phone's.", kinds: new Set<AiKind>() },
   // Todd 2026-12-01 (collector build plan): the comparison lab's AI explanation.
   { name: 'compare', label: 'Compare versions', note: 'Explains what makes versions of the same dish different.', kinds: new Set<AiKind>(['COMPARE']) },

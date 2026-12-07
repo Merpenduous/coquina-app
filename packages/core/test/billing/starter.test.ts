@@ -35,14 +35,14 @@ test('spendableFor: starter actions count only for the kinds they cover', () => 
 test('words: the offer, what the free actions cover, and never "unlimited"', () => {
   expect(STARTER_ACTIONS).toBe(10);
   expect(StarterWords.offer).toBe('Every person gets 10 free actions to try, once, after signing in.');
-  expect(StarterWords.features(KINDS_TODAY)).toEqual(['Clean up', 'Organize', 'File for me', 'Simplify', 'Standardize', 'Compare']);
+  expect(StarterWords.features(KINDS_TODAY)).toEqual(['Tidy up', 'Make it simpler', 'Compare']);
   const all = aiQuota(0, 10, null, false, { balance: 10, starterBalance: 10, starterKinds: KINDS_TODAY });
   expect(StarterWords.line(all)).toBe(
-    'These are free actions to try, for Clean up, Organize, File for me, Simplify, Standardize and Compare. Other features need a pack.');
+    'These are free actions to try, for Tidy up, Make it simpler and Compare. Other features need a pack.');
   const some = aiQuota(0, 80, null, false, { balance: 80, starterBalance: 3, starterKinds: ['simplify', 'adapt'] });
-  expect(StarterWords.line(some)).toBe('Of these, 3 are free actions to try, for Simplify and Adapt. Other features need a pack.');
+  expect(StarterWords.line(some)).toBe('Of these, 3 are free actions to try, for Make it simpler and Adapt. Other features need a pack.');
   expect(StarterWords.line(aiQuota(0, 1, null, false, { balance: 1, starterBalance: 1, starterKinds: ['tidy'] })))
-    .toBe('This is a free action to try, for Clean up. Other features need a pack.');
+    .toBe('This is a free action to try, for Tidy up. Other features need a pack.');
   expect(StarterWords.line(aiQuota(0, 5, null, false, { balance: 5, starterBalance: 0, starterKinds: KINDS_TODAY }))).toBeNull();
   expect(StarterWords.line(aiQuota(0, 5, null, false, { balance: 5 }))).toBeNull();
   expect(StarterWords.line(null)).toBeNull();

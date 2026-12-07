@@ -442,7 +442,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
   const s = useStateFlow(vm.state);
   const missing = s.recipes.filter((r) => vm.startSelected(r));
   return (
-    <Scaffold title="Organize" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Suggest for ${recipeCount(s.selected.size)}`} />
+    <Scaffold title="Courses and tags" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Suggest for ${recipeCount(s.selected.size)}`} />
       : s.stage === 'REVIEW' && s.rows.length > 0 ? <ReviewFooter vm={vm} s={s} button={`Apply to ${recipeCount(vm.toApply(s).length)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
@@ -451,7 +451,7 @@ export function OrganizeScreen({ vm, onBack, onSignIn, safety = null }: { vm: Or
           onSignIn={onSignIn}
           header={
             <>
-              <OneTapRun vm={vm} s={s} verb="Organize" />
+              <OneTapRun vm={vm} s={s} verb="Fill in courses and tags for" />
               <Text style={{ color: t.onSurface }}>{TidyCostWords.organizeIntro(ActionCosts.perGroup(s.readiness?.kind === 'Ready' ? s.readiness.quota : null, 'organize'), TidyCostWords.family(s.readiness))}</Text>
               <View style={styles.row}>
                 <Chip label={`Missing details (${missing.length})`} selected={sameSet(s.selected, missing)} onPress={() => vm.selectOnly(missing)} />
@@ -500,7 +500,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
   const t = useTheme();
   const s = useStateFlow(vm.state);
   return (
-    <Scaffold title="Clean up" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Clean up ${recipeCount(s.selected.size)}`} />
+    <Scaffold title="Fix the text" onBack={onBack} footer={s.stage === 'PICK' ? <PickFooter vm={vm} s={s} button={`Fix ${recipeCount(s.selected.size)}`} />
       : s.stage === 'REVIEW' && s.rows.length > 0 ? <ReviewFooter vm={vm} s={s} button={`Save ${recipeCount(s.rows.filter((r) => r.accepted === true).length)}`} /> : undefined}>
       {s.stage === 'PICK' && (
         <Pick
@@ -509,7 +509,7 @@ export function CleanUpScreen({ vm, onBack, onSignIn, safety = null }: { vm: Cle
           onSignIn={onSignIn}
           header={
             <>
-              <OneTapRun vm={vm} s={s} verb="Clean up" />
+              <OneTapRun vm={vm} s={s} verb="Fix the text of" />
               <Text style={{ color: t.onSurface }}>{TidyCostWords.cleanUpIntro(TidyCostWords.family(s.readiness))}</Text>
               <Pressable onPress={() => vm.selectOnly(s.selected.size === 0 ? s.recipes : [])} accessibilityRole="button" hitSlop={8}>
                 <Text style={{ color: t.primary }}>{s.selected.size === 0 ? 'Select all' : 'Select none'}</Text>
@@ -705,7 +705,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
       <>
         <BackgroundNotes notice={s.notice} otherTool={s.otherTool} onDismiss={() => vm.dismissNotice()} />
         <Text style={{ color: t.onSurface }}>
-          <Text style={{ fontWeight: '700' }}>Clean up, Organize and Simplify in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
+          <Text style={{ fontWeight: '700' }}>Fix the text, courses and tags, and simpler steps in one go.</Text> It runs all three on every recipe not tidied yet (an edit doesn't make a recipe new again), in the background, then you see every change in one review. Nothing changes until you apply it, and you can undo it.
           {pantryData !== null ? ' Last, it offers the same clean-up for your pantry, free.' : ''}
         </Text>
         {simplifyOn && (
@@ -727,8 +727,8 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
           <Text style={{ color: t.onSurface, fontSize: 16 }}>Every recipe is already tidy.</Text>
         ) : (
           <>
-            <Text style={{ color: t.onSurface }}>{line('Clean up', p.cleanUp.length, EverythingPlans.cleanUpUses(p))}</Text>
-            <Text style={{ color: t.onSurface }}>{line('Organize', p.organize.length, EverythingPlans.organizeUses(p, perGroup))}</Text>
+            <Text style={{ color: t.onSurface }}>{line('Fix the text', p.cleanUp.length, EverythingPlans.cleanUpUses(p))}</Text>
+            <Text style={{ color: t.onSurface }}>{line('Courses and tags', p.organize.length, EverythingPlans.organizeUses(p, perGroup))}</Text>
             {p.level !== 'off' && <Text style={{ color: t.onSurface }}>{line('Simplify', p.simplifyNew.length + p.simplifyHave.length, EverythingPlans.simplifyUses(p))}</Text>}
             <Text style={{ color: t.onSurface, fontWeight: '600' }}>{runSizeLabel(EverythingPlans.recipes(p), needed, family).replace('about', 'at most')}</Text>
             <Muted>{"Answers that change nothing don't count, so it usually takes fewer."}</Muted>
@@ -746,7 +746,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
     children = s.background === null ? <ActivityIndicator color={t.primary} /> : <Waiting view={s.background} onCheck={() => void vm.checkBackground()} onCancel={() => void vm.cancelBackground()} />;
   } else if (s.stage === 'RUNNING') {
     const [done, total] = s.progress;
-    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Clean up' : s.phase === 'organize' ? 'Step 2 of 3: Organize' : 'Step 3 of 3: Simplify';
+    const step = s.phase === 'cleanUp' ? 'Step 1 of 3: Fix the text' : s.phase === 'organize' ? 'Step 2 of 3: Courses and tags' : 'Step 3 of 3: Simpler steps';
     // Counts recipes, not calls: Clean up sends 6 a call, Organize 20 (Todd, 2026-12-01: "why so few recipes?").
     const perCall = s.phase === 'organize' ? 20 : s.phase === 'cleanUp' ? vm.cleanUpPerCall : 1;
     const inPhase = s.phase === 'cleanUp' ? EverythingPlans.cleanUpUses(p) : s.phase === 'organize' ? p.organize.length : EverythingPlans.simplifyUses(p);
@@ -776,13 +776,13 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
             <Text style={{ color: t.primary }}>Throw these suggestions away</Text>
           </Pressable>
         )}
-        {part('cleanUp', 'Clean up', s.cleanRows, (id, on) => vm.setClean(id, on), (row) => (
+        {part('cleanUp', 'Fix the text', s.cleanRows, (id, on) => vm.setClean(id, on), (row) => (
           <>
             {row.value.changes.map((c, i) => <Muted key={`c${i}`}>{c}</Muted>)}
             {CleanUpLogic.diff(row.recipe, row.value).map((c, i) => <BeforeAfter key={i} before={c.before} after={c.after} />)}
           </>
         ), 'tidy', (row) => JSON.stringify(row.value))}
-        {part('organize', 'Organize', s.organizeRows, (id, on) => vm.setOrganize(id, on), (row) => (
+        {part('organize', 'Courses and tags', s.organizeRows, (id, on) => vm.setOrganize(id, on), (row) => (
           <BeforeAfter before={labels(row.recipe)} after={labels(TidyFilters.applyOrganize(row.recipe, row.value, false))} />
         ), 'organize', (row) => JSON.stringify(row.value))}
         {part('simplify', 'Simplify', s.simplifyRows, (id, on) => vm.setSimplify(id, on), (row) => (
@@ -824,7 +824,7 @@ export function TidyEverythingScreen({ vm, onBack, onSignIn, simplifyOn, preferr
     footer = <Button label="Done" onPress={leave} />;
   }
   return (
-    <Scaffold title="Tidy everything" onBack={leave} footer={footer}>
+    <Scaffold title="Tidy up everything" onBack={leave} footer={footer}>
       {children}
       {pantryData !== null && <EverythingPantryStep data={pantryData} s={s} />}
     </Scaffold>

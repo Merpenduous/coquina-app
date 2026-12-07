@@ -67,7 +67,7 @@ export const EXPERIENCE_PRESETS: readonly {
     id: 'collector',
     label: 'Collector',
     blurb: 'A big box, kept tidy: your collection dashboard, time machine, cooking lab and the tools to sort it.',
-    ai: 'Clean up, Organize, Standardize and Snap (advanced features, from packs)',
+    ai: 'Tidy up, Make it simpler and Read a photo (advanced features, from packs)',
     switches: { hidden: set<ExperienceFeature>(['rate']), advanced: true, advancedOff: set<AdvancedFeature>(['adapt', 'voice']) },
   },
   {

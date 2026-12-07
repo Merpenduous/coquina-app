@@ -174,7 +174,7 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
 
   return (
     <View style={[styles.fill, { backgroundColor: t.surface }]}>
-      <BackBar title="Snap a recipe" onBack={onBack} />
+      <BackBar title="From a photo" onBack={onBack} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         {advanced && (
           <View style={[styles.row, { gap: space.sm }]} accessibilityRole="radiogroup">

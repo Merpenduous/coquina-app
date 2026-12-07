@@ -562,7 +562,7 @@ export function RecipeScreen({
                   accessibilityHint={stdUndo !== null ? 'Puts the ingredient list back as it was' : 'Uses 1 AI help; you see the new list before it is saved'}
                   style={{ minHeight: 44, justifyContent: 'center' }}
                 >
-                  <Text style={{ color: t.primary, fontWeight: '700', fontSize: 13 }}>{stdUndo !== null ? 'Undo standardize' : 'Standardize · 1 use'}</Text>
+                  <Text style={{ color: t.primary, fontWeight: '700', fontSize: 13 }}>{stdUndo !== null ? 'Undo even amounts' : 'Even out the amounts · 1 use'}</Text>
                 </Pressable>
               )
             )}
@@ -642,9 +642,9 @@ export function RecipeScreen({
               style={[styles.simplify, { backgroundColor: simplified ? t.primaryContainer : t.surfaceContainer }]}
             >
               {/* The switch leads, so the + and Cook buttons at the bottom right never sit on it. */}
-              {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Simplify and standardize" />}
+              {simplifying ? <ActivityIndicator color={t.primary} /> : <Switch value={simplified} onValueChange={setSimplify} accessibilityLabel="Make it simpler" />}
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: t.onSurface, fontWeight: '600' }}>Simplify and standardize</Text>
+                <Text style={{ color: t.onSurface, fontWeight: '600' }}>Make it simpler</Text>
                 <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
                   {simplifying
                     ? FunctionsAiGateway.workingMessage

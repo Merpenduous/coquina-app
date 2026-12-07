@@ -1,6 +1,8 @@
 // The Tidy up screen's words, in the app and on the website (Todd 2026-12-02: "give a more compelling description of
 // what it all does"): each tool says plainly what changes for you, with its cost. No hype words.
-// The order on the screen: Tidy everything, Organize recipes, Clean up recipes, Tidy pantry (directly below Clean up
+// Todd (2026-12-07, "simplify" #10): fewer tool names. The box's tools are all "Tidy up" and say what they do
+// (Tidy up everything, Courses and tags, Fix the text); a recipe's own is "Make it simpler". Wording only.
+// The order on the screen: Tidy up everything, Courses and tags, Fix the text, Tidy pantry (directly below Clean up
 // recipes: Todd, "give tidy pantry on the same screen below cleanup recipes"), then Find duplicates.
 
 import { ActionCosts, AiQuotas, type AiQuota } from '../cloud/cloudContracts';
@@ -23,19 +25,19 @@ function priced(q: AiQuota | null) {
   const family = q !== null && AiQuotas.family(q);
   return {
     everything: (withPantry: boolean): TidyUpOption => ({
-      title: 'Tidy everything',
+      title: 'Tidy up everything',
       body: withPantry
         ? 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. Then it straightens your pantry: brands out of names, sizes in their own field, items on the right shelf, duplicates combined. You see every change before it is made.'
         : 'One tap cleans up every new or edited recipe: fixes spelling and formatting, fills in courses, tags and cuisine, and simplifies the steps. You see every change before it is made.',
       cost: `${family ? 'Shows the uses before it starts' : 'Shows the actions before it starts'}${withPantry ? '. The pantry part is free.' : ''}`,
     }),
     organize: {
-      title: 'Organize recipes',
+      title: 'Courses and tags',
       body: 'Fills in courses, tags and cuisine, so you can find and filter recipes by them.',
       cost: `${amount(ActionCosts.perGroup(q, 'organize'), family)} per 20 recipes`,
     } satisfies TidyUpOption,
     cleanUp: {
-      title: 'Clean up recipes',
+      title: 'Fix the text',
       body: 'Fixes spelling, capitals, stray web text and messy ingredient lines. Amounts, times and temperatures stay as they are.',
       cost: `${amount(1, family)} per recipe`,
     } satisfies TidyUpOption,

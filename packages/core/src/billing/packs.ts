@@ -81,14 +81,12 @@ export const STARTER_ACTIONS = 10;
 
 /** Server kinds -> the feature names people know, in the order the packs screen lists them. learnformat has no button. */
 const STARTER_FEATURES: readonly (readonly [readonly string[], string])[] = [
-  [['tidy', 'tidybatch'], 'Clean up'],
-  [['organize'], 'Organize'],
-  [['filecollections'], 'File for me'],
-  [['simplify'], 'Simplify'],
-  [['standardize'], 'Standardize'],
+  // Simplify #10 (2026-12-07): the names people see now, fewer of them.
+  [['tidy', 'tidybatch', 'organize', 'filecollections'], 'Tidy up'],
+  [['simplify', 'standardize'], 'Make it simpler'],
   [['compare'], 'Compare'],
   [['adapt'], 'Adapt'],
-  [['scan'], 'Snap'],
+  [['scan'], 'Read a photo'],
 ];
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
