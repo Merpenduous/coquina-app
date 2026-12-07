@@ -1,6 +1,7 @@
 // One place switcher for Recipes, Plan and Pantry (Todd, 2026-12-02: "recipes, plan, and pantry should all behave
 // identically (just different locations) when toggling between me and groups"). The Recipes tab's box button is the
-// model: the same header button (a tap goes Me <-> the shared place last shown, a long press lists every place), the
+// model: the same header button (Todd 2026-12-07, "simplify" #8: no hidden long press; a tap lists every place, or with
+// only Me and one other place just switches), the
 // same sheet, labels and order (Me, Family, then the groups). The place picked is ONE choice for the three tabs
 // (boxChoice.ts currentBox, remembered as Settings last_box); each tab lists only the places that have that thing
 // (core library/places.ts) and shows Me, with a quiet note, for a place it doesn't have, leaving the choice as it is.
@@ -105,8 +106,8 @@ export function usePlaces(tab: PlaceTab, d: PlaceDeps): Placed {
 const SHEET_TITLE: Record<PlaceTab, string> = { recipes: 'Show recipes from', plan: 'Show the plan from', pantry: 'Show the pantry from', list: 'Show the list from' };
 const THING: Record<PlaceTab, string> = { recipes: 'recipes', plan: 'plan', pantry: 'pantry', list: 'list' };
 
-/** The header button: "Me" or "Group"; a tap goes Me <-> the shared place last shown, a long press lists them all.
- * Nothing when the tab has only Me. */
+/** The header button: "Me" or the shared place's name. A tap lists every place (Me, Family, each group); with only Me
+ * and one other place it just switches. Nothing when the tab has only Me. */
 export function PlaceButton({ tab, placed }: { tab: PlaceTab; placed: Placed }) {
   const [sheet, setSheet] = useState(false);
   const { list, shown, pick } = placed;
@@ -117,21 +118,21 @@ export function PlaceButton({ tab, placed }: { tab: PlaceTab; placed: Placed }) 
     <>
       <Pressable
         onPress={() => {
+          if (list.length > 2) return setSheet(true);
           const next = Places.toggle(list, shown.place.ref, lastShared.value);
           if (next !== null) pick(next);
         }}
+        // A long press still lists them, for anyone who learned it.
         onLongPress={() => setSheet(true)}
         accessibilityRole="button"
-        accessibilityLabel={onShared ? `Showing ${shown.place.label === 'Family' ? 'the family' : shown.place.label} ${what}. Tap to show your own.` : `Showing your ${what}. Tap to show group ${what}.`}
-        accessibilityHint="Long press to pick a group"
-        accessibilityActions={[{ name: 'longpress', label: 'Pick a group' }]}
-        onAccessibilityAction={(e) => e.nativeEvent.actionName === 'longpress' && setSheet(true)}
+        accessibilityLabel={`Showing ${onShared ? (shown.place.label === 'Family' ? 'the family' : shown.place.label) : 'your'} ${what}. ${list.length > 2 ? 'Tap to pick whose.' : onShared ? 'Tap to show your own.' : `Tap to show ${list.find((p) => p.ref !== '')?.label ?? 'group'} ${what}.`}`}
         hitSlop={8}
         style={[styles.pill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
         testID={`place-button-${tab}`}
       >
         <Icon name={onShared ? 'groups_rounded' : 'person_rounded'} size={22} color={ON_BRAND} />
-        <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16 }}>{onShared ? 'Group' : 'Me'}</Text>
+        <Text style={{ color: ON_BRAND, fontWeight: '800', fontSize: 16, maxWidth: 120 }} numberOfLines={1}>{onShared ? shown.place.label : 'Me'}</Text>
+        {list.length > 2 && <Icon name="arrow_drop_down_rounded" size={22} color={ON_BRAND} />}
       </Pressable>
       <PickMenu
         visible={sheet}
