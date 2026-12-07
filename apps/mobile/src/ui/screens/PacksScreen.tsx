@@ -25,9 +25,9 @@ function snapRow(quota: PacksUiState['quota']): readonly [string, string] {
 }
 
 const actionCosts = (quota: PacksUiState['quota']): readonly (readonly [string, string])[] => [
-  ['1 action', 'Clean up one recipe, simplify its steps, or one small help (swaps, tags, ideas)'],
+  ['1 action', 'Fix the text of one recipe, make its steps simpler, or one small help (swaps, tags, ideas)'],
   // Todd 2026-12-02: the server's Organize price (getQuota `costs.organize`), not a fixed "3 actions".
-  [ActionCosts.words(ActionCosts.of(quota, 'organize')), 'Organize 20 recipes (courses, tags and cuisine)'],
+  [ActionCosts.words(ActionCosts.of(quota, 'organize')), 'Courses and tags for 20 recipes (and cuisine)'],
   // "2 actions (3 for three photos)": the price in the narrow column, the three-photo price after the words.
   snapRow(quota),
   [ActionCosts.words(ActionCosts.of(quota, 'adapt')), 'Adapt a recipe to your preferences'],
@@ -170,7 +170,7 @@ function DemoScreen({ onBack }: { onBack: () => void }) {
             <Text style={{ color: t.onSurface }}>{DemoWords.bannerDetail(PackWords.why)}</Text>
           </View>
           {photoSource(d.photo) !== null && <Image source={photoSource(d.photo)!} style={{ width: '100%', aspectRatio: 1.8, borderRadius: radius.lg }} accessibilityLabel={d.cleaned.title} />}
-          {head('Clean up')}
+          {head('Fix the text')}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.cleanUpNote}</Text>
           <View style={card}>
             {demoCleanUpRows(d).map(([before, after], i) => (
@@ -183,7 +183,7 @@ function DemoScreen({ onBack }: { onBack: () => void }) {
               <Text key={c} style={{ color: t.onSurfaceVariant, fontSize: 13 }}>• {c}</Text>
             ))}
           </View>
-          {head('Simplify')}
+          {head('Make it simpler')}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.simplifyNote(d.cleaned.steps.length, d.simplified.length)}</Text>
           <View style={card}>
             {d.simplified.map((step, i) => (
@@ -193,7 +193,7 @@ function DemoScreen({ onBack }: { onBack: () => void }) {
               </View>
             ))}
           </View>
-          {head('Organize')}
+          {head('Courses and tags')}
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>{DemoWords.organizeNote}</Text>
           <View style={card}>
             {chips('Courses', d.courses.filter((c) => Object.values(COURSE_LABELS).includes(c)))}

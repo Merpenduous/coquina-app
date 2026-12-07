@@ -171,8 +171,8 @@ export function undoPantryCleanUp(pantry: PantryWriter, changes: readonly Pantry
 
 /** The preview's words, in the app and on the website. */
 export const PantryCleanUpWords = {
-  menu: 'Clean up pantry',
-  title: (n: number): string => (n === 0 ? 'Clean up pantry' : `Clean up pantry: ${n} change${n === 1 ? '' : 's'}`),
+  menu: 'Tidy pantry',
+  title: (n: number): string => (n === 0 ? 'Tidy pantry' : `Tidy pantry: ${n} change${n === 1 ? '' : 's'}`),
   intro: 'Brands move out of names, sizes go in Size, items go on the right shelf, and anything listed twice becomes one item. Untick what you want left as it is.',
   none: 'Everything looks tidy.',
   editsHeading: 'Names, brands and shelves',

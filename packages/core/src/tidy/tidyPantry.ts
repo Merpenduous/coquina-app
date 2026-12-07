@@ -79,7 +79,7 @@ export const EverythingPantryWords = {
   heading: 'Pantry',
   /** The step's line, in the run summary and its card: "Pantry: 4 changes, free". */
   line: (n: number): string => `Pantry: ${n} change${n === 1 ? '' : 's'}, free`,
-  note: 'Clean up pantry, the last step: brands out of names, sizes in Size, the right shelf, anything listed twice as one item. No advanced feature uses.',
+  note: 'Tidy pantry, the last step: brands out of names, sizes in Size, the right shelf, anything listed twice as one item. No advanced feature uses.',
   review: 'Review pantry changes',
   undo: 'Undo the pantry changes',
 };

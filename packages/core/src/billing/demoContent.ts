@@ -64,7 +64,7 @@ export const DemoWords = {
   seeExample: 'See an example',
   banner: 'Example: this is what Advanced features did to this recipe.',
   bannerDetail: (why: string): string => `It was made ahead of time and comes with the app, so nothing is sent and no action is used. ${why}`,
-  cleanUpNote: 'As the recipe site gave it, and after Clean up (1 action).',
+  cleanUpNote: 'As the recipe site gave it, and after Fix the text (1 action).',
   simplifyNote: (from: number, to: number): string => `${from} steps became ${to}, with every amount, temperature and time kept (1 action).`,
   organizeNote: 'Courses, tags and cuisine filled in (3 actions for up to 20 recipes).',
   takenOut: '(taken out)',

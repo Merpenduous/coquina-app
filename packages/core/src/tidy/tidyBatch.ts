@@ -57,7 +57,7 @@ const n = (x: number): string => x.toLocaleString('en-US');
 const recipesWord = (x: number): string => (x === 1 ? '1 recipe' : `${n(x)} recipes`);
 const unitWord = (x: number, unit: 'actions' | 'uses'): string =>
   unit === 'uses' ? (x === 1 ? '1 use' : `${n(x)} uses`) : x === 1 ? '1 action' : `${n(x)} actions`;
-const TOOL_NAMES: Readonly<Record<TidyBatchTool, string>> = { everything: 'Tidy everything', cleanup: 'Clean up', organize: 'Organize' };
+const TOOL_NAMES: Readonly<Record<TidyBatchTool, string>> = { everything: 'Tidy up everything', cleanup: 'Fix the text', organize: 'Courses and tags' };
 
 /** Every word the waiting and ready screens show, the app's and the website's (one copy, so they match). */
 export const TidyBatchWords = {
