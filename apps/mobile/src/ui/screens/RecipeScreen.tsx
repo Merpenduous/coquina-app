@@ -353,11 +353,11 @@ export function RecipeScreen({
         original={!simplified}
         startAt={resumeStep}
         box={family?.reopen ?? null}
-        onDone={(made, cook) => {
+        onDone={(made, cook, finished) => {
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');
           // Todd (2026-12-06): "prompts you to edit the recipe when you click Finish"; a saved cook's time can be fixed.
-          if (made || family === null || family.canChange) setAfter({ message: made ? 'Logged. Enjoy!' : null, cookId: made && cook !== undefined && own !== null && family === null ? cook.id : null, seconds: cook?.seconds ?? null });
+          if (made || (finished === true && (family === null || family.canChange))) setAfter({ message: made ? 'Logged. Enjoy!' : null, cookId: made && cook !== undefined && own !== null && family === null ? cook.id : null, seconds: cook?.seconds ?? null });
         }}
       />
     );
