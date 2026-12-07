@@ -39,7 +39,7 @@ export interface CookTogetherHooks {
 /** Cook mode's own keep-awake hold, apart from the busy-sync (awakeWhileBusy.ts) and shopping (shoppingMode.tsx) ones. */
 const KEEP_AWAKE_TAG = 'coquina-cook';
 
-export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = 0, box = null }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back from the timer chip: the step its timer was started on (ui/cookingNow.ts). */ startAt?: number; /** A family box or friend group recipe: where the timer chip opens it again (ui/cookingNow.ts). */ box?: CookingBoxRecipe | null }) {
+export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = 0, box = null }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean, cook?: { readonly id: string; readonly seconds: number | null }) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back from the timer chip: the step its timer was started on (ui/cookingNow.ts). */ startAt?: number; /** A family box or friend group recipe: where the timer chip opens it again (ui/cookingNow.ts). */ box?: CookingBoxRecipe | null }) {
   const t = useTheme();
   // Full screen: the shell's tab bar steps aside (Cook together's cooking along is this screen too).
   useImmersive(together !== undefined ? 'cookTogether' : 'cook');
@@ -173,10 +173,9 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     if (saving || photoBusy) return;
     setSaving(true);
     const trimmed = note.trim();
-    data.recipes.logCook(
-      { id: cookId, recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo },
-      { ease, makeSeconds: MakeTime.secondsBetween(started, madeItAt ?? Date.now()) },
-    );
+    const makeSeconds = MakeTime.secondsBetween(started, madeItAt ?? Date.now());
+    // Its id and time go back to the recipe page, whose after-cook sheet can fix the time (Todd, 2026-12-06).
+    const cook = { id: data.recipes.logCook({ id: cookId, recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo }, { ease, makeSeconds }), seconds: makeSeconds };
     rateLater.ask(recipe); // the stars are asked for half an hour on, once it has been eaten
     // The cook is logged; a pantry hiccup must not make the cook log it twice.
     try {
@@ -197,12 +196,12 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       if (!together.saved) {
         together.askKeep(recipe.title, (save) => {
           if (save) together.onSave();
-          onDone(true);
+          onDone(true, cook);
         });
         return;
       }
     }
-    onDone(true);
+    onDone(true, cook);
   };
 
   const size = Math.round((24 * textPercent) / 100);
@@ -237,7 +236,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>{ease === null ? "We'll ask how it tasted in half an hour." : `${easeWord(ease)} to make`}</Text>
           {thisCook !== null && (
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>
-              This time: {MakeTime.format(Math.max(1, Math.round(thisCook / 60)))}. It goes into your average time.
+              This time: {MakeTime.format(Math.max(1, Math.round(thisCook / 60)))}. It goes into your average time, and you can change it after Save.
             </Text>
           )}
           <TextInput

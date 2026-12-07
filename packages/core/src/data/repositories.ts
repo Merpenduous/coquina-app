@@ -44,7 +44,7 @@ import { RecipePhotos } from '../tidy/duplicates';
 import { kx } from '../kotlin/jsonElement';
 import type { CookLogEntity, GroceryEntity, PantryDetails, PantryEntity, PlanEntity, RecipeDatabase, RecipeEntity } from './recipeDatabase';
 import { CookLogTable, PhotoNoteKinds } from './recipeDatabase';
-import { CookLabs, type CookLab } from '../cooking/cookLab';
+import { CookLabs, EMPTY_COOK_LAB, type CookLab } from '../cooking/cookLab';
 import { SyncOutboxWriter, type Clock } from './syncOutboxWriter';
 
 // ---------------------------------------------------------------------------------------------- RecipeJson
@@ -57,6 +57,16 @@ export const RecipeJson = {
   encodeGrocery: (g: GroceryItem): string => kotlinJsonEncode(groceryItemToJson(g)),
   decodeGrocery: (json: string): GroceryItem => groceryItemFromJson(JSON.parse(json)),
 };
+
+/** A cook's lab from its side-table JSON (missing or unreadable: empty). */
+function cookLabOf(raw: string | undefined): CookLab {
+  if (raw === undefined) return EMPTY_COOK_LAB;
+  try {
+    return CookLabs.fromJson(JSON.parse(raw));
+  } catch {
+    return EMPTY_COOK_LAB;
+  }
+}
 
 /** A cook_log row as a CookLog, with its lab notes when it has some (otherwise no lab key at all). */
 function withLab(e: CookLogEntity, labs: ReadonlyMap<string, string>): CookLog {
@@ -519,13 +529,16 @@ export class RecipeRepository {
         id, recipeId: log.recipeId, cookedAt: log.cookedAt, rating: log.rating, note: log.note,
         photo: log.photo, photoRef: null, ownerUid: this.outbox.owner,
       });
-      this.update(log.recipeId, (it) =>
+      const mine = this.update(log.recipeId, (it) =>
         MakeTime.add(
           copyRecipe(it, { cookedCount: it.cookedCount + 1, rating: log.rating ?? it.rating, easeRating: o.ease ?? it.easeRating }),
           o.makeSeconds ?? null,
         ),
       );
-      if (!CookLabs.isEmpty(log.lab)) this.db.cookLab.put(id, JSON.stringify(CookLabs.toJson(log.lab!)));
+      // Todd (2026-12-06): each cook keeps its time, so it can be fixed later (setCookTime); 0 = logged with no time.
+      // Only on your own recipes, the ones whose average it goes into.
+      const lab = mine === null ? log.lab : CookLabs.of({ ...(log.lab ?? EMPTY_COOK_LAB), madeSeconds: o.makeSeconds ?? 0 });
+      if (!CookLabs.isEmpty(lab)) this.db.cookLab.put(id, JSON.stringify(CookLabs.toJson(lab!)));
     });
     return id;
   }
@@ -548,9 +561,32 @@ export class RecipeRepository {
     );
   }
 
+  /** Todd (2026-12-06): fix one cook's time (seconds; null or 0 = no time), and the recipe's average with it. Only a
+   * cook whose time is known (logged on this phone since then) on your own recipe; false otherwise. */
+  setCookTime(cookId: string, seconds: number | null): boolean {
+    return this.db.transaction(() => {
+      const cook = this.db.cookLog.get(cookId);
+      if (cook === null || this.get(cook.recipeId) === null) return false;
+      const was = cookLabOf(this.db.cookLab.all().get(cookId));
+      const before = was.madeSeconds ?? null;
+      if (before === null) return false;
+      const to = seconds !== null && seconds > 0 ? Math.min(MakeTime.maxSeconds, Math.trunc(seconds)) : 0;
+      if (to === before) return true;
+      this.update(cook.recipeId, (it) => MakeTime.change(it, before, to));
+      this.db.cookLab.put(cookId, JSON.stringify(CookLabs.toJson(CookLabs.of({ ...was, madeSeconds: to }))));
+      return true;
+    });
+  }
+
+  /** Todd (2026-12-06): your time to make it, set by hand (MakeTime.setAverage; null clears it). */
+  setMakeAverage = (id: string, minutes: number | null): Recipe | null => this.update(id, (it) => MakeTime.setAverage(it, minutes));
+
   /** Cooking lab: one cook's notes; empty notes remove them. */
   setCookLab(cookId: string, lab: CookLab): void {
-    this.db.cookLab.put(cookId, CookLabs.isEmpty(lab) ? null : JSON.stringify(CookLabs.toJson(lab)));
+    // The cook's time stays as it is: only setCookTime changes it, with the average.
+    const madeSeconds = cookLabOf(this.db.cookLab.all().get(cookId)).madeSeconds ?? null;
+    const kept = CookLabs.of({ ...lab, madeSeconds });
+    this.db.cookLab.put(cookId, CookLabs.isEmpty(kept) ? null : JSON.stringify(CookLabs.toJson(kept)));
   }
 
   /** Todd's change (1.0.15): cooks brought in by an import, as they were. One whose id is taken gets a new id. */

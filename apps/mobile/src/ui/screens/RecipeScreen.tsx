@@ -24,6 +24,7 @@ import { passFor, SimplifyMenu, strengthLabel, strengthOf, type SimplifyStrength
 import { useObserved, useStateFlow } from '../hooks';
 import { useHidden } from './ExperienceScreen';
 import { CookingLabSection } from './CookingLab';
+import { AfterCookSheet, AverageSheet, type AfterCook } from '../CookTimeSheet';
 import { CookInvite, type CookInviteFor } from '../CookInvite';
 import { cookingNow, type CookingBoxRecipe } from '../cookingNow';
 import { TimerChip } from '../timerChip';
@@ -198,6 +199,9 @@ export function RecipeScreen({
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
+  /** Todd (2026-12-06): the sheet after a cook (fix its time, Edit recipe), and the Your Avg editor. */
+  const [after, setAfter] = useState<AfterCook | null>(null);
+  const [editAvg, setEditAvg] = useState(false);
   const [inviting, setInviting] = useState(invite !== null);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
@@ -349,9 +353,11 @@ export function RecipeScreen({
         original={!simplified}
         startAt={resumeStep}
         box={family?.reopen ?? null}
-        onDone={(made) => {
+        onDone={(made, cook) => {
           setCooking(false);
           if (made) setNote('Logged. Enjoy!');
+          // Todd (2026-12-06): "prompts you to edit the recipe when you click Finish"; a saved cook's time can be fixed.
+          if (made || family === null || family.canChange) setAfter({ message: made ? 'Logged. Enjoy!' : null, cookId: made && cook !== undefined && own !== null && family === null ? cook.id : null, seconds: cook?.seconds ?? null });
         }}
       />
     );
@@ -382,6 +388,8 @@ export function RecipeScreen({
     : {};
   /** Todd's change (1.0.29): the average of this phone's timed cooks, or null before the first. */
   const avgMinutes = MakeTime.averageMinutes(recipe);
+  /** Your own recipe (not a family box or group copy, whose time the server keeps): its times can be edited here. */
+  const timeEditable = family === null && own !== null && !loading;
   // While a shared recipe loads (only its tile is known: the total time), Prep and Cook hold their places with a blank
   // bar (null), so nothing below moves when they come in (bug hunt p4, 2026-12-03).
   const stats: Array<[string, number | null]> = [];
@@ -470,11 +478,27 @@ export function RecipeScreen({
           )}
           {avgMinutes !== null && (
             // Todd (2026-11-30): "Your Avg 30 min" under the recipe's own times, and nothing before the first timed cook.
-            <View style={[styles.metaRow, { paddingVertical: space.xs }]} accessibilityLabel={`Your average time to make it: ${MakeTime.format(avgMinutes)}`}>
+            // Todd (2026-12-06): "edit the part where it tells how long": on your own recipes a tap sets it by hand.
+            <Pressable
+              disabled={!timeEditable}
+              onPress={() => setEditAvg(true)}
+              accessibilityRole={timeEditable ? 'button' : undefined}
+              accessibilityHint={timeEditable ? 'Change your time' : undefined}
+              style={[styles.metaRow, { paddingVertical: space.xs }]}
+              accessibilityLabel={`Your average time to make it: ${MakeTime.format(avgMinutes)}`}
+            >
               <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
               <Text style={{ color: t.onSurfaceVariant, fontSize: 15, marginLeft: space.sm }}>Your Avg </Text>
               <Text style={{ color: t.onSurface, fontSize: 17, fontWeight: '700' }}>{MakeTime.format(avgMinutes)}</Text>
-            </View>
+              {timeEditable && <Icon name="chevron_right_rounded" size={20} color={t.onSurfaceVariant} />}
+            </Pressable>
+          )}
+          {avgMinutes === null && timeEditable && !madeItHidden && (
+            // Todd (2026-12-06): "I already know how long it takes me": set it before any timed cook.
+            <Pressable onPress={() => setEditAvg(true)} accessibilityRole="button" style={[styles.metaRow, { paddingVertical: space.xs }]} hitSlop={6}>
+              <Icon name="timer_rounded" size={22} color={t.onSurfaceVariant} />
+              <Text style={{ color: t.primary, fontSize: 15, fontWeight: '600', marginLeft: space.sm }}>Set your time</Text>
+            </Pressable>
           )}
           {recipe.yieldText !== null && recipe.yieldText.trim() !== '' && <Text style={{ color: t.onSurfaceVariant }}>Makes {recipe.yieldText}</Text>}
 
@@ -673,7 +697,18 @@ export function RecipeScreen({
           )}
           {!loading && <View style={styles.actions}>
             {/* Add to a day and Sounds good moved into the + button by Start cooking; Add to grocery list is gone, the list fills from the meal plan (Todd 2026-11-30). */}
-            {!madeItHidden && <Button label="I made this" kind="outlined" onPress={() => setNote(logCook(data, recipe))} />}
+            {!madeItHidden && (
+              <Button
+                label="I made this"
+                kind="outlined"
+                onPress={() => {
+                  const made = logCook(data, recipe);
+                  setNote(made.message);
+                  // Todd (2026-12-06): "prompts you to edit the recipe when you click ... I made it"; add how long it took.
+                  setAfter({ message: made.message, cookId: timeEditable ? made.id : null, seconds: 0 });
+                }}
+              />
+            )}
             {extra?.(recipe)}
             {(family === null || family.canChange) && <Button label="Edit recipe" kind="outlined" onPress={family !== null ? family.edit : onEdit} />}
             {note !== null && <Text style={{ color: t.onSurfaceVariant }}>{note}</Text>}
@@ -697,6 +732,27 @@ export function RecipeScreen({
       )}
       {family?.overlay}
       <RecipeFlash message={flash} setMessage={setFlash} />
+      {after !== null && (
+        <AfterCookSheet
+          after={after}
+          canEdit={family === null || family.canChange}
+          onEdit={family !== null ? family.edit : onEdit}
+          onClose={(minutes) => {
+            if (minutes !== undefined && after.cookId !== null) data.recipes.setCookTime(after.cookId, minutes === null ? null : minutes * 60);
+            setAfter(null);
+          }}
+        />
+      )}
+      {editAvg && (
+        <AverageSheet
+          minutes={avgMinutes}
+          onCancel={() => setEditAvg(false)}
+          onSave={(m) => {
+            data.recipes.setMakeAverage(recipe.id, m);
+            setEditAvg(false);
+          }}
+        />
+      )}
       <AddToDaySheet visible={holdDay} onClose={() => setHoldDay(false)}>
         <AddToDay
           data={data}
@@ -824,10 +880,10 @@ function shareTextOf(r: Recipe): string {
   return out.join('\n');
 }
 
-function logCook(data: DataContainer, r: Recipe): string {
-  data.recipes.logCook({ id: '', recipeId: r.id, cookedAt: data.clock(), rating: null, note: null, photo: null });
+function logCook(data: DataContainer, r: Recipe): { id: string; message: string } {
+  const id = data.recipes.logCook({ id: '', recipeId: r.id, cookedAt: data.clock(), rating: null, note: null, photo: null });
   const uses = data.pantryPlaces.current().drawDown(r); // the pantry the Pantry tab shows (family pantry, 2026-12-01)
-  return uses.length === 0 ? 'Logged. Enjoy!' : `Logged, and ${uses.length} pantry ${uses.length === 1 ? 'item was' : 'items were'} drawn down.`;
+  return { id, message: uses.length === 0 ? 'Logged. Enjoy!' : `Logged, and ${uses.length} pantry ${uses.length === 1 ? 'item was' : 'items were'} drawn down.` };
 }
 
 const styles = StyleSheet.create({
