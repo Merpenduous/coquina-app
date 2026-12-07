@@ -9,6 +9,7 @@ import { type DataContainer, type Recipe } from '@coquina/core';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { Icon, type IconName } from '../icons';
+import { SOUNDS_GOOD_ON } from '../features';
 import { Text } from '../typography';
 import { navBarInset, radius, shortScreen, space, useTheme } from '../theme';
 import { AddToDay, AddToDaySheet, type PlanOnDay } from './AddToDay';
@@ -110,7 +111,7 @@ export function RecipeActions({
         ref={anchor}
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel="Recipe actions: add to a day, Sounds good, favorite, share, tags"
+        accessibilityLabel={SOUNDS_GOOD_ON ? 'Recipe actions: add to a day, Sounds good, favorite, share, tags' : 'Recipe actions: add to a day, favorite, share, tags'}
         style={({ pressed }) => [styles.button, { backgroundColor: t.primary, opacity: pressed ? 0.85 : 1 }]}
       >
         <Icon name="add_rounded" size={fabIcon(48)} color={t.onPrimary} />
@@ -120,7 +121,7 @@ export function RecipeActions({
         <Pressable style={styles.scrim} onPress={close} accessibilityLabel="Close" onLayout={(e) => setModalH(e.nativeEvent.layout.height)} />
         <View style={[styles.menu, { bottom: modalH !== null && anchorY !== null ? modalH - anchorY + space.sm : space.lg + FAB_SIZE + space.sm, backgroundColor: t.surface }]}>
           <MenuRow icon="calendar_month_rounded" label="Add to a day" onPress={pick(() => setDay(true))} />
-          <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />
+          {SOUNDS_GOOD_ON && <MenuRow icon="thumb_up_alt_outlined" label="Sounds good" onPress={pick(wish)} />}
           <MenuRow icon={recipe.favorite ? 'favorite_rounded' : 'favorite_border_rounded'} label={recipe.favorite ? 'Remove from favorites' : 'Add to favorites'} onPress={pick(favorite)} />
           <MenuRow icon="ios_share_rounded" label="Share" onPress={pick(share)} />
           {shared === null && <MenuRow icon="sell_outlined" label="Add tags" onPress={pick(() => setTagging(true))} />}

@@ -45,6 +45,7 @@ import { Text } from '../typography';
 import { Button, Chip } from '../components';
 import { useObserved, useStateFlow } from '../hooks';
 import { Icon } from '../icons';
+import { SOUNDS_GOOD_ON } from '../features';
 import { radius, space, useTheme } from '../theme';
 import { planDayLabel } from './AddToDay';
 
@@ -80,7 +81,8 @@ export function FillWeek({
   const percent = useStateFlow(data.settings.fillFavoritePercent);
   const slots = useStateFlow(data.settings.fillSlots);
   const mixed = useStateFlow(data.settings.fillMixed);
-  const includeSoundsGood = useStateFlow(data.settings.fillSoundsGood);
+  // Simplify #4 (2026-12-07): with Sounds good hidden, the planner picks as if it were off.
+  const includeSoundsGood = useStateFlow(data.settings.fillSoundsGood) && SOUNDS_GOOD_ON;
   const today = LocalDate.now().toEpochDay();
   // Rate's answers are listened to only while something has them open (as Rate itself does).
   useEffect(() => {
@@ -180,7 +182,7 @@ export function FillWeek({
         <Text style={{ color: t.onSurface, flex: 1 }}>Mixed (spread cuisines and proteins)</Text>
         <Switch value={mixed} onValueChange={(on) => data.settings.setFillMixed(on)} accessibilityLabel="Mixed (spread cuisines and proteins)" />
       </View>
-      <View style={styles.row}>
+      {SOUNDS_GOOD_ON && <View style={styles.row}>
         <View style={{ flex: 1 }}>
           <Text style={{ color: t.onSurface }}>Include Sounds good recipes</Text>
           <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
@@ -194,7 +196,7 @@ export function FillWeek({
           </Text>
         </View>
         <Switch value={includeSoundsGood} onValueChange={(on) => data.settings.setFillSoundsGood(on)} accessibilityLabel="Include Sounds good recipes" />
-      </View>
+      </View>}
       {/* Todd (2026-12-02): "sounds good filter by people in family or group", in Plan my week/month too. */}
       {includeSoundsGood && people.length > 1 && (
         <View style={{ gap: space.xs }}>

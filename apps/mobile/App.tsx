@@ -41,7 +41,7 @@ import { FriendGroupScreen, GroupDetailScreen, GroupRecipeScreen, GroupsTab } fr
 import { showingBox } from './src/services/friendGroups';
 import { currentBox, currentBoxName, showBox } from './src/ui/boxChoice';
 import { MealTrainsEntry, MealTrainsFlow } from './src/ui/screens/MealTrainScreens';
-import { MEAL_TRAINS_ON } from './src/ui/features';
+import { MEAL_TRAINS_ON, RATE_ON } from './src/ui/features';
 import { AdaptScreen } from './src/ui/screens/AdaptScreen';
 import { CookingNowBadge, CookTogetherCookScreen, CookTogetherGroupSection, CookTogetherHostScreen } from './src/ui/screens/CookTogetherScreens';
 import { StarterScreen } from './src/ui/screens/StarterScreen';
@@ -460,7 +460,7 @@ export default function App() {
     const visible: ExperienceFeature[] = [];
     for (const x of shownTabs) { const f = TAB_FEATURE[x.tab]; if (f !== undefined) visible.push(f); }
     if (krogerShown) visible.push('kroger');
-    if (cloudFor(opened.data, auth) !== null && !hidden.has('rate')) visible.push('rate');
+    if (RATE_ON && cloudFor(opened.data, auth) !== null && !hidden.has('rate')) visible.push('rate');
     if (!hidden.has('collection')) visible.push('collection');
     countShown(opened.data, visible);
   }, [opened, shownTabs, hidden, krogerShown, auth]);
@@ -806,7 +806,7 @@ export default function App() {
   const tabScreen = (name: Tab): ReactNode => {
     switch (name) {
       case 'Recipes':
-        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} court={cloud?.foodCourt ?? null} family={cloud?.family ?? null} blocked={cloud?.safety.blocked ?? null} signedInName={user === null ? null : signedInUserName(auth)} />;
+        return <LibraryTab data={data} onOpen={setRecipeId} onAdd={addRecipe} onAccount={openAccountScreen} onTidyUp={openTidyUp} groups={cloud?.groups ?? null} onOpenGroupRecipe={openGroupRecipe} familyBox={cloud?.familyBox ?? null} onOpenFamilyBoxRecipe={openFamilyBoxItem} friendGroups={cloud?.friendGroups ?? null} sharedMarks={cloud?.sharedMarks ?? null} myUid={user?.uid ?? null} onGroupAdd={groupAdd} onFoodCourt={!RATE_ON || cloud === null || hidden.has('rate') ? undefined : openFoodCourt} onCollection={hidden.has('collection') ? undefined : openCollection} court={cloud?.foodCourt ?? null} family={cloud?.family ?? null} blocked={cloud?.safety.blocked ?? null} signedInName={user === null ? null : signedInUserName(auth)} />;
       case 'Plan':
         return <PlanTab data={data} onOpen={setRecipeId} family={cloud?.family ?? null} court={cloud?.foodCourt ?? null} myUid={user?.uid ?? null} familyBox={cloud?.familyBox ?? null} friendGroups={cloud?.friendGroups ?? null} groups={cloud?.groups ?? null} onOpenBoxRecipe={openFamilyBoxItem} readyOffline={cloud?.mealPrefetch.ready ?? null} />;
       case 'Pantry':
