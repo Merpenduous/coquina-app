@@ -50,7 +50,7 @@ describe('family', () => {
     expect(familyInviteShareText(familyInvite('ABCD2345', 0, 'https://coquina.cooking/family/ABCD2345'), 'Clarks')).toBe(
       'Join our family "Clarks" on Coquina: one meal plan and one grocery list for all of us. Open ' +
         'https://coquina.cooking/family/ABCD2345 on your phone, or enter the code ABCD 2345 in Coquina ' +
-        '(Settings > Family). Get Coquina: https://play.google.com/store/apps/details?id=digital.bluegrass.coquina',
+        '(Groups > Join with a code). Get Coquina: https://play.google.com/store/apps/details?id=digital.bluegrass.coquina',
     );
   });
 

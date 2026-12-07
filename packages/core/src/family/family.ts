@@ -120,7 +120,7 @@ export interface FamilyInvite {
 export const familyInvite = (code: string, expiresAt: number, link: string): FamilyInvite => ({ code, expiresAt, link });
 export const familyInviteShareText = (i: FamilyInvite, familyName: string): string =>
   `Join our family "${familyName}" on Coquina: one meal plan and one grocery list for all of us. Open ${i.link} on your ` +
-  `phone, or enter the code ${InviteCodes.display(i.code)} in Coquina (Settings > Family). Get Coquina: ${InviteCodes.PLAY_URL}`;
+  `phone, or enter the code ${InviteCodes.display(i.code)} in Coquina (Groups > Join with a code). Get Coquina: ${InviteCodes.PLAY_URL}`;
 
 /** 2026-12-01: an in-app invite to a family, from its owner. Written only by the server (familyInvitesTo/{toUid}_{fid},
  * callables familyInviteTo / inviteByEmail); you join with `code` through joinFamily. */
