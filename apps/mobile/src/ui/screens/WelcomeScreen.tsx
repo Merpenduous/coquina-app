@@ -1,37 +1,33 @@
 // First run (Flutter features/firstrun/welcome_screen.dart), shown only while settings.firstRunDone is false: Welcome ->
-// optional Continue with Google (a clear Skip) -> the herb & spice starter -> the 3 sample recipes. The samples are
-// seeded when the last step opens; onDone runs only after firstRunDone is saved. Same words as Flutter.
+// optional sign-in (a clear Skip) -> the recipe box. Todd (2026-12-07, "simplify" #5): a stranger used to pass up to
+// seven screens first ("How do you use Coquina?", a three-page herb & spice starter, the samples page). Now the Home
+// cook preset is set quietly (Settings > Experience changes it), the starter waits on the empty Pantry (its own
+// button), and the 3 sample recipes are simply in the box. A first run left mid-way on an older step finishes the
+// same way. onDone runs only after firstRunDone is saved.
 import {
   AuthMessages,
   FIRST_RUN_WORDS,
-  GROCERY_STORE_LABELS,
-  groceryStoreForList,
   KotlinRandom,
   pickWelcomeCards,
   RecipePhotos,
-  samplesHeadlineFor,
   type AuthResult,
   type AuthService,
   type DataContainer,
   FirstRunSteps,
   type FirstRunPlace,
   Experience,
-  type ExperiencePreset,
-  type GroceryStorePreference,
   type Recipe,
   type WelcomeCard,
 } from '@coquina/core';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, DISPLAY_FONT, scaled, Text } from '../typography';
-import { Button, Chip, photoSource, RecipeTile } from '../components';
+import { Button, photoSource } from '../components';
 import { AppleSignInButton } from '../AppleSignInButton';
 import { useStateFlow } from '../hooks';
 import { useBackStep } from '../shellBar';
 import { BRAND, radius, space, useTheme } from '../theme';
-import { StarterScreen } from './StarterScreen';
-import { storeBook } from '../../services/storeBook';
-import { choosePreset, EXPERIENCE_QUESTION, PresetList } from './ExperienceScreen';
+import { choosePreset } from './ExperienceScreen';
 
 export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; auth: AuthService; onDone: () => void }) {
   // Where the person was when they last left first run (core firstrun/firstRunSteps.ts): leaving the app mid-way, or
@@ -82,18 +78,34 @@ export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; aut
         }}
       />
     );
-  if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('EXPERIENCE')} onBack={() => setStep('WELCOME')} />;
-  if (step === 'EXPERIENCE') return <ExperienceStep data={data} onNext={(skipStarter) => setStep(skipStarter ? 'SAMPLES' : 'STARTER')} />;
-  // The starter's first page goes back to "How do you use Coquina?" (it asks first when something was picked).
-  if (step === 'STARTER') return <StarterScreen data={data} onDone={() => setStep('SAMPLES')} onClose={() => setStep('EXPERIENCE')} onSkip={() => setStep('SAMPLES')} />;
+  if (step === 'SIGN_IN') return <SignInStep auth={auth} onNext={() => setStep('SAMPLES')} onBack={() => setStep('WELCOME')} />;
   return (
-    <SamplesStep
+    <Finish
       data={data}
       onDone={() => {
         data.settings.setFirstRunStep(null);
         onDone();
       }}
     />
+  );
+}
+
+/** The last moment of first run: Home cook unless an Experience was already chosen, the samples, then the box. The
+ * samples are seeded in the background (signed in, they wait for the account's own recipes; the start-up safety net,
+ * seedIfNeeded, finishes them if the app closes first). */
+function Finish({ data, onDone }: { data: DataContainer; onDone: () => void }) {
+  const t = useTheme();
+  useEffect(() => {
+    if (data.settings.experienceHidden.value === null) choosePreset(data, 'homeCook');
+    void data.seedFirstRunSamples().catch(() => [] as Recipe[]);
+    data.settings.setFirstRunDone(true);
+    onDone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+  return (
+    <View style={[styles.fill, styles.together, { backgroundColor: t.background, alignItems: 'center' }]}>
+      <ActivityIndicator color={t.primary} />
+    </View>
   );
 }
 
@@ -148,22 +160,6 @@ function StepFrame({ headline, intro, children, bottom, together = false }: { he
   );
 }
 
-function ExperienceStep({ data, onNext }: { data: DataContainer; onNext: (skipStarter: boolean) => void }) {
-  const stored = useStateFlow(data.settings.experienceHidden);
-  // Home cook unless they pick another; written when they move on, so Back-and-forth never half-applies.
-  const [picked, setPicked] = useState<ExperiencePreset>('homeCook');
-  const next = (): void => {
-    if (stored === null || picked !== 'homeCook') choosePreset(data, picked);
-    const hidden = Experience.parseHidden(data.settings.experienceHidden.value);
-    onNext(hidden.has('pantry') || hidden.has('starter')); // a hidden starter is skipped at first start too
-  };
-  return (
-    <StepFrame headline={EXPERIENCE_QUESTION} intro="Pick one and the app shows only what fits. You can change it any time in Settings > Experience." bottom={<Button label="Next" onPress={next} />}>
-      <PresetList data={data} picked={picked} onPicked={setPicked} preview />
-    </StepFrame>
-  );
-}
-
 function SignInStep({ auth, onNext, onBack }: { auth: AuthService; onNext: () => void; onBack: () => void }) {
   const t = useTheme();
   const user = useStateFlow(auth.signedInUser);
@@ -205,63 +201,6 @@ function SignInStep({ auth, onNext, onBack }: { auth: AuthService; onNext: () =>
     >
       <Text style={{ color: t.onSurface }}>Share recipes with your groups, plan meals together, and keep your box backed up on every phone you sign in on.</Text>
       {message !== null && <Text style={{ color: t.error }}>{message}</Text>}
-    </StepFrame>
-  );
-}
-
-function SamplesStep({ data, onDone }: { data: DataContainer; onDone: () => void }) {
-  const t = useTheme();
-  const [samples, setSamples] = useState<Recipe[] | null>(null);
-  const [finishing, setFinishing] = useState(false);
-  const store = useStateFlow(data.settings.storePreference);
-  // A store tapped here becomes a store pill on the List (bug hunt 2026-12-02), added as the box opens.
-  const [pickedStore, setPickedStore] = useState(false);
-  useEffect(() => {
-    let live = true;
-    data
-      .seedFirstRunSamples()
-      .catch(() => [] as Recipe[])
-      .then((s) => live && setSamples(s));
-    return () => {
-      live = false;
-    };
-  }, [data]);
-  const count = samples?.length ?? null;
-  const intro =
-    count === null ? 'Just a moment.' : count === 0 ? FIRST_RUN_WORDS.noSamplesIntro : count === 1 ? "It's in your recipe box now. Keep it, change it or delete it." : "They're in your recipe box now. Keep them, change them or delete them.";
-  return (
-    <StepFrame
-      headline={count === null ? 'Setting up your recipe box' : samplesHeadlineFor(count)}
-      intro={intro}
-      bottom={
-        <Button
-          label="Open my recipe box"
-          kind={samples !== null && !finishing ? 'filled' : 'outlined'}
-          onPress={() => {
-            if (samples === null || finishing) return;
-            setFinishing(true);
-            const listStore = pickedStore ? groceryStoreForList(data.settings.storePreference.value) : null;
-            if (listStore !== null) storeBook().update((b) => b.add(listStore));
-            data.settings.setFirstRunDone(true);
-            onDone();
-          }}
-        />
-      }
-    >
-      {(samples ?? []).map((r) => (
-        <View key={r.id} style={styles.sample}>
-          <RecipeTile recipe={r} size={56} />
-          <Text style={{ color: t.onSurface, fontWeight: '600', flex: 1 }}>{r.title}</Text>
-        </View>
-      ))}
-      <Text style={[styles.h2, { color: t.onSurface }]} accessibilityRole="header">
-        Where do you shop?
-      </Text>
-      <View style={styles.pills}>
-        {(Object.keys(GROCERY_STORE_LABELS) as GroceryStorePreference[]).map((s) => (
-          <Chip key={s} label={GROCERY_STORE_LABELS[s]} selected={s === store} onPress={() => { data.settings.setStorePreference(s); setPickedStore(true); }} />
-        ))}
-      </View>
     </StepFrame>
   );
 }
