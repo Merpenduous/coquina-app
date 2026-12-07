@@ -1,4 +1,4 @@
-// Add a recipe (from a link, or "Write my own": paste it all, or type it in) and the check screen they lead to, which
+// Add a recipe (from the web, a photo, a file, or "Write my own": one box, typed or pasted) and the check screen they lead to, which
 // is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
 // are the core's recipeEditor and importer.
 import {
@@ -13,8 +13,8 @@ import {
   IMPORT_ERROR_MESSAGES,
   importExtras,
   lineItems,
-  splitPaste,
-  typedToRecipe,
+  writtenToRecipe,
+  WRITE_OWN_HINT,
   ImportDestinations,
   searchOrLink,
   WebRecipeImporter,
@@ -41,8 +41,7 @@ import { BrowserScreen } from './BrowserScreen';
 import { DestinationRow, useImportDestination, type DestinationPick, type ImportTo } from '../importDestination';
 import type { SharedFile } from '../../../modules/coquina-intake';
 
-type Mode = 'paste' | 'type';
-type Start = 'choose' | 'link' | 'browse' | 'own' | 'file' | 'snap-cookbook' | 'snap-handwritten';
+type Start = 'choose' | 'link' | 'browse' | 'own' | 'file' | 'snap';
 
 const PART_WORDS: Record<RecipePart, string> = {
   TITLE: 'title',
@@ -137,7 +136,7 @@ export function EditRecipeScreen({
           }
           onOpenRecipe={(id) => onDone(id)}
           onWriteOwn={() => setStart('own')}
-          onSnap={advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') ? () => setStart('snap-cookbook') : null}
+          onSnap={advancedOn && !AdvancedFeatures.parse(advancedOff).has('snap') ? () => setStart('snap') : null}
           onImportLink={(u) => {
             setHanded((h) => ({ url: u, n: (h?.n ?? 0) + 1 }));
             setStart('link');
@@ -184,8 +183,8 @@ export function EditRecipeScreen({
       />
     );
   if (start === 'file') return <ImportFileScreen data={data} onClose={up} shared={initialFile ?? null} ai={ai} dest={dest} />;
-  if (start === 'snap-cookbook' || start === 'snap-handwritten')
-    return <SnapScreen data={data} ai={ai ?? null} mode={start === 'snap-cookbook' ? 'cookbook' : 'handwritten'} onBack={up} onDraft={(recipe) => setBase({ recipe, note: null })} />;
+  if (start === 'snap')
+    return <SnapScreen data={data} ai={ai ?? null} mode="cookbook" onBack={up} onDraft={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'own') return <WriteOwn onClose={up} onNext={(recipe) => setBase({ recipe, note: null })} />;
   return <Choose data={data} ai={ai ?? null} dest={dest} onClose={() => onDone(null)} onPick={setStart} />;
 }
@@ -201,10 +200,11 @@ function Choose({ data, ai, dest, onClose, onPick }: { data: DataContainer; ai: 
       <BackBar title="Add a recipe" onBack={onClose} />
       <View style={styles.body}>
         <DestinationRow pick={dest} />
-        <AddOption label="Search for recipes" note="Find one on Google and share it to Coquina, or paste a link" onPress={() => onPick('link')} />
-        <AddOption label="Snap a cookbook page" note={snapOn ? 'Claude reads the page; keeps the photo' : 'Read on your phone; keeps the photo'} onPress={() => onPick('snap-cookbook')} />
-        {snapOn && <AddOption label="Scan a handwritten card" note="Advanced features read it; keeps the original" onPress={() => onPick('snap-handwritten')} />}
-        <AddOption label="Write my own" note="Type it in, or paste the whole recipe" onPress={() => onPick('own')} />
+        {/* Todd (2026-12-07, "simplify" #2): plain names for the ways in. The web one searches words or imports a link;
+            one photo option, whose screen picks a cookbook page or (with advanced features on) a handwritten card. */}
+        <AddOption label="From the web" note="Search for a recipe, or paste a link" onPress={() => onPick('link')} />
+        <AddOption label="From a photo" note={snapOn ? 'A cookbook page or a handwritten card; keeps the photo' : 'A cookbook page, read on your phone; keeps the photo'} onPress={() => onPick('snap')} />
+        <AddOption label="Write my own" note="Type it or paste it in one box" onPress={() => onPick('own')} />
         <AddOption label="Import from another app" note="Any file with recipes in it: Coquina works out what is inside" onPress={() => onPick('file')} />
       </View>
     </View>
@@ -296,7 +296,7 @@ function ImportLink({
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Search for recipes" onBack={onClose} />
+      <BackBar title="From the web" onBack={onClose} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <DestinationRow pick={dest} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>What do you want to make?</Text>
@@ -382,21 +382,13 @@ function CourseChips({ selected, onToggle }: { selected: readonly Course[]; onTo
 
 const toggled = (list: readonly Course[], c: Course): Course[] => (list.includes(c) ? list.filter((x) => x !== c) : [...list, c]);
 
+// Todd (2026-12-07, "simplify" #2): one box instead of "Paste it all" / "Type it in". Whatever is written or pasted
+// is split into a title, ingredients and steps, and the check screen after it has every field to fix by hand.
 function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe) => void }) {
   const t = useTheme();
-  const [mode, setMode] = useState<Mode>('paste');
-  const [paste, setPaste] = useState('');
+  const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
-  const [titleError, setTitleError] = useState(false);
-  const [prep, setPrep] = useState('');
-  const [cook, setCook] = useState('');
-  const [total, setTotal] = useState('');
-  const [serves, setServes] = useState('');
-  const [ingredients, setIngredients] = useState('');
-  const [steps, setSteps] = useState('');
-  const [courses, setCourses] = useState<Course[]>([]);
-  const dirty = paste.trim() !== '' || title.trim() !== '' || ingredients.trim() !== '' || steps.trim() !== '';
+  const dirty = text.trim() !== '';
 
   const confirmDiscard = (then: () => void): void =>
     Alert.alert('Discard this recipe?', 'What you wrote is not saved.', [
@@ -411,55 +403,31 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   useLeaveGuard(dirty ? confirmDiscard : null);
 
   const next = (): void => {
-    if (mode === 'paste') {
-      const r = splitPaste(paste);
-      if ('error' in r) setError(r.error);
-      else onNext(r.recipe);
-      return;
-    }
-    const r = typedToRecipe({ title, serves, prep, cook, total, ingredients, steps, courses });
-    if (r === null) setTitleError(true);
-    else onNext(r);
+    const r = writtenToRecipe(text);
+    if ('error' in r) setError(r.error);
+    else onNext(r.recipe);
   };
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Write my own" onBack={close} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <View style={styles.chips}>
-          <Chip label="Paste it all" selected={mode === 'paste'} onPress={() => setMode('paste')} />
-          <Chip label="Type it in" selected={mode === 'type'} onPress={() => setMode('type')} />
-        </View>
-        {mode === 'paste' ? (
-          <TextInput
-            value={paste}
-            onChangeText={(s) => {
-              setPaste(s);
-              setError(null);
-            }}
-            multiline
-            textAlignVertical="top"
-            placeholder="Paste the whole recipe: title, ingredients and steps. We'll split it up."
-            placeholderTextColor={t.onSurfaceVariant}
-            style={[styles.input, { minHeight: 320, color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
-          />
-        ) : (
-          <>
-            <Field label="Title" value={title} onChange={(s) => (setTitle(s), setTitleError(false))} error={titleError ? 'Give it a title.' : null} />
-            <View style={styles.row}>
-              <Field label="Prep" value={prep} onChange={setPrep} numeric />
-              <Field label="Cook" value={cook} onChange={setCook} numeric />
-              <Field label="Total" value={total} onChange={setTotal} numeric />
-              <Field label="Serves" value={serves} onChange={setServes} numeric />
-            </View>
-            <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Times in minutes.</Text>
-            <CourseChips selected={courses} onToggle={(c) => setCourses(toggled(courses, c))} />
-            <Field label="Ingredients (one per line)" value={ingredients} onChange={setIngredients} multiline />
-            <Field label="Steps (one per line)" value={steps} onChange={setSteps} multiline />
-          </>
-        )}
+        <TextInput
+          value={text}
+          onChangeText={(s) => {
+            setText(s);
+            setError(null);
+          }}
+          multiline
+          autoFocus
+          textAlignVertical="top"
+          placeholder={WRITE_OWN_HINT}
+          placeholderTextColor={t.onSurfaceVariant}
+          accessibilityLabel="The recipe: title on the first line, then ingredients and steps"
+          style={[styles.input, { minHeight: 320, color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+        />
         {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
-        <Button label={mode === 'paste' ? 'Split it up' : 'Next: check it'} onPress={next} />
+        <Button label="Next: check it" onPress={next} />
       </ScrollView>
     </View>
   );
