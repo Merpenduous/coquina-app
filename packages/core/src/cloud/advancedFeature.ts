@@ -13,7 +13,7 @@ export const ADVANCED_FEATURES: readonly {
   readonly note: string;
   readonly kinds: ReadonlySet<AiKind>;
 }[] = [
-  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling, capitals and messy lines.', kinds: new Set<AiKind>(['TIDY', 'TIDY_BATCH', 'CLEAN_UP']) },
+  { name: 'cleanUp', label: 'Clean up', note: 'Fixes spelling and messy lines.', kinds: new Set<AiKind>(['TIDY', 'TIDY_BATCH', 'CLEAN_UP']) },
   { name: 'organize', label: 'Organize', note: 'Suggests courses, tags, cuisine and collections.', kinds: new Set<AiKind>(['ORGANIZE', 'SUGGEST_TAGS', 'FILE_COLLECTIONS']) },
   { name: 'simplify', label: 'Simplify and standardize', note: 'Fewer, shorter steps on a recipe.', kinds: new Set<AiKind>(['SIMPLIFY', 'STANDARDIZE']) },
   { name: 'adapt', label: 'Adapt to my preferences', note: 'Swaps ingredients for what you eat, as a new copy.', kinds: new Set<AiKind>(['ADAPT', 'ADAPT_SAVE']) },
