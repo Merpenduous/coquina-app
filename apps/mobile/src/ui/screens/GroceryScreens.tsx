@@ -1,8 +1,8 @@
 // The List tab (Flutter features/grocery/grocery_screen.dart, shop_stores_screen.dart and barcode_scan_screen.dart, app
 // 1.0.44), over core GroceryController. "All" is the master list: one add box (amounts read: "2 lb chicken"; earlier items
-// offered as you type), items by aisle under headings that fold, each with a store chip. On All the checkbox selects
-// ("Add N to store"); in a store's list it marks the item bought, which takes it off All, fills the pantry and teaches
-// the store's path. Hold a row for more (put in a store, search at Kroger/Meijer, remove). Which list shows is the row of
+// offered as you type), items by aisle under headings that fold, each with a store chip. The checkbox always means
+// bought (Todd 2026-12-07, "simplify" #7; it used to pick items for a store on All): it fills the pantry, and in a
+// store's list also teaches the store's path. The store chip, or Select in the hold menu, puts items in a store. Hold a row for more (put in a store, search at Kroger/Meijer, remove). Which list shows is the row of
 // store pills under the header (Todd 2026-12-02: "remove the pills from the white space and replace them with the
 // stores"): All, each store with what is left to buy there, and + Store; hold a store's pill to rename, move or delete
 // it. The header has the place switcher Recipes, Plan and Pantry have (PlaceSwitcher.tsx). Under the pills is the
@@ -560,8 +560,9 @@ export function ListScreen({
     const searchName = chain === 'azure' ? 'Azure Standard' : chain === 'walmart' ? 'Walmart' : isKroger ? 'Kroger' : 'Meijer';
     const link = storeSearchLink(chain === 'azure' || chain === 'walmart' ? chain : isKroger ? 'kroger' : 'meijer', item, links);
     const options: MenuOption[] = [{ label: 'Put in a store…', onPick: () => pickStore([item]) }];
+    // Select (several at once, then Add N to store / Put N in…) on All too, now that a tap there marks bought.
+    options.push({ label: 'Select', onPick: () => vm.select(item) });
     if (state.view !== null) {
-      options.push({ label: 'Select', onPick: () => vm.select(item) });
       if (index > 0) options.push({ label: 'Move up', onPick: () => vm.reorder(index, index - 1) });
       if (index >= 0 && index < state.storeRows.length - 1) options.push({ label: 'Move down', onPick: () => vm.reorder(index, index + 1) });
     }
@@ -585,18 +586,18 @@ export function ListScreen({
     const item = row.item;
     const picked = state.selected.has(item.id);
     const addedBy = shop.addedBy(item.addedBy);
-    const tap = (): void => (onAll || selecting ? vm.select(item) : check(item, !item.checked));
+    const tap = (): void => (selecting ? vm.select(item) : check(item, !item.checked));
     return (
       <Pressable
         key={`grocery-${item.id}`}
         onPress={tap}
-        onLongPress={() => (selecting && !onAll ? vm.select(item) : rowMenu(row, index))}
+        onLongPress={() => (selecting ? vm.select(item) : rowMenu(row, index))}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: onAll || selecting ? picked : item.checked }}
+        accessibilityState={{ checked: selecting ? picked : item.checked }}
         accessibilityHint={`Hold for more for ${item.name}`}
         style={[styles.listRow, shop.on && styles.listRowBig]}
       >
-        {onAll || !selecting ? <Check on={onAll || selecting ? picked : item.checked} big={shop.on} /> : <Check on={picked} round big={shop.on} />}
+        {selecting ? <Check on={picked} round big={shop.on} /> : <Check on={item.checked} big={shop.on} />}
         <View style={{ flex: 1 }}>
           <Text style={{ color: muted ? t.onSurfaceVariant : t.onSurface, fontSize: shop.on ? 20 : 16, textDecorationLine: muted ? 'line-through' : 'none' }}>{row.text}</Text>
           {!muted && row.detail !== null && row.detail.trim() !== '' && <Text style={{ color: t.onSurfaceVariant, fontSize: shop.on ? 15 : 13 }}>{row.detail}</Text>}
