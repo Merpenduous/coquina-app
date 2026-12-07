@@ -65,7 +65,7 @@ import {
   planEntry,
   countNoun,
 } from '@coquina/core';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { Empty, RecipeTile, TabBar } from '../components';
@@ -338,15 +338,20 @@ export function LibraryScreen({
   const [width, setWidth] = useState(0);
   const cardWidth = (width - space.lg * 2 - GRID_GAP) / 2;
   const groupId = box.isGroup ? box.id : null;
+  // Opening a recipe from a typed search counts as having searched it (Recent searches), as does Search on the keyboard
+  // and leaving the box. A ref, so a keystroke does not make a new open() and redraw every card.
+  const searchText = useRef(query.text);
+  searchText.current = query.text;
   const open = useCallback(
     (id: string) => {
+      data.settings.addRecentSearch(searchText.current);
       if (isFamily) {
         const item = familyByKey.get(id);
         if (item !== undefined && activeBox !== null) onOpenFamilyBoxRecipe?.(item, activeBox);
       } else if (groupId !== null) onOpenGroupRecipe(groupId, id);
       else onOpen(id);
     },
-    [isFamily, familyByKey, onOpenFamilyBoxRecipe, activeBox, groupId, onOpenGroupRecipe, onOpen],
+    [data.settings, isFamily, familyByKey, onOpenFamilyBoxRecipe, activeBox, groupId, onOpenGroupRecipe, onOpen],
   );
   // Todd (2026-12-02): "on recipe screen, long press should pull up add to day slider". A long press on a tile opens the
   // recipe page's Add to a day for it, onto the plan of the place showing (the place switcher picks the plan too). A
@@ -534,6 +539,7 @@ export function LibraryScreen({
         haveEverything={haveEverythingOffered ? { on: haveEverythingOn, toggle: () => setHaveEverythingOn(!haveEverythingOn) } : null}
         soundsGood={myUid === null ? null : { people: soundsGoodPeople, loading: court !== null && !courtLoaded }}
         onSheet={setSheetOpen}
+        settings={data.settings}
       />
       {/* Rate made this row one item longer: a 320 dp phone gets tighter gaps so it still fits. */}
       <CountLine
@@ -697,6 +703,7 @@ function SearchControls({
   haveEverything,
   soundsGood,
   onSheet,
+  settings,
 }: {
   result: RecipeSearchResult;
   query: RecipeSearchQuery;
@@ -708,6 +715,8 @@ function SearchControls({
   soundsGood: SoundsGoodSection | null;
   /** The sheet opened or closed (Recipes listens for who said Sounds good only while it is open). */
   onSheet?: (open: boolean) => void;
+  /** Where Recent searches are kept (this phone's settings, never synced). */
+  settings: DataContainer['settings'];
 }) {
   const t = useTheme();
   const [sheet, setSheetState] = useState(false);
@@ -727,6 +736,11 @@ function SearchControls({
   const hint = query.fields.length === 1 ? (query.fields[0] === 'INGREDIENTS' ? 'Search by ingredient' : 'Search by meal name') : 'Search recipes';
 
   const showTicks = query.text.trim() !== '';
+  // Todd (2026-12-07): "recently searched". The empty, focused box lists the last searches (newest first); a tap runs
+  // one again, the x forgets one, Clear forgets them all. Saved on Search, on leaving the box, and on opening a recipe.
+  const recents = useStateFlow(settings.recentSearches);
+  const [focused, setFocused] = useState(false);
+  const showRecents = focused && query.text.trim() === '' && recents.length > 0;
   // Reduce motion (the system setting): the ticks just appear and go.
   const reduce = useReduceMotion();
   const [reveal] = useState(() => new Animated.Value(showTicks ? 1 : 0));
@@ -743,7 +757,17 @@ function SearchControls({
     <>
       <ListControls
         lead={<FiltersButton count={count} onPress={() => setSheet(true)} />}
-        field={{ value: query.text, onChange: (text) => setQuery({ ...query, text }), placeholder: hint }}
+        field={{
+          value: query.text,
+          onChange: (text) => setQuery({ ...query, text }),
+          placeholder: hint,
+          onFocus: () => setFocused(true),
+          onBlur: () => {
+            setFocused(false);
+            settings.addRecentSearch(query.text);
+          },
+          onSubmit: () => settings.addRecentSearch(query.text),
+        }}
         trailing={
           <Pressable
             onPress={() => setQuery(RecipeSearchQueries.toggle(query, RecipeFilters.favorites))}
@@ -757,6 +781,36 @@ function SearchControls({
           </Pressable>
         }
       >
+        {showRecents && (
+          <View style={styles.recents}>
+            <View style={styles.recentsHead}>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 14, flex: 1 }} accessibilityRole="header">
+                Recent searches
+              </Text>
+              <Pressable onPress={settings.clearRecentSearches} accessibilityRole="button" accessibilityLabel="Clear recent searches" hitSlop={8}>
+                <Text style={{ color: t.primary, fontWeight: '700', fontSize: 14 }}>Clear</Text>
+              </Pressable>
+            </View>
+            {recents.map((term) => (
+              <View key={term} style={styles.recentRow}>
+                <Pressable
+                  onPress={() => setQuery({ ...query, text: term })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search for ${term}`}
+                  style={({ pressed }) => [styles.recentTerm, pressed && { backgroundColor: t.surfaceContainer }]}
+                >
+                  <Icon name="history_rounded" size={20} color={t.onSurfaceVariant} />
+                  <Text style={{ color: t.onSurface, fontSize: 16, flex: 1 }} numberOfLines={1}>
+                    {term}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => settings.removeRecentSearch(term)} accessibilityRole="button" accessibilityLabel={`Remove ${term} from recent searches`} hitSlop={6} style={styles.recentX}>
+                  <Icon name="close_rounded" size={18} color={t.onSurfaceVariant} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
         {haveEverything !== null && (
           <View style={styles.readyRow}>
             <Pressable
@@ -1121,6 +1175,11 @@ const RecipeCard = memo(function RecipeCard({ recipe, width, onOpen, onHold, byl
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  recents: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+  recentsHead: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.xs },
+  recentRow: { flexDirection: 'row', alignItems: 'center' },
+  recentTerm: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44, paddingHorizontal: space.xs, borderRadius: 8 },
+  recentX: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   pendingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm, padding: space.md, borderRadius: 12 },
   pendingItem: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1 },
   pendingHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.xl * 2, paddingBottom: space.md, borderBottomWidth: 1 },

@@ -46,6 +46,7 @@ export * from './ai/simplifiedBy';
 export * from './ai/tidyAi';
 export * from './search/libraryFilters';
 export * from './search/recipeSearch';
+export * from './search/recentSearches';
 export * from './kotlin/random';
 export * from './model/plan';
 export * from './plan/weekFill';
