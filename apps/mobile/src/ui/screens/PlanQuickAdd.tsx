@@ -4,6 +4,9 @@
 // day has it). Picking a recipe puts it on that day. The plan is the
 // one showing (the place switcher): your own plan searches My box; the family's searches the family box and My box.
 // The rows and entries are the core's (plan/quickAdd.ts); the website has the same (double-click a day, or its + Add).
+// Todd (2026-12-08): a "Just the name" checkbox (a placeholder meal): ticked, nothing is searched and the only row is
+// Add "<name>", so a name goes on the plan as just that, with nothing else to fill in. The tick is kept while the app
+// runs.
 import {
   MealSlots,
   MutableStateFlow,
@@ -22,12 +25,15 @@ import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { Chip } from '../components';
+import { Checkbox } from '../faces';
 import { useObserved, useStateFlow } from '../hooks';
 import { useSheetOpen } from '../openSheets';
 import { radius, space, useTheme } from '../theme';
 
 const NO_ITEMS = new MutableStateFlow<readonly FamilyBoxItem[]>([]);
 const NO_ROUTE = new MutableStateFlow<string | null>(null);
+/** "Just the name" as last left, for the next opening while the app runs. */
+let justNameLast = false;
 
 export interface QuickAddDay {
   readonly epochDay: number;
@@ -68,7 +74,13 @@ export function PlanQuickAdd({
     ],
     [own, items],
   );
-  const rows = useMemo(() => QuickAdd.rows(text, recipes), [text, recipes]);
+  const [justName, setJustNameNow] = useState(justNameLast);
+  const setJustName = (on: boolean): void => {
+    justNameLast = on;
+    setJustNameNow(on);
+  };
+  const rows = useMemo(() => (justName ? QuickAdd.nameOnlyRows(text) : QuickAdd.rows(text, recipes)), [justName, text, recipes]);
+  const hint = justName ? "Type the meal's name" : 'Search recipes, or type a meal';
   const dayName = day.label.split(',')[0]!;
 
   const addName = (title: string): void => {
@@ -111,20 +123,37 @@ export function PlanQuickAdd({
             autoFocus
             value={text}
             onChangeText={setText}
-            placeholder="Search recipes, or type a meal"
+            placeholder={hint}
             placeholderTextColor={t.onSurfaceVariant}
-            accessibilityLabel="Search recipes, or type a meal"
+            accessibilityLabel={hint}
             returnKeyType="done"
             onSubmitEditing={() => text.trim() !== '' && addName(text)}
             style={[styles.input, { backgroundColor: t.surfaceContainer, color: t.onSurface }]}
           />
+          <Pressable
+            onPress={() => setJustName(!justName)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: justName }}
+            accessibilityHint="Adds the name only, without picking a recipe"
+            style={styles.check}
+          >
+            <Checkbox checked={justName} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.onSurface, fontSize: 16 }}>Just the name (placeholder)</Text>
+              <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Nothing else to fill in</Text>
+            </View>
+          </Pressable>
           <View style={styles.slots} accessibilityRole="radiogroup" accessibilityLabel="Meal">
             {QUICK_ADD_SLOTS.map((s) => (
               <Chip key={s} label={MealSlots.label(s)} selected={s === slot} onPress={() => setSlot(s)} />
             ))}
           </View>
           <ScrollView style={{ maxHeight: 360, flexGrow: 0 }} keyboardShouldPersistTaps="handled">
-            {rows.length === 0 && <Text style={{ color: t.onSurfaceVariant, paddingVertical: space.md }}>Type a meal, or the name of a recipe.</Text>}
+            {rows.length === 0 && (
+              <Text style={{ color: t.onSurfaceVariant, paddingVertical: space.md }}>
+                {justName ? 'Type the name, then press Done or tap Add.' : 'Type a meal, or the name of a recipe.'}
+              </Text>
+            )}
             {rows.map((row) =>
               row.kind === 'name' ? (
                 <Pressable key="name" onPress={() => addName(row.title)} accessibilityRole="button" style={[styles.row, { borderBottomColor: t.outlineVariant }]}>
@@ -162,5 +191,6 @@ const styles = StyleSheet.create({
   sheet: { borderRadius: 24, padding: space.xl, gap: space.md },
   input: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 17 },
   slots: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  check: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
 });

@@ -2,6 +2,7 @@
 // GroceryScreens.tsx and the Pantry tab PantryScreens.tsx.
 import {
   LocalDate,
+  MadeMeals,
   MutableStateFlow,
   PlanEntryMenu,
   PlanUndo,
@@ -14,8 +15,10 @@ import {
   type FamilyService,
   type FoodCourt,
   type GroupsRepository,
+  type MealSlot,
   type PlanEntry,
   type PlanEntryAction,
+  type PlanPickMode,
   type PlanUndoScope,
   type StateFlow,
 } from '@coquina/core';
@@ -92,6 +95,8 @@ export function PlanScreen({
     return () => sub.close();
   }, []);
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(weekStart, weekStart + 6, cb), [], [data, weekStart]);
+  // Todd (2026-12-08): a meal you made ("I made this" on its day) stays on its day (core plan/madeMeals.ts).
+  const made = useObserved<ReadonlySet<string>>((cb) => data.plan.observeMade(weekStart, weekStart + 6, cb), NO_MADE, [data, weekStart]);
   const today = LocalDate.now().toEpochDay();
   const ready = useStateFlow(readyOffline ?? NO_READY);
   const [filling, setFilling] = useState(false);
@@ -129,7 +134,8 @@ export function PlanScreen({
   // ("Removed Tuesday dinner · Undo" for 8 s; Undo puts back the very same entry, synced like any edit, the family's
   // shared plan too). Anyone who can change the plan showing can do these, as before (the family's plan: every member).
   const [held, setHeld] = useState<PlanEntry | null>(null);
-  const [moving, setMoving] = useState<PlanEntry | null>(null);
+  // The day and meal picker: Move to another day, Add to another day (a made meal) or Leftovers on another day.
+  const [moving, setMoving] = useState<{ readonly entry: PlanEntry; readonly mode: PlanPickMode } | null>(null);
   // Bug hunt 2026-12-03 (#15): every Undo on the Plan is this one line at the bottom, the newest in place of the one
   // before (Plan my meals' and the quick add's "Added 1. Undo" sat at the top for good, beside the Remove line). It
   // goes when the tab is left, the week or place changes, or a meal it would take back is gone (core PlanUndo.keep).
@@ -161,11 +167,26 @@ export function PlanScreen({
   const act = (e: PlanEntry, action: PlanEntryAction): void => {
     if (action === 'open') {
       if (e.recipeId !== null) open(e.recipeId);
-    } else if (action === 'move') setMoving(e);
+    } else if (action === 'move' || action === 'again' || action === 'leftovers') setMoving({ entry: e, mode: action });
     else {
       const gone = data.plan.remove(e.id);
       if (gone !== null) say(PlanEntryMenu.removedText(e), () => data.plan.restore(gone));
     }
+  };
+  const picked = (e: PlanEntry, mode: PlanPickMode, to: { day: number; slot: MealSlot }): void => {
+    if (mode === 'move') {
+      // Null: gone, or made since the menu opened (a made meal stays on its day).
+      const before = data.plan.move(e.id, to.day, to.slot);
+      if (before !== null) say(PlanEntryMenu.movedText(to.day, to.slot), () => data.plan.restore(before));
+      return;
+    }
+    const added = mode === 'again' ? data.plan.planAgain(e.id, to.day, to.slot) : data.plan.planLeftovers(e.id, to.day, to.slot);
+    if (added === null) return;
+    const text = mode === 'again' ? PlanEntryMenu.addedText(to.day, to.slot) : PlanEntryMenu.leftoversText(to.day, to.slot);
+    // The line goes when a meal it takes back is gone from the week on show (PlanUndo.keep), so a meal added to another
+    // week isn't watched; its Undo still takes back only that meal, unchanged (removeIfUnchanged).
+    const inWeek = added.epochDay >= weekStart && added.epochDay <= weekStart + 6;
+    say(text, () => data.plan.removeIfUnchanged([added]), inWeek ? [added] : []);
   };
   // Each planned meal goes on the list once, a recipe added with "Also add to grocery list" included, and the line says
   // what happened (core plan/weekToList.ts; bug hunt 2026-12-02). Once per meal, not per recipe (2026-12-03): the same
@@ -245,16 +266,30 @@ export function PlanScreen({
                     onPress={() => e.recipeId !== null && open(e.recipeId)}
                     onLongPress={() => setHeld(e)}
                     accessibilityRole="button"
-                    accessibilityHint="Long press for Move to another day and Remove"
+                    accessibilityHint={
+                      made.has(e.id)
+                        ? 'Made. Long press for Add to another day, Leftovers and Remove'
+                        : 'Long press for Move to another day, Leftovers and Remove'
+                    }
                     accessibilityActions={[{ name: 'longpress', label: 'More choices' }]}
                     onAccessibilityAction={(ev) => ev.nativeEvent.actionName === 'longpress' && setHeld(e)}
                   >
-                    <View style={styles.mealRow}>
+                    {/* Made, and its day is past: lighter (Todd, 2026-12-08; core MadeMeals.isFaded). */}
+                    <View style={[styles.mealRow, MadeMeals.isFaded(e, made, today) && styles.faded]}>
                       <Text style={{ color: t.onSurface, fontSize: 16, flexShrink: 1 }}>
                         <Text style={{ color: t.onSurfaceVariant }}>{SLOT_LABEL[e.course ?? 'DINNER']}: </Text>
                         {e.title}
                         {e.makesExtra ? ' (makes extra)' : ''}
                       </Text>
+                      {made.has(e.id) && (
+                        <View style={styles.ready}>
+                          <Icon name="check_circle_rounded" size={14} color={t.primary} />
+                          <Text style={{ color: t.primary, fontSize: 12, fontWeight: '600' }}>Made</Text>
+                        </View>
+                      )}
+                      {e.kind === 'LEFTOVERS' && !e.title.toLowerCase().startsWith('leftover') && (
+                        <Text style={{ color: t.onSurfaceVariant, fontSize: 12 }}>Leftovers</Text>
+                      )}
                       {d === today && e.recipeId !== null && ready.has(e.recipeId) && (
                         <View style={styles.ready}>
                           <Icon name="check_circle_rounded" size={14} color={t.onSurfaceVariant} />
@@ -278,7 +313,8 @@ export function PlanScreen({
       {held !== null && (
         <MenuSheet
           title={PlanEntryMenu.title(held)}
-          options={PlanEntryMenu.choices(held).map((c) => ({ label: c.label, onPick: () => act(held, c.action) }))}
+          subtitle={PlanEntryMenu.madeNote(held, made.has(held.id))}
+          options={PlanEntryMenu.choices(held, made.has(held.id)).map((c) => ({ label: c.label, onPick: () => act(held, c.action) }))}
           onClose={() => setHeld(null)}
         />
       )}
@@ -286,13 +322,12 @@ export function PlanScreen({
         {moving !== null && (
           <MoveToDay
             data={data}
-            entry={moving}
+            entry={moving.entry}
+            mode={moving.mode}
             onDone={(to) => {
-              const e = moving;
+              const { entry: e, mode } = moving;
               setMoving(null);
-              if (to === null) return;
-              const before = data.plan.move(e.id, to.day, to.slot);
-              if (before !== null) say(PlanEntryMenu.movedText(to.day, to.slot), () => data.plan.restore(before));
+              if (to !== null) picked(e, mode, to);
             }}
           />
         )}
@@ -314,6 +349,7 @@ export function PlanScreen({
 
 const NO_ROUTE = new MutableStateFlow<string | null>(null);
 const NO_READY = new MutableStateFlow<ReadonlySet<string>>(new Set());
+const NO_MADE: ReadonlySet<string> = new Set();
 
 /** Two taps on one day within this are a double-tap (Android's own double-tap timeout is 300 ms). */
 const DOUBLE_TAP_MS = 350;
@@ -341,6 +377,7 @@ const styles = StyleSheet.create({
   dayName: { fontSize: 15, fontWeight: '700' },
   mealRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.sm },
   ready: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  faded: { opacity: 0.5 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg },
   input: { flex: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, fontSize: 16 },
   section: { paddingHorizontal: space.lg, paddingVertical: space.xs, fontSize: 13, fontWeight: '700' },

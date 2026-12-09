@@ -53,6 +53,14 @@ export const QuickAdd = {
     return typed === '' ? hits : [{ kind: 'name', title: typed }, ...hits];
   },
 
+  /** Todd (2026-12-08): "a placeholder checkbox for just typing the name of a recipe and not having to add anything
+   * else". With Just the name ticked, the only row is `Add "<text>"` (a meal by name, nameEntry); no recipes are
+   * searched, so a name that matches a recipe in the box still goes on as just that name. */
+  nameOnlyRows(text: string): QuickAddRow[] {
+    const typed = text.trim().replace(/\s+/g, ' ');
+    return typed === '' ? [] : [{ kind: 'name', title: typed }];
+  },
+
   /** The first row's words. */
   addLabel: (text: string, day: string): string => `Add "${text.trim().replace(/\s+/g, ' ')}" to ${day}`,
 

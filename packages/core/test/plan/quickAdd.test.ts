@@ -23,6 +23,15 @@ test('the first row is always Add "<typed text>"; recipes whose name has every w
   expect(QuickAdd.rows('tacos', box)).toEqual([{ kind: 'name', title: 'tacos' }]);
 });
 
+// Todd (2026-12-08): "a placeholder checkbox for just typing the name of a recipe and not having to add anything else".
+test('Just the name: only the Add "<name>" row, even for a name a recipe has; nothing typed, no rows', () => {
+  expect(QuickAdd.nameOnlyRows('  spaghetti   carbonara ')).toEqual([{ kind: 'name', title: 'spaghetti carbonara' }]);
+  expect(QuickAdd.nameOnlyRows('')).toEqual([]);
+  expect(QuickAdd.nameOnlyRows('   ')).toEqual([]);
+  const e = QuickAdd.nameEntry(20424, 'Spaghetti Carbonara', 'LUNCH');
+  expect([e.kind, e.title, e.recipeId, e.course]).toEqual(['NOTE', 'Spaghetti Carbonara', null, 'LUNCH']);
+});
+
 test('nothing typed: every recipe A-Z, no name row; the list is capped', () => {
   expect(QuickAdd.rows('', box).map((r) => (r.kind === 'recipe' ? r.recipe.id : 'name'))).toEqual(['b', 'f2', 'c', 'a', 'f1']);
   expect(QuickAdd.rows('', box, 2)).toHaveLength(2);

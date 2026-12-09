@@ -28,10 +28,46 @@ function plan(uid: string | null = null, familyId: string | null = null) {
 const TUE = 20424;
 const soup: PlanEntry = planEntry('e1', TUE, 'RECIPE', 'Chicken soup', { recipeId: 'r1', servings: 6, note: 'double the carrots', makesExtra: true, course: 'DINNER' });
 
-test('the menu: Open recipe only for a meal with a recipe, then Move to another day, then Remove', () => {
-  expect(PlanEntryMenu.choices(soup).map((c) => c.label)).toEqual(['Open recipe', 'Move to another day', 'Remove']);
+test('the menu: Open recipe only for a meal with a recipe, then Move to another day, Leftovers, then Remove', () => {
+  expect(PlanEntryMenu.choices(soup).map((c) => c.label)).toEqual(['Open recipe', 'Move to another day', 'Leftovers on another day', 'Remove']);
   const byName = planEntry('n1', TUE, 'NOTE', 'Grilled cheese', { course: 'LUNCH' });
-  expect(PlanEntryMenu.choices(byName).map((c) => c.action)).toEqual(['move', 'remove']);
+  expect(PlanEntryMenu.choices(byName).map((c) => c.action)).toEqual(['move', 'leftovers', 'remove']);
+});
+
+// Todd (2026-12-08): "lock recipes from getting moved ... if you mark them as 'I made this'. Give the option to add to
+// another day though".
+test('a made meal: Add to another day in place of Move, and a line saying why', () => {
+  expect(PlanEntryMenu.choices(soup, true).map((c) => c.label)).toEqual(['Open recipe', 'Add to another day', 'Leftovers on another day', 'Remove']);
+  expect(PlanEntryMenu.choices(soup, true).some((c) => c.action === 'move')).toBe(false);
+  expect(PlanEntryMenu.madeNote(soup, true)).toBe('You made this on Tuesday, so it stays on that day.');
+  expect(PlanEntryMenu.madeNote(soup, false)).toBeUndefined();
+});
+
+test('the picker: titles, buttons and Undo lines for Move, Add to another day and Leftovers', () => {
+  expect(PlanEntryMenu.pickTitle('move')).toBe('Move to another day');
+  expect(PlanEntryMenu.pickTitle('again')).toBe('Add to another day');
+  expect(PlanEntryMenu.pickTitle('leftovers')).toBe('Leftovers on another day');
+  expect(['move', 'again', 'leftovers'].map((m) => PlanEntryMenu.pickConfirm(m as 'move'))).toEqual(['Move', 'Add', 'Add']);
+  expect(PlanEntryMenu.addedText(TUE + 2, 'LUNCH')).toBe('Added to Thursday lunch');
+  expect(PlanEntryMenu.leftoversText(TUE + 1, 'DINNER')).toBe('Leftovers on Wednesday dinner');
+  expect(PlanEntryMenu.leftoversTitle(soup)).toBe('Leftover Chicken soup');
+  expect(PlanEntryMenu.leftoversTitle({ kind: 'LEFTOVERS', title: 'Leftover Chicken soup' })).toBe('Leftover Chicken soup');
+});
+
+test('Add to another day and Leftovers open on the day after the meal, and never on the meal itself', () => {
+  const today = 20000;
+  // Made today: tomorrow, same meal; the strip is Add to a day's two weeks from today.
+  expect(PlanEntryMenu.pickStart('again', { epochDay: today, course: 'LUNCH' }, today, 14)).toEqual({ first: today, count: 14, day: today + 1, slot: 'LUNCH' });
+  // A meal last week: today.
+  expect(PlanEntryMenu.pickStart('leftovers', { epochDay: today - 5, course: null }, today, 14)).toEqual({ first: today, count: 14, day: today, slot: 'DINNER' });
+  // Far ahead: the strip runs a week past the day after it.
+  expect(PlanEntryMenu.pickStart('leftovers', { epochDay: today + 30, course: 'DINNER' }, today, 14)).toEqual({ first: today, count: 38, day: today + 31, slot: 'DINNER' });
+  // Move is unchanged.
+  expect(PlanEntryMenu.pickStart('move', { epochDay: today + 7, course: 'DINNER' }, today, 14)).toEqual(PlanEntryMenu.moveStart({ epochDay: today + 7, course: 'DINNER' }, today, 14));
+  expect(PlanEntryMenu.pickOk(soup, TUE, 'DINNER')).toBe(false);
+  expect(PlanEntryMenu.pickOk({ epochDay: TUE, course: null }, TUE, 'DINNER')).toBe(false);
+  expect(PlanEntryMenu.pickOk(soup, TUE, 'LUNCH')).toBe(true);
+  expect(PlanEntryMenu.pickOk(soup, TUE + 1, 'DINNER')).toBe(true);
 });
 
 test('the words: Removed Tuesday dinner, Moved to Thursday lunch; no meal set reads as dinner', () => {

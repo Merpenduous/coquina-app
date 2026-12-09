@@ -36,7 +36,9 @@ import {
   type Recipe,
 } from '../model/models';
 import type { Step } from '../model/units';
-import { PlanCourses, planEntryToJson, type PlanEntry } from '../model/plan';
+import { PlanCourses, planEntry, planEntryToJson, type PlanEntry } from '../model/plan';
+import { MadeMeals } from '../plan/madeMeals';
+import { PlanEntryMenu } from '../plan/entryMenu';
 import { PantryDraw, reconciled, withFraction, type PantryUse } from '../pantry/draw';
 import { addContainer, amountsOf, containerBars, inUseIndex, setContainerBars, usedUpContainer } from '../pantry/containers';
 import { PhotoRefs } from '../photo/photoBackup';
@@ -965,15 +967,67 @@ export class PlanRepository {
   }
 
   /** The hold menu's Move to another day: the same entry (id, recipe, servings, note, makes extra) on [day] at [slot];
-   * nothing else on that day is touched. Hands back the entry as it was stored, for Undo (restore); null when gone. */
+   * nothing else on that day is touched. Hands back the entry as it was stored, for Undo (restore); null when gone.
+   * A made meal stays on its day (Todd, 2026-12-08; plan/madeMeals.ts): null, and nothing moves. */
   move(id: string, day: number, slot: MealSlot): PlanEntry | null {
     return this.db.transaction(() => {
       const row = this.db.plan.get(id);
       if (row === null) return null;
       const before = planEntryOf(row);
+      if (this.isMade(before)) return null;
       if (before.epochDay !== day || before.course !== slot) this.upsert({ ...before, epochDay: day, course: slot });
       return before;
     });
+  }
+
+  /** The hold menu's Add to another day (Todd, 2026-12-08, for a made meal): the same meal (recipe, title, servings,
+   * note, makes extra) planned again on [day] at [slot] as a new entry; the one held stays as it is, and so does
+   * anything else on that meal. Hands back the new entry, for Undo (removeIfUnchanged); null when the meal is gone. */
+  planAgain(id: string, day: number, slot: MealSlot): PlanEntry | null {
+    return this.db.transaction(() => {
+      const row = this.db.plan.get(id);
+      if (row === null) return null;
+      const again = { ...planEntryOf(row), id: newId(), epochDay: day, course: slot };
+      this.upsert(again);
+      return again;
+    });
+  }
+
+  /** The hold menu's Leftovers on another day (Todd, 2026-12-08; Flutter PlanViewModel.addLeftovers): "Leftover
+   * <title>" (kind LEFTOVERS, the same recipe, no servings or note) on [day] at [slot], a new entry; nothing else on
+   * that meal is touched. Hands back the new entry, for Undo (removeIfUnchanged); null when the meal is gone. */
+  planLeftovers(id: string, day: number, slot: MealSlot): PlanEntry | null {
+    return this.db.transaction(() => {
+      const row = this.db.plan.get(id);
+      if (row === null) return null;
+      const from = planEntryOf(row);
+      const left = planEntry(newId(), day, 'LEFTOVERS', PlanEntryMenu.leftoversTitle(from), { recipeId: from.recipeId, course: slot });
+      this.upsert(left);
+      return left;
+    });
+  }
+
+  /** Was this meal made: a cook of its recipe logged on this phone on the meal's day (plan/madeMeals.ts). */
+  isMade(entry: PlanEntry): boolean {
+    return MadeMeals.canBeMade(entry) && this.madeIn([entry]).has(entry.id);
+  }
+
+  /** The made meals from [fromDay] to [toDay], by entry id; again whenever the plan or the cook log changes. */
+  observeMade(fromDay: number, toDay: number, onValue: (ids: ReadonlySet<string>) => void): Closeable {
+    let last: ReadonlySet<string> | null = null;
+    return this.db.watch(['plan', 'cook_log'], () => this.madeIn(this.range(fromDay, toDay)), (ids) => {
+      if (last !== null && last.size === ids.size && [...ids].every((id) => last!.has(id))) return;
+      last = ids;
+      onValue(ids);
+    });
+  }
+
+  private madeIn(entries: readonly PlanEntry[]): ReadonlySet<string> {
+    const meals = entries.filter(MadeMeals.canBeMade);
+    if (meals.length === 0) return new Set();
+    const days = meals.map((e) => e.epochDay);
+    const cooks = this.db.cookLog.stampsBetween(MadeMeals.startOf(Math.min(...days)), MadeMeals.startOf(Math.max(...days) + 1));
+    return MadeMeals.madeIds(meals, cooks);
   }
 
   /** Moves an entry to another meal slot (same day). */

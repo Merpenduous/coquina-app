@@ -761,6 +761,14 @@ export class CookLogDao {
     this.db.upsert(CookLogTable, [log]);
   }
 
+  /** Each cook's recipe and time from [fromMs] (included) to [toMs] (not included): which planned meals were made
+   * (plan/madeMeals.ts). */
+  stampsBetween(fromMs: number, toMs: number): { recipeId: string; cookedAt: number }[] {
+    return this.db.sql
+      .all('SELECT recipeId, cookedAt FROM cook_log WHERE cookedAt >= ? AND cookedAt < ?', [fromMs, toMs])
+      .map((r) => ({ recipeId: String(r['recipeId']), cookedAt: Number(r['cookedAt']) }));
+  }
+
   observeFor(recipeId: string, onValue: (rows: CookLogEntity[]) => void): Closeable {
     return this.db.watch(['cook_log'], () => this.db.select(CookLogTable, 'SELECT * FROM cook_log WHERE recipeId = ? ORDER BY cookedAt DESC', [recipeId]), onValue);
   }

@@ -6,7 +6,7 @@
 // MoveToDay keeps the entry as it is (recipe, servings, note) and only changes its day and meal; nothing already
 // on that meal is replaced. AddToDaySheet is the slide-up sheet both sit in: the recipe page's + menu, a long press on a
 // recipe tile on the Recipes tab or on the recipe page's photo and title, and the Plan tab's hold menu.
-import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, planListSource, WeekToList, type DataContainer, type MealSlot, type PlanEntry, type Recipe } from '@coquina/core';
+import { LocalDate, MEAL_SLOTS, MealSlots, newId, PlanCourses, PlanEntryMenu, planEntry, planListSource, WeekToList, type DataContainer, type MealSlot, type PlanEntry, type PlanPickMode, type Recipe } from '@coquina/core';
 import { useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { Switch } from '../brandSwitch';
@@ -113,21 +113,35 @@ export function AddToDay({
 }
 
 /** Move to another day (the Plan tab's hold menu): the same entry, another day and meal. onDone gets the day and meal
- * picked, or null for Cancel; the caller moves it (PlanRepository.move) so it can offer Undo. */
-export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry: PlanEntry; onDone: (to: { day: number; slot: MealSlot } | null) => void }) {
+ * picked, or null for Cancel; the caller moves it (PlanRepository.move) so it can offer Undo.
+ * The same picker plans a made meal again (mode 'again', Add to another day) and plans a meal's leftovers (mode
+ * 'leftovers'; Todd, 2026-12-08): they open on the day after the meal, and the caller adds the new meal
+ * (PlanRepository.planAgain / planLeftovers). */
+export function MoveToDay({
+  data,
+  entry,
+  mode = 'move',
+  onDone,
+}: {
+  data: DataContainer;
+  entry: PlanEntry;
+  mode?: PlanPickMode;
+  onDone: (to: { day: number; slot: MealSlot } | null) => void;
+}) {
   const today = LocalDate.now().toEpochDay();
   // Bug hunt 2026-12-03: open on the meal's own day (selected and scrolled into view) and meal, not on Today; a meal
-  // before today or more than two weeks ahead stretches the strip (core PlanEntryMenu.moveStart).
-  const [start] = useState(() => PlanEntryMenu.moveStart(entry, today, PICK_DAYS));
+  // before today or more than two weeks ahead stretches the strip (core PlanEntryMenu.moveStart / pickStart).
+  const [start] = useState(() => PlanEntryMenu.pickStart(mode, entry, today, PICK_DAYS));
   const entries = useObserved<PlanEntry[]>((cb) => data.plan.observeRange(start.first, start.first + start.count - 1, cb), [], [data, start]);
   const [day, setDay] = useState(start.day);
   const [slot, setSlot] = useState<MealSlot>(start.slot);
   const there = entries.filter((e) => e.id !== entry.id && e.epochDay === day && (e.course ?? 'DINNER') === slot);
-  const unchanged = day === entry.epochDay && slot === PlanEntryMenu.slotOf(entry);
+  const ok = PlanEntryMenu.pickOk(entry, day, slot);
+  const note = mode !== 'move' && !ok ? 'That is this meal. Pick another day or meal.' : there.length > 0 ? `Also on that meal: ${there.map((e) => e.title).join(', ')}` : null;
   return (
     <DaySlotPicker
-      title="Move to another day"
-      subtitle={entry.title}
+      title={PlanEntryMenu.pickTitle(mode)}
+      subtitle={mode === 'leftovers' ? PlanEntryMenu.leftoversTitle(entry) : entry.title}
       entries={entries}
       today={today}
       first={start.first}
@@ -136,9 +150,13 @@ export function MoveToDay({ data, entry, onDone }: { data: DataContainer; entry:
       slot={slot}
       onDay={setDay}
       onSlot={setSlot}
-      note={there.length > 0 ? `Also on that meal: ${there.map((e) => e.title).join(', ')}` : null}
-      confirm="Move"
-      onConfirm={() => onDone(unchanged ? null : { day, slot })}
+      note={note}
+      confirm={PlanEntryMenu.pickConfirm(mode)}
+      // Move onto its own day and meal changes nothing and just closes; Add there stays open with the note.
+      onConfirm={() => {
+        if (ok) onDone({ day, slot });
+        else if (mode === 'move') onDone(null);
+      }}
       onCancel={() => onDone(null)}
     />
   );
