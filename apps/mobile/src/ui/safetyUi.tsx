@@ -14,16 +14,16 @@ import {
   type Safety,
 } from '@coquina/core';
 import { useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './typography';
 import { Button } from './components';
 import { navBarInset, radius, space, useTheme } from './theme';
 import { Icon } from './icons';
+import { toast } from './toast';
 
 // The public website's terms (core misc/siteHosts.ts: coquina.cooking since 2026-12-03; Settings > About links the same page).
 const TERMS_URL = siteUrl('/terms');
 
-const toast = (m: string): void => ToastAndroid.show(m, ToastAndroid.LONG);
 
 /** Asks for a reason (and an optional note), then sends the report. */
 export function ReportModal({ safety, base, title, onClose }: { safety: Safety; base: ContentReport; title?: string; onClose: (sent: boolean) => void }) {

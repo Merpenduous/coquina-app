@@ -10,6 +10,7 @@ import { Icon, type IconName } from './src/ui/icons';
 import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, ShellBack, ShellTabBar, type ShellLayer, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
+import { toast } from './src/ui/toast';
 import { barcodeNames } from './src/services/scanner';
 import { authService } from './src/services/auth';
 import { cloudFor, type BoxTidyTarget } from './src/services/cloud';
@@ -226,7 +227,7 @@ export default function App() {
     // Shopping mode (2026-12-03): a shopping push while the List shows it already popped up there.
     const stopPush = cloud.familyNotify.onForeground((title, body, kind) => {
       if (kind === 'shoppingAdd' && shoppingInSight.value) return;
-      ToastAndroid.show(body === '' ? title : `${title}: ${body}`, ToastAndroid.LONG);
+      toast(body === '' ? title : `${title}: ${body}`);
     });
     return () => {
       sub.remove();

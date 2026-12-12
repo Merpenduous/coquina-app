@@ -16,6 +16,14 @@ export const FirstRunSteps = {
   },
 
   /**
+   * A step from the longer first run (before 2026-12-07) that this version no longer shows: a phone that opens on one
+   * (left mid-way, then updated) finishes first run at once, with nothing more to ask. Welcome and sign-in still show.
+   */
+  finishesAtOnce(at: FirstRunPlace): boolean {
+    return at !== 'WELCOME' && at !== 'SIGN_IN';
+  },
+
+  /**
    * One step back from [at]; null = Back leaves the app (Welcome, the first step). [starterSkipped]: the person's
    * Experience hides the Pantry or the starter, so the samples come straight after it. The starter's own pages step
    * back inside it first; this is its first page's Back.

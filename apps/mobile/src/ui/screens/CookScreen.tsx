@@ -5,7 +5,8 @@
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
 import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { toast } from '../toast';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Text, TextInput } from '../typography';
 import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
@@ -122,7 +123,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     if (together === undefined) cookingNow.value = { recipeId: recipe.id, title: recipe.title, step: index, own: data.recipes.get(recipe.id) !== null, box };
     setHighlight(result.timer.id);
     setTimeout(() => setHighlight((h) => (h === result.timer.id ? null : h)), 2500);
-    if (result.alreadyRunning) ToastAndroid.show(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, ToastAndroid.SHORT);
+    if (result.alreadyRunning) toast(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, false);
     else {
       // Exact alarms off (Android 14+ new installs): the first time on this phone, the explainer; after that, the note.
       const ask = ExactAlarmWords.decide({ platform: Platform.OS, canScheduleExact: timerManager.canScheduleExact(), explained: data.settings.exactAlarmExplained(), canOpenSettings: canOpenExactAlarmSettings });

@@ -3,11 +3,11 @@
 // out of the whole add flow), threw away typed work without the "Discard?" the on-screen arrow asks, and left the app
 // from the first-run steps. The rule: Back goes up exactly one level. The app has no UI test runner; the rule is
 // tested here, and the shell's source is held to using it.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { SHELL_LAYERS, ShellBack, type ShellLayer } from '../../src/misc/shellBack';
-import { FirstRunSteps, type FirstRunPlace } from '../../src/firstrun/firstRunSteps';
+import { FIRST_RUN_PLACES, FirstRunSteps, type FirstRunPlace } from '../../src/firstrun/firstRunSteps';
 
 const mobile = join(__dirname, '../../../../apps/mobile');
 const read = (f: string): string => readFileSync(join(mobile, f), 'utf8');
@@ -95,6 +95,34 @@ const steps: [FirstRunPlace, boolean, FirstRunPlace | null][] = [
 
 test.each(steps)('first run: Back on %s (starter skipped: %s) goes to %s', (at, skipped, to) => {
   expect(FirstRunSteps.back(at, skipped)).toBe(to);
+});
+
+test('first run: only the steps this version no longer shows finish at once', () => {
+  expect(FIRST_RUN_PLACES.filter((p) => FirstRunSteps.finishesAtOnce(p))).toEqual(['EXPERIENCE', 'STARTER', 'SAMPLES']);
+});
+
+// The Welcome screen says "still in first run" when it opens. Opened on a step that finishes at once, that write
+// landed after the finish (React runs the child's effect first) and brought Welcome and sign-in back on the next start.
+test('Welcome never writes "not done" over a first run that finished as it opened', () => {
+  const src = read('src/ui/screens/WelcomeScreen.tsx');
+  const at = src.indexOf('data.settings.setFirstRunDone(false)');
+  expect(at).toBeGreaterThan(0);
+  expect(src.indexOf('data.settings.setFirstRunDone(false)', at + 1)).toBe(-1);
+  const guard = src.lastIndexOf('if (FirstRunSteps.finishesAtOnce(openedOn.current)) return;', at);
+  expect(guard).toBeGreaterThan(src.lastIndexOf('useEffect(', at));
+});
+
+// React Native's ToastAndroid only logs a warning on an iPhone, so the message was never seen there.
+test('no screen calls ToastAndroid without an iPhone answer', () => {
+  const ui = readdirSync(join(mobile, 'src/ui'), { recursive: true }).map((f) => 'src/ui/' + String(f).split('\\').join('/'));
+  const bare: string[] = [];
+  for (const f of ['App.tsx', ...ui.filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))]) {
+    read(f).split('\n').forEach((line, i) => {
+      if (line.includes('ToastAndroid.show') && !line.includes("Platform.OS === 'android'")) bare.push(f + ':' + (i + 1));
+    });
+  }
+  // The packs screen also shows its message on the page itself.
+  expect(bare.filter((b) => !b.startsWith('src/ui/screens/PacksScreen.tsx'))).toEqual([]);
 });
 
 test('first run resumes at the stored step; anything else starts at Welcome', () => {

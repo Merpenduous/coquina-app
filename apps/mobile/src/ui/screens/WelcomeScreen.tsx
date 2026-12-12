@@ -19,7 +19,7 @@ import {
   type Recipe,
   type WelcomeCard,
 } from '@coquina/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { display, DISPLAY_FONT, scaled, Text } from '../typography';
 import { Button, photoSource } from '../components';
@@ -45,7 +45,13 @@ export function WelcomeScreen({ data, auth, onDone }: { data: DataContainer; aut
     setStepNow(next);
     data.settings.setFirstRunStep(next);
   };
+  // The step this screen opened on. One this version no longer shows finishes first run in the first commit, and
+  // React runs that (a child's effect) BEFORE the effect below, which then wrote "not done" over it: the next start
+  // showed Welcome and the sign-in step all over again. Any new install can meet it: the store build still has the
+  // long first run, and the update with the short one arrives at the second start.
+  const openedOn = useRef(step);
   useEffect(() => {
+    if (FirstRunSteps.finishesAtOnce(openedOn.current)) return;
     // Still in first run, said outright: the old fallback reads a finished starter as "first run done", which would
     // skip the rest of the steps on the next start.
     data.settings.setFirstRunDone(false);
