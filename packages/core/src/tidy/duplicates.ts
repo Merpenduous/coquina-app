@@ -112,9 +112,16 @@ export const DuplicateChecker = {
    * mostly the same ingredients. */
   find(candidate: Recipe, existing: readonly Recipe[]): DuplicateMatch | null {
     const others = existing.filter((it) => !(!kotlinIsBlank(candidate.id) && it.id === candidate.id));
-    const url = DuplicateChecker.normaliseUrl(candidate.sourceUrl);
-    if (url !== null) {
-      for (const it of others) if (DuplicateChecker.normaliseUrl(it.sourceUrl) === url) return { existing: it, reason: 'SAME_SOURCE_URL' };
+    // The pair rule (compare): a bare home page names no recipe, and links that differ only in their query
+    // ("recipe.php?id=1" and "?id=2") are the same page only when the titles match too.
+    const mine = DuplicateChecker.print(candidate);
+    if (mine.url !== null) {
+      for (const it of others) {
+        const theirs = DuplicateChecker.print(it);
+        if (mine.url === theirs.url && (mine.query === theirs.query || (mine.title !== '' && mine.title === theirs.title))) {
+          return { existing: it, reason: 'SAME_SOURCE_URL' };
+        }
+      }
     }
     const title = DuplicateChecker.normaliseTitle(candidate.title);
     if (title !== '') {

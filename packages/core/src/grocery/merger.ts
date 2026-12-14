@@ -22,6 +22,9 @@ const IRREGULAR: ReadonlyMap<string, string> = new Map([
   ['leaves', 'leaf'], ['loaves', 'loaf'], ['halves', 'half'], ['knives', 'knife'], ['cookies', 'cookie'],
   ['brownies', 'brownie'], ['veggies', 'veggie'], ['chilies', 'chili'], ['chillies', 'chilli'],
   ['smoothies', 'smoothie'], ['calories', 'calorie'], ['pies', 'pie'],
+  // Plurals in "-is" are otherwise left alone (basis, hollandaise's kin), so these never merged with their singular.
+  ['zucchinis', 'zucchini'], ['chilis', 'chili'], ['chillis', 'chilli'], ['kiwis', 'kiwi'], ['paninis', 'panini'],
+  ['raviolis', 'ravioli'], ['broccolinis', 'broccolini'], ['martinis', 'martini'], ['blinis', 'blini'],
 ]);
 const UNCHANGED = new Set([
   'molasses', 'asparagus', 'hummus', 'couscous', 'swiss', 'grits', 'citrus', 'bass', 'glass', 'watercress',

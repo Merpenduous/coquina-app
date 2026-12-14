@@ -98,7 +98,7 @@ describe('parsing parity with Kotlin', () => {
       const text = row['text'] as string;
       const expected = row['draft'];
       const got = guard(() => {
-        const d = PasteSplitter.split(text);
+        const d = PasteSplitter.splitAsKotlin(text); // split differs on purpose (parsing.ts)
         return {
           title: d.title,
           description: d.description,
