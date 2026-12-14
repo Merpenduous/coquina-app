@@ -313,7 +313,10 @@ export function restockFromGrocery(data: { readonly pantry: RestockPantry }, ite
   if (name === '') return null;
   const pantry = data.pantry.all();
   const category = SpiceStarter.categoryOf(name);
-  const same = pantryDuplicateOf(pantry, name, category) ?? PantryMatcher.bestFor(name, pantry);
+  // The closest pantry name counts only when it is the same thing or the more general one ("Whole milk" fills
+  // "Milk"). A more specific item is something else: buying "Apples" must not fill "Apple juice".
+  const close = PantryMatcher.bestFor(name, pantry);
+  const same = pantryDuplicateOf(pantry, name, category) ?? (close !== null && (PantryMatcher.score(close.name, name) ?? 0) >= 50 ? close : null);
   if (same !== null) {
     // A counted item gets as many as were bought ("3 cans black beans" = 3; anything else = 1).
     const bought = item.unit === null && item.amount !== null && Number.isInteger(item.amount.min) && item.amount.min >= 1 && item.amount.min <= 50 ? item.amount.min : 1;
@@ -343,7 +346,12 @@ export function itemFromText(raw: string, store: string | null = null): GroceryI
     ing = null;
   }
   const parsedName = kotlinTrim(ing?.name ?? '');
-  const useParsed = ing !== null && ing.amount !== null && parsedName !== '';
+  // A number that is part of the name, not an amount: "2% milk", "7up", "9x13 foil pan" (glued to something that is
+  // no unit), "80/20 ground beef" (no fraction of anything).
+  const glued = /^\d+(?:[.,]\d+)?(?:%|[A-Za-z])/.test(text) && (text.includes('%', 1) && /^\d+(?:[.,]\d+)?%/.test(text) || (ing?.unit ?? null) === null && (ing?.unitText ?? null) === null);
+  const ratio = /^(\d+)\/(\d{2,})(?!\d)/.exec(text);
+  const numberInName = glued || (ratio !== null && Number(ratio[1]) >= Number(ratio[2]));
+  const useParsed = ing !== null && ing.amount !== null && parsedName !== '' && !numberInName;
   const name0 = useParsed ? parsedName : text;
   const name = name0 === '' ? text : name0[0]!.toUpperCase() + name0.substring(1);
   return groceryItem(newId(), GroceryMerger.keyOf(name), name, {

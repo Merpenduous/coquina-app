@@ -293,13 +293,30 @@ export const TimerDetector = {
         if (min === null) continue;
         const maxText = m[2];
         const max = maxText === undefined ? null : number(maxText);
+        const article = /^an?$/i.test(m[1] ?? '') && maxText === undefined;
+        // "In a second bowl", "add a second layer": the ordinal, not one second.
+        if (article && /^s/i.test(m[3] ?? '')) continue;
         let seconds = (max ?? min) * unitSeconds(m[3] ?? '');
         const extraText = m[4];
         const extra = extraText === undefined ? null : number(extraText);
         if (extra !== null) seconds += extra * unitSeconds(m[5] ?? '');
+        let start = m.index;
+        let end = m.index + m[0].length;
+        if (article && extra === null) {
+          // "half an hour" is half of it; "an hour and a half" is one and a half.
+          const before = /half\s+$/i.exec(stepText.slice(0, start));
+          const after = /^\s+and\s+a\s+half(?![A-Za-z])/i.exec(stepText.slice(end));
+          if (before !== null) {
+            seconds /= 2;
+            start = before.index;
+          } else if (after !== null) {
+            seconds *= 1.5;
+            end += after[0].length;
+          }
+        }
         const total = kotlinRoundToInt(seconds);
         if (total <= 0) continue;
-        out.push({ label: labelFor(stepText, m.index), seconds: total, start: m.index, endExclusive: m.index + m[0].length });
+        out.push({ label: labelFor(stepText, m.index), seconds: total, start, endExclusive: end });
       }
       return out;
     } catch {
@@ -373,8 +390,13 @@ const JUNK = new Set([
   'save recipe', 'share', 'rate this recipe', 'advertisement', 'ad', 'watch the video', 'skip to content',
 ]);
 const servingsRx = new RegExp(`^(${ci('serves|servings|serving|yield|yields|makes')})${WS}*:?${WS}*(\\d${DOT}*)${DOLLAR}`);
+const kotlinTimeRx = new RegExp(
+  `^(?:(${ci('prep|preparation|total')})|(${ci('cook|cooking|bake|baking')}))(?:${WS}+${ci('time')})?${WS}*:?${WS}*(\\d${DOT}*)${DOLLAR}`,
+);
+// "Prep 10 min", "Total 1 hour", "Cook time 20 min", "Bake: 45 minutes". A bare "Bake 45 minutes." is a step, not a
+// header line: the cooking verbs need their "time" or colon (pasted text without headings lost that step).
 const timeRx = new RegExp(
-  `^(${ci('prep|preparation|cook|cooking|bake|baking|total')})(?:${WS}+${ci('time')})?${WS}*:?${WS}*(\\d${DOT}*)${DOLLAR}`,
+  `^(?:(${ci('prep|preparation|total')})(?:${WS}+${ci('time')})?${WS}*:?|(${ci('cook|cooking|bake|baking')})(?:${WS}+${ci('time')}${WS}*:?|${WS}*:))${WS}*(\\d${DOT}*)${DOLLAR}`,
 );
 const plainYieldRx = new RegExp(`^\\d+${WS}*(${ci('servings?|people|portions?')})?${DOLLAR}`);
 const leadingNumberRx = /^(\d+)/;
@@ -382,103 +404,109 @@ const quantityStartRx = /^(?:\d|[½⅓⅔¼¾⅛⅜⅝⅞])/;
 
 type Mode = 'header' | 'ingredients' | 'steps';
 
-export const PasteSplitter = {
-  /** A whole pasted recipe -> title, servings, times, ingredient lines and step lines. */
-  split(text: string): RecipeDraft {
-    const lines = cleanAll(text);
-    if (lines.length === 0) return emptyDraft();
-    let mode: Mode = 'header';
-    let hasHeadings = false;
-    const header: Line[] = [];
-    const ingredients: Line[] = [];
-    const steps: Line[] = [];
-    let servings: number | null = null;
-    let yieldText: string | null = null;
-    let prep: number | null = null;
-    let cook: number | null = null;
-    let total: number | null = null;
+function splitPaste(text: string, kotlin: boolean): RecipeDraft {
+  const lines = cleanAll(text);
+  if (lines.length === 0) return emptyDraft();
+  let mode: Mode = 'header';
+  let hasHeadings = false;
+  const header: Line[] = [];
+  const ingredients: Line[] = [];
+  const steps: Line[] = [];
+  let servings: number | null = null;
+  let yieldText: string | null = null;
+  let prep: number | null = null;
+  let cook: number | null = null;
+  let total: number | null = null;
 
-    for (const line of lines) {
-      if (isJunk(line.text)) continue;
-      const key = kotlinLowercase(kotlinTrim(trimEndChars(line.text, ':')));
-      if (INGREDIENT_HEADINGS.has(key)) {
-        mode = 'ingredients';
-        hasHeadings = true;
-        continue;
-      }
-      if (STEP_HEADINGS.has(key)) {
-        mode = 'steps';
-        hasHeadings = true;
-        continue;
-      }
-      const sm = servingsRx.exec(line.text);
-      if (sm !== null && !line.numbered) {
-        const word = kotlinLowercase(sm[1] ?? '');
-        const value = kotlinTrim(sm[2] ?? '');
-        const digits = leadingNumberRx.exec(value)?.[1];
-        const n = digits === undefined ? null : toIntOrNull(digits);
-        if (word === 'makes') yieldText = line.text;
-        else if (word.startsWith('yield') && !kotlinMatches(value, plainYieldRx)) yieldText = line.text;
-        else servings = n;
-        continue;
-      }
-      const tm = line.numbered || mode === 'steps' ? null : timeRx.exec(line.text);
-      if (tm !== null) {
-        const secs = TimerDetector.parseDurationSeconds(tm[2] ?? '');
-        if (secs !== null) {
-          const minutes = kotlinRoundToInt(secs / 60.0);
-          switch (kotlinLowercase(tm[1] ?? '')) {
-            case 'prep':
-            case 'preparation':
-              prep = minutes;
-              break;
-            case 'total':
-              total = minutes;
-              break;
-            default:
-              cook = minutes;
-          }
-          continue;
+  for (const line of lines) {
+    if (isJunk(line.text)) continue;
+    const key = kotlinLowercase(kotlinTrim(trimEndChars(line.text, ':')));
+    if (INGREDIENT_HEADINGS.has(key)) {
+      mode = 'ingredients';
+      hasHeadings = true;
+      continue;
+    }
+    if (STEP_HEADINGS.has(key)) {
+      mode = 'steps';
+      hasHeadings = true;
+      continue;
+    }
+    const sm = servingsRx.exec(line.text);
+    if (sm !== null && !line.numbered) {
+      const word = kotlinLowercase(sm[1] ?? '');
+      const value = kotlinTrim(sm[2] ?? '');
+      const digits = leadingNumberRx.exec(value)?.[1];
+      const n = digits === undefined ? null : toIntOrNull(digits);
+      if (word === 'makes') yieldText = line.text;
+      else if (word.startsWith('yield') && !kotlinMatches(value, plainYieldRx)) yieldText = line.text;
+      else servings = n;
+      continue;
+    }
+    const tm = line.numbered || mode === 'steps' ? null : (kotlin ? kotlinTimeRx : timeRx).exec(line.text);
+    if (tm !== null) {
+      const secs = TimerDetector.parseDurationSeconds(tm[3] ?? '');
+      if (secs !== null) {
+        const minutes = kotlinRoundToInt(secs / 60.0);
+        switch (kotlinLowercase(tm[1] ?? tm[2] ?? '')) {
+          case 'prep':
+          case 'preparation':
+            prep = minutes;
+            break;
+          case 'total':
+            total = minutes;
+            break;
+          default:
+            cook = minutes;
         }
+        continue;
       }
-      let hasDigit = false;
-      for (let i = 0; i < line.text.length; i++) if (KotlinChar.isDigit(line.text.charCodeAt(i))) hasDigit = true;
-      const isSubheading = line.text.endsWith(':') && !hasDigit;
-      if (mode === 'header') header.push(line);
-      else if (mode === 'ingredients') {
-        if (!isSubheading) ingredients.push(line);
-      } else if (!isSubheading) steps.push(line);
     }
+    let hasDigit = false;
+    for (let i = 0; i < line.text.length; i++) if (KotlinChar.isDigit(line.text.charCodeAt(i))) hasDigit = true;
+    const isSubheading = line.text.endsWith(':') && !hasDigit;
+    if (mode === 'header') header.push(line);
+    else if (mode === 'ingredients') {
+      if (!isSubheading) ingredients.push(line);
+    } else if (!isSubheading) steps.push(line);
+  }
 
-    let title = '';
-    let description = '';
-    let ingOut: string[];
-    let stepOut: string[];
-    if (hasHeadings) {
-      const head = join(header);
-      title = head.length === 0 ? '' : head[0]!.text;
-      description = head.slice(1).map((it) => it.text).join(' ');
-      ingOut = join(ingredients).map((it) => it.text);
-      stepOut = join(steps).map((it) => it.text);
-    } else {
-      const all = join(header);
-      const first = all[0];
-      if (
-        first !== undefined &&
-        !first.numbered &&
-        !quantityStartRx.test(first.text) &&
-        first.text.length <= 80 &&
-        !first.text.endsWith('.')
-      ) {
-        title = first.text;
-        all.shift();
-      }
-      ingOut = [];
-      stepOut = [];
-      for (const line of all) (looksLikeIngredient(line) ? ingOut : stepOut).push(line.text);
+  let title = '';
+  let description = '';
+  let ingOut: string[];
+  let stepOut: string[];
+  if (hasHeadings) {
+    const head = join(header);
+    title = head.length === 0 ? '' : head[0]!.text;
+    description = head.slice(1).map((it) => it.text).join(' ');
+    ingOut = join(ingredients, !kotlin).map((it) => it.text);
+    stepOut = join(steps).map((it) => it.text);
+  } else {
+    const all = join(header);
+    const first = all[0];
+    if (
+      first !== undefined &&
+      !first.numbered &&
+      !quantityStartRx.test(first.text) &&
+      first.text.length <= 80 &&
+      !first.text.endsWith('.')
+    ) {
+      title = first.text;
+      all.shift();
     }
-    return { title, description, servings, yieldText, prepMinutes: prep, cookMinutes: cook, totalMinutes: total, ingredients: ingOut, steps: stepOut };
-  },
+    ingOut = [];
+    stepOut = [];
+    for (const line of all) (looksLikeIngredient(line) ? ingOut : stepOut).push(line.text);
+  }
+  return { title, description, servings, yieldText, prepMinutes: prep, cookMinutes: cook, totalMinutes: total, ingredients: ingOut, steps: stepOut };
+}
+
+export const PasteSplitter = {
+  /** Kotlin's split: a bare "Bake 45 minutes" header line read as the cook time, and a lowercase ingredient line glued
+   * onto a long line above it. Only the Kotlin parity sweeps use it. */
+  splitAsKotlin: (text: string): RecipeDraft => splitPaste(text, true),
+
+  /** A whole pasted recipe -> title, servings, times, ingredient lines and step lines. */
+  split: (text: string): RecipeDraft => splitPaste(text, false),
 
   /** One item per line: strips bullets and leading numbers ("1.", "Step 2:"), drops blanks. */
   splitLines: (text: string): string[] => join(cleanAll(text)).map((it) => it.text),
@@ -510,8 +538,16 @@ function clean(rawLine: string): Line | null {
   return t === '' ? null : { text: t, numbered, bulleted };
 }
 
-/** Joins a line that is clearly a wrapped continuation (starts lowercase, previous line long and unfinished). */
-function join(lines: readonly Line[]): Line[] {
+/** An ingredient line that visibly runs on: it ends in a comma, an open bracket, "and" or "or". */
+function runsOn(text: string): boolean {
+  const opened = (text.match(/\(/g) ?? []).length > (text.match(/\)/g) ?? []).length;
+  return opened || /(?:[,(]|\b(?:and|or))$/i.test(text.trimEnd());
+}
+
+/** Joins a line that is clearly a wrapped continuation (starts lowercase, previous line long and unfinished).
+ * [ingredients]: a list line of its own often starts lowercase ("kosher salt"), so the line above must also visibly
+ * run on; a long line alone is not enough (it glued "kosher salt" onto the tomatoes above it). */
+function join(lines: readonly Line[], ingredients = false): Line[] {
   const out: Line[] = [];
   for (const line of lines) {
     const prev = out[out.length - 1];
@@ -521,7 +557,8 @@ function join(lines: readonly Line[]): Line[] {
       !line.bulleted &&
       KotlinChar.isLowerCase(line.text.charCodeAt(0)) &&
       prev.text.length >= 40 &&
-      !'.!?:'.includes(prev.text[prev.text.length - 1]!)
+      !'.!?:'.includes(prev.text[prev.text.length - 1]!) &&
+      (!ingredients || runsOn(prev.text))
     ) {
       out[out.length - 1] = { ...prev, text: `${prev.text} ${line.text}` };
     } else {

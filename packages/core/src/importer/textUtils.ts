@@ -288,6 +288,8 @@ export const TextUtils = {
     if (kotlinMatches(s, WHOLE_NUMBER)) return { servings: n, yieldText: null };
     if (SERVING_WORDS.test(s)) return { servings: TextUtils.servingsIn(s) ?? n, yieldText: null };
     if (n === null) return { servings: null, yieldText: s.length <= 60 ? s : null };
+    // A bare range ("4-6", "4 to 6") is servings, as "4-6 servings" is; without this the recipe could not be scaled.
+    if (/^\d{1,3}\s*(?:-|–|to|or)\s*\d{1,3}$/i.test(s)) return { servings: n, yieldText: null };
     const rest = s.replace(MAKES_PREFIX, '');
     // A number followed by a noun ("24 cookies", "1 loaf"): it is a yield, not servings.
     return { servings: null, yieldText: `Makes ${rest}` };

@@ -324,6 +324,15 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
   }, [unreached]);
   const r = got.recipe;
   const tidy = got.tidy;
+  // Changes saved from this page (Simplify, an ingredient switch) build on each other: every save sends the whole
+  // recipe, and one built from the copy fetched when the page opened undid the save before it for everyone.
+  const edits = useRef<{ from: typeof r; recipe: typeof r } | null>(null);
+  const editedCopy = (patch: Parameters<typeof copyRecipe>[1]): typeof r => {
+    const base = edits.current !== null && edits.current.from === r ? edits.current.recipe : r;
+    const next = copyRecipe(base, patch);
+    edits.current = { from: r, recipe: next };
+    return next;
+  };
   // The family box photo, the same one its tile shows (FamilyPhotos), unless the recipe has a web photo of its own. One
   // object per copy shown, so the page takes up a newer copy only when there is one (RecipeScreen, host.revision).
   const shown = useMemo(() => {
@@ -374,12 +383,12 @@ export function FamilyBoxRecipeScreen({ data, groups, familyBox, family, item, m
     canRemove: canChange,
     removeLabel: `Remove from ${removeFrom}`,
     saveSimplified: (st) =>
-      familyBox.update(item, copyRecipe(r, { simplifiedSteps: st })).then(
+      familyBox.update(item, editedCopy({ simplifiedSteps: st })).then(
         (o) => (o === 'updated' ? `Simplified steps saved to ${boxName}.` : "Simplified steps sent to the family's owner for approval."),
         () => `Simplified here, but they couldn't be saved to ${boxName}.`,
       ),
     saveIngredients: (ingredients) =>
-      familyBox.update(item, copyRecipe(r, { ingredients })).then(
+      familyBox.update(item, editedCopy({ ingredients })).then(
         (o) => (o === 'updated' ? null : "Sent to the family's owner for approval."),
         () => `Switched here, but it couldn't be saved to ${boxName}.`,
       ),

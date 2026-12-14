@@ -506,12 +506,16 @@ function Check({
   useLeaveGuard(dirty && !saving ? confirmDiscard : null);
 
   const save = (): void => {
+    // A tag typed but not entered with the keyboard's Return is saved too (it was dropped without a word, though the
+    // screen counted it as an unsaved change).
+    const typed = tag.trim();
+    const ff = typed !== '' && !f.tags.some((x) => x.toLowerCase() === typed.toLowerCase()) ? { ...f, tags: [...f.tags, typed] } : f;
     if (f.title.trim() === '') return setError('Give it a title.');
     if (lineItems(f.ingredients).length === 0 && lineItems(f.optional ?? '').length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
     if (family !== undefined) {
       if (saving) return;
       setSaving(true);
-      family(checkedRecipe(base, f, editingId)).then(
+      family(checkedRecipe(base, ff, editingId)).then(
         (said) => {
           setSaving(false);
           Alert.alert('Family recipe', said);
@@ -527,7 +531,7 @@ function Check({
     if (saving) return;
     let savedId: string;
     try {
-      savedId = data.recipes.save(checkedRecipe(base, f, editingId)).id;
+      savedId = data.recipes.save(checkedRecipe(base, ff, editingId)).id;
       dropPickedExcept(f.photo);
     } catch {
       return setError("Couldn't save that. Try again.");

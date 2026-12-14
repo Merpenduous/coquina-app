@@ -93,8 +93,8 @@ function LatestUpdate({ syncing }: { syncing: boolean }) {
 const SYNC_TEXT = (s: SyncStatus): string =>
   s.kind === 'Idle' ? 'Backed up' : s.kind === 'Pending' ? `${s.count} ${s.count === 1 ? 'change' : 'changes'} waiting to sync` : s.kind === 'Syncing' ? 'Syncing…' : s.kind === 'Offline' ? 'Offline. Changes sync when you are back online.' : s.kind === 'Error' ? s.message : 'Not syncing';
 
-export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly = false }: {
-  data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void; onDeleted: () => void;
+export function AccountScreen({ data, auth, cloud, onBack, familyOnly = false }: {
+  data: DataContainer; auth: AuthService; cloud: Cloud | null; onBack: () => void;
   /** Opened from the Groups tab's family card: show Settings > Family, and its back goes straight back to Groups. */
   familyOnly?: boolean;
 }) {
@@ -199,7 +199,12 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
                 {cloud !== null && syncStatus.kind !== 'SignedOut' && <Button label="Sync now" kind="outlined" onPress={() => void cloud.sync.syncNow()} />}
               </View>
             )}
-            <Button label="Sign out" kind="outlined" onPress={() => void (cloud?.familyNotify.forget() ?? Promise.resolve()).then(() => auth.signOut())} />
+            <Button label="Sign out" kind="outlined" onPress={() => {
+              // Forgetting this phone for family notices is a Firestore write, which never settles while offline:
+              // waited for without a limit, Sign out did nothing until the connection came back.
+              const forgot = (cloud?.familyNotify.forget() ?? Promise.resolve()).catch(() => {});
+              void Promise.race([forgot, new Promise<void>((done) => setTimeout(done, 3000))]).then(() => auth.signOut());
+            }} />
           </View>
         ) : (
           <View style={[styles.card, { backgroundColor: t.surfaceContainerLow }]}>
@@ -307,7 +312,7 @@ export function AccountScreen({ data, auth, cloud, onBack, onDeleted, familyOnly
           </Pressable>
         )}
         <View onLayout={(e) => { deleteY.current = e.nativeEvent.layout.y; }}>
-          <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} onDeleted={onDeleted} />
+          <DeleteSection data={data} auth={auth} cloud={cloud} signedIn={user !== null} />
         </View>
         {/* Settings > About (launch audit S2): the version line, Privacy policy, Terms of Use, Delete my account and
             Contact support. Reviewer sign-in (email and password, for App Review and Play's reviewers) was shown to

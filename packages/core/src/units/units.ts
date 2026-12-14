@@ -483,13 +483,16 @@ const isPlural = (a: Amount): boolean => Fractions.roundFriendly(a.max ?? a.min)
 function promote(start: Amount, startUnit: MeasureUnit): [Amount, MeasureUnit] {
   let a = start;
   let u = startUnit;
-  if (u === 'TSP' && a.min >= 3.0 - 1e-6 && isMultiple(a.min / 3, 0.5)) {
+  // A range is promoted only when both ends come out friendly ("4-5 tbsp" stays: 5/16 cup is not a measure). Kotlin
+  // looked at the low end alone and showed "¼–0.31 cup" (KotlinUnitParity).
+  if (u === 'TSP' && a.min >= 3.0 - 1e-6 && isMultiple(a.min / 3, 0.5) && (KotlinUnitParity.on || a.max === null || isMultiple(a.max / 3, 0.5))) {
     a = mkAmount(a.min / 3, a.max === null ? null : a.max / 3);
     u = 'TBSP';
   }
   if (u === 'TBSP' && a.min >= 4.0 - 1e-6) {
     const cups = a.min / 16;
-    if (isMultiple(cups, 0.125) || isMultiple(cups, 1.0 / 3)) {
+    const friendly = (v: number): boolean => isMultiple(v, 0.125) || isMultiple(v, 1.0 / 3);
+    if (friendly(cups) && (KotlinUnitParity.on || a.max === null || friendly(a.max / 16))) {
       a = mkAmount(cups, a.max === null ? null : a.max / 16);
       u = 'CUP';
     }
