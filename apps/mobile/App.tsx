@@ -13,6 +13,7 @@ import { openData } from './src/data/openData';
 import { toast } from './src/ui/toast';
 import { barcodeNames } from './src/services/scanner';
 import { authService } from './src/services/auth';
+import { deletionRunner } from './src/services/accountDeletion';
 import { cloudFor, type BoxTidyTarget } from './src/services/cloud';
 import { keepAwakeWhileBusy } from './src/services/awakeWhileBusy';
 import { krogerFor } from './src/services/kroger';
@@ -473,6 +474,18 @@ export default function App() {
     if (mealInvite !== null && mealInvite.key !== recipeId && mealInvite.key !== familyBoxItem?.key) setMealInvite(null);
   }, [mealInvite, recipeId, familyBoxItem]);
   // The tab bar (core misc/shellTabBar.ts): the full-screen modes on now, and whether the keyboard is up.
+  // A finished account (or phone data) delete, acted on here in the shell: the Account screen can be left by its back
+  // arrow while the delete runs, and its own watcher went with it, so the app carried on over the emptied data.
+  // The phone is a fresh install on disk: start the app again so nothing of the old account stays in memory. Where a
+  // reload is not possible, the Welcome flow runs over the emptied data.
+  const deletion = useStateFlow(deletionRunner.state);
+  useEffect(() => {
+    if (deletion.kind !== 'Finished' || deletion.outcome.kind !== 'Done') return;
+    deletionRunner.consume();
+    setAccount(false);
+    setInFirstRun(true);
+    reloadAsync().catch(() => {});
+  }, [deletion]);
   const immersiveOn = useStateFlow(immersiveModes);
   const cookTimer = useStateFlow(cookingNow);
   const [keyboardUp, setKeyboardUp] = useState(false);
@@ -722,13 +735,6 @@ export default function App() {
             cloud={cloudFor(data, auth)}
             familyOnly={accountFamily}
             onBack={() => setAccount(false)}
-            onDeleted={() => {
-              // The phone is a fresh install on disk: start the app again so nothing of the old account stays in
-              // memory. Where a reload is not possible, the Welcome flow runs over the emptied data.
-              setAccount(false);
-              setInFirstRun(true);
-              reloadAsync().catch(() => {});
-            }}
           />
         ) : familyBoxItem !== null && cloud !== null ? (
           <FamilyBoxRecipeScreen

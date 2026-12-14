@@ -10,19 +10,19 @@ import { useStateFlow } from '../hooks';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
 
-export function DeleteSection({ data, auth, cloud, signedIn, onDeleted }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; signedIn: boolean; onDeleted: () => void }) {
+export function DeleteSection({ data, auth, cloud, signedIn }: { data: DataContainer; auth: AuthService; cloud: Cloud | null; signedIn: boolean }) {
   const t = useTheme();
   const state = useStateFlow(deletionRunner.state);
   const working = state.kind === 'Working';
   const [problem, setProblem] = useState<Extract<DeleteOutcome, { kind: 'Problem' }> | null>(null);
   const [still, setStill] = useState(false);
 
-  // A finished delete is acted on here, even if it finished while this screen was away.
+  // A delete that could not finish is shown here, even if it ended while this screen was away. A finished one is acted
+  // on by the app's shell (App.tsx), which is always there: this screen can be left mid-delete by its back arrow.
   useEffect(() => {
-    if (state.kind !== 'Finished') return;
+    if (state.kind !== 'Finished' || state.outcome.kind === 'Done') return;
     deletionRunner.consume();
-    if (state.outcome.kind === 'Done') onDeleted();
-    else setProblem(state.outcome);
+    setProblem(state.outcome);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
@@ -39,7 +39,7 @@ export function DeleteSection({ data, auth, cloud, signedIn, onDeleted }: { data
 
   const confirm = (): void => {
     setProblem(null);
-    Alert.alert(signedIn ? DeleteWords.accountTitle : DeleteWords.localTitle, signedIn ? DeleteWords.accountBody('Google sign-in') : DeleteWords.localBody, [
+    Alert.alert(signedIn ? DeleteWords.accountTitle : DeleteWords.localTitle, signedIn ? DeleteWords.accountBody('sign-in') : DeleteWords.localBody, [
       { text: signedIn ? 'Keep my account' : 'Keep my data', style: 'cancel' },
       { text: signedIn ? 'Delete account' : 'Delete data', style: 'destructive', onPress: () => void startDelete(data, auth, cloud, signedIn) },
     ]);
