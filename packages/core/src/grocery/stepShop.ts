@@ -73,6 +73,19 @@ export function stepShopStep(url: string, chain: StepShopChain, topFrame: boolea
   return { kind: 'outside', url };
 }
 
+/**
+ * When the store's own site refuses the page (an "Access Denied" page from its bot protection, seen at Meijer on an
+ * iPhone, 2026-12-18): the panel can't do anything about that, so it says so and offers the same link in the phone's
+ * browser. Only the page's status number is looked at (403 refused, 429 too many requests): nothing on the page is read.
+ */
+export const StepShopRefused = {
+  isRefusal: (statusCode: number): boolean => statusCode === 403 || statusCode === 429,
+  text: {
+    note: (site: string): string => `${site} wouldn't open this page here. It should open in your phone's browser.`,
+    open: 'Open in browser',
+  },
+};
+
 export const isStepShopChain = (c: StoreChain): c is StepShopChain => c === 'meijer' || c === 'walmart' || c === 'azure';
 
 /** One item's stop: what to show, and the public search page to open. */

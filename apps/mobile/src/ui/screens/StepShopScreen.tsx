@@ -19,6 +19,7 @@ import {
   AzureSignIn,
   STEP_SHOP_SITES,
   StepShop,
+  StepShopRefused,
   partnerNote,
   plainLink,
   stepShopStep,
@@ -72,6 +73,8 @@ export function StepShopScreen({
   const [gate, setGate] = useState<AzureGatePhase>(() => AzureGate.start(chain));
   // Bumped to load the item's search again after a sign-in partway through (a new panel; Azure's cookies stay).
   const [reloads, setReloads] = useState(0);
+  // The link the store's site refused (core StepShopRefused), so the note goes away on the next item.
+  const [refusedLink, setRefusedLink] = useState<string | null>(null);
   const lastUrl = useRef<string | null>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const web = useRef<WebHandle>(null);
@@ -149,7 +152,15 @@ export function StepShopScreen({
         >
           <Icon name="arrow_back_rounded" size={22} color={canBack ? t.onSurface : t.outlineVariant} />
         </Pressable>
-        <Pressable onPress={() => web.current?.reload()} accessibilityRole="button" accessibilityLabel="Reload" style={{ padding: space.sm }}>
+        <Pressable
+          onPress={() => {
+            setRefusedLink(null);
+            web.current?.reload();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Reload"
+          style={{ padding: space.sm }}
+        >
           <Icon name="refresh_rounded" size={22} color={t.onSurface} />
         </Pressable>
       </View>
@@ -180,6 +191,10 @@ export function StepShopScreen({
             setProgress(0);
           }}
           onLoadProgress={(e) => setProgress(e.nativeEvent.progress)}
+          // The store's site refused the page (Access Denied): say so and offer the phone's browser. Status number only.
+          onHttpError={(e) => {
+            if (StepShopRefused.isRefusal(e.nativeEvent.statusCode)) setRefusedLink(opened);
+          }}
           onLoadEnd={(e) => {
             setLoading(false);
             setProgress(1);
@@ -196,6 +211,12 @@ export function StepShopScreen({
           }}
         />
       </View>
+      {refusedLink === opened && (
+        <View style={[styles.refused, { borderTopColor: t.outlineVariant, backgroundColor: t.background }]}>
+          <Text style={{ color: t.onSurface, flex: 1 }}>{StepShopRefused.text.note(site.site)}</Text>
+          <Button label={StepShopRefused.text.open} kind="outlined" onPress={() => void Linking.openURL(opened).catch(() => {})} />
+        </View>
+      )}
       <View style={[styles.actions, { borderTopColor: t.outlineVariant, backgroundColor: t.background }]}>
         {signingIn ? (
           <View style={{ flex: 1 }}>
@@ -248,5 +269,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   step: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
+  refused: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', gap: space.sm },
 });
