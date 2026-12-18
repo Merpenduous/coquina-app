@@ -67,16 +67,24 @@ export function SnapScreen({ data, ai, mode: first, onBack, onDraft }: { data: D
 
   const add = async (camera: boolean): Promise<void> => {
     try {
-      const r = camera ? await launchCameraAsync({ mediaTypes: ['images'], quality: 1 }) : await launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-      const uri = r.canceled ? null : (r.assets?.[0]?.uri ?? null);
-      if (uri === null) return;
+      const room = MAX_PHOTOS - photos.length;
+      if (room <= 0) return;
+      // Todd 2026-12-11: "import multiple photos for one recipe". From photos takes as many as still fit in one go
+      // (front and back, both pages), as the website's picker does; the camera is still one shot at a time.
+      const r = camera
+        ? await launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
+        : await launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsMultipleSelection: room > 1, selectionLimit: room, orderedSelection: true });
+      const picked = r.canceled ? [] : (r.assets ?? []).map((a) => a.uri).filter((u) => typeof u === 'string' && u !== '');
+      if (picked.length === 0) return;
+      // An older phone's picker may not hold to the limit: the first ones that fit are kept, and it says so.
+      const uris = picked.slice(0, room);
       const at = photos.length;
-      if (at >= MAX_PHOTOS) return;
-      setPhotos((ps) => (ps.length < MAX_PHOTOS ? [...ps, { uri, quarterTurns: 0, crop: FULL }] : ps));
-      setMessage(null);
+      setPhotos((ps) => [...ps, ...uris.slice(0, Math.max(0, MAX_PHOTOS - ps.length)).map((uri) => ({ uri, quarterTurns: 0, crop: FULL }))]);
+      setMessage(picked.length > uris.length ? `Up to ${MAX_PHOTOS} photos for one recipe: the first ${uris.length === 1 ? 'one was' : `${uris.length} were`} added.` : null);
       // Todd 2026-12-01: the crop box opens straight after the shot, so the facing page, the shelf behind the book and
-      // the hand holding it are cut away before anything is read. Cancel keeps the whole photo.
-      setCropping(at);
+      // the hand holding it are cut away before anything is read. Cancel keeps the whole photo. Several picked at once
+      // go straight in (the website does the same); each still has its own turn and crop buttons.
+      if (uris.length === 1) setCropping(at);
     } catch {
       setMessage(camera ? "Couldn't open the camera. Try From photos." : "Couldn't open your photos.");
     }
