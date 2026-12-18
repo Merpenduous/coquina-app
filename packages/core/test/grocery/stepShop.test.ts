@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { AzureGate, AzureSearch, AzureSignIn, StepShop, WalmartSearch, isStepShopChain, stepShopQuery, stepShopStops, type AzureGatePhase } from '../../src/grocery/stepShop';
+import { AzureGate, AzureSearch, AzureSignIn, StepShop, StepShopRefused, WalmartSearch, isStepShopChain, stepShopQuery, stepShopStops, type AzureGatePhase } from '../../src/grocery/stepShop';
 import { STORE_CHAIN_LABELS, SUGGESTED_STORES, storeChainOf } from '../../src/grocery/storeBook';
 import { groceryItem } from '../../src/model/models';
 
@@ -214,5 +214,16 @@ describe('StepShop', () => {
     const t = StepShop.added(StepShop.start(), []);
     expect(t.index).toBe(0);
     expect(StepShop.next(StepShop.start(), []).done).toBe(true);
+  });
+});
+
+describe("StepShopRefused: the store's site refuses the page", () => {
+  test('403 and 429 are refusals; an ordinary page, a missing page or a store outage is not', () => {
+    expect(StepShopRefused.isRefusal(403)).toBe(true);
+    expect(StepShopRefused.isRefusal(429)).toBe(true);
+    for (const code of [200, 301, 404, 500, 503]) expect(StepShopRefused.isRefusal(code)).toBe(false);
+  });
+  test("the note names the store's site", () => {
+    expect(StepShopRefused.text.note('meijer.com')).toBe("meijer.com wouldn't open this page here. It should open in your phone's browser.");
   });
 });
