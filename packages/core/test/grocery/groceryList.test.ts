@@ -28,8 +28,8 @@ import {
 import { GroceryController, GroceryUi, itemFromText, KrogerSearch, restockFromGrocery, ShopStores, StoreBookFile, undoRestock } from '../../src/grocery/groceryList';
 import { StoreBook } from '../../src/grocery/storeBook';
 import { PantryPackage } from '../../src/pantry/package';
-import { groceryItem, pantryItem, withCount, type GroceryItem } from '../../src/model/models';
-import { withFraction } from '../../src/pantry/draw';
+import { groceryItem, pantryItem, withCount, type GroceryItem, type PantryItem } from '../../src/model/models';
+import { PantryDraw, withFraction } from '../../src/pantry/draw';
 import { nodeFiles } from '../data/nodeFiles';
 import { nodeSql } from '../data/nodeSql';
 
@@ -399,6 +399,21 @@ describe('clear all', () => {
     r.data.pantry.upsert([withLevel(pantryItem('p1', 'Cumin', { category: 'SPICES' }), 'FULL'), withLevel(pantryItem('p2', 'Eggs', { category: 'FRIDGE' }), 'FULL')]);
     return r;
   };
+
+  test("a spice the cooking estimate emptied is on the list as Coquina's guess; one never cooked with says out", () => {
+    const { c, data } = withPantry(BURRITOS);
+    const note = (): string | null | undefined => c.state.value.toBuy.find((it) => it.name === 'Cumin')?.pantryNote;
+    const cumin = (): PantryItem => data.pantry.all().find((p) => p.id === 'p1')!;
+    expect(note()).toBeUndefined(); // full: at home
+    data.pantry.upsert([{ ...withLevel(cumin(), 'OUT'), usesSinceRestock: 0 }]);
+    expect(note()).toBe('From your pantry: out');
+    data.pantry.upsert([{ ...withLevel(cumin(), 'OUT'), usesSinceRestock: 2 }]);
+    expect(note()).toBe('Added by Coquina - are you out?');
+    expect(PantryDraw.guessedOut(cumin())).toBe(true);
+    // not something cooking drains, and a counted item: never a guess
+    expect(PantryDraw.guessedOut({ ...cumin(), name: 'Eggs', category: 'FRIDGE' })).toBe(false);
+    expect(PantryDraw.guessedOut(withCount(cumin(), 0))).toBe(false);
+  });
 
   test('clearing a store takes the at-home rows of a recipe that is done, and Undo brings them back', () => {
     const { c, data } = withPantry(BURRITOS);

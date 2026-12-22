@@ -18,7 +18,7 @@ import { PastedLines } from './pastedLines';
 import { AISLES, groceryItem, pantryItem, withCount, type AisleCategory, type GroceryItem, type PantryItem } from '../model/models';
 import type { UnitSystem } from '../model/units';
 import { IngredientParser } from '../parse/parsing';
-import { PantryMatcher } from '../pantry/draw';
+import { PantryDraw, PantryMatcher } from '../pantry/draw';
 import { SpiceStarter } from '../pantry/logic';
 import { PantryTidy } from '../tidy/pantryTidy';
 import { AisleCategorizer, GroceryLists, GroceryMerger, newId } from './merger';
@@ -373,7 +373,7 @@ export function atHomeLeftovers(items: readonly GroceryItem[], pantry: readonly 
   const goneSources = new Set(gone.flatMap((it) => it.sources));
   if (goneSources.size === 0) return [];
   const left = items.filter((it) => !goneIds.has(it.id));
-  const [toBuy, covered] = GroceryLists.skipPantry(left, pantry);
+  const [toBuy, covered] = GroceryLists.skipPantry(left, pantry, PantryDraw.guessedOut);
   const atHome = covered.filter((it) => it.store === null && !it.checked);
   const atHomeIds = new Set(atHome.map((it) => it.id));
   const stillWanted = new Set([...toBuy, ...covered.filter((it) => !atHomeIds.has(it.id))].flatMap((it) => it.sources));
@@ -464,7 +464,7 @@ export class GroceryController {
     if (this.disposed || items === null || pantry === null || system === null || store === null) return;
     const b = this.book;
     // What to buy and what the pantry covers. An item pushed to a store is wanted: the pantry never hides it.
-    const [toBuy0, skipped0] = GroceryLists.skipPantry(items, pantry);
+    const [toBuy0, skipped0] = GroceryLists.skipPantry(items, pantry, PantryDraw.guessedOut);
     const toBuy = [...toBuy0, ...skipped0.filter((it) => it.store !== null)];
     const skipped = skipped0.filter((it) => it.store === null);
     const row = (item: GroceryItem): GroceryRow => ({

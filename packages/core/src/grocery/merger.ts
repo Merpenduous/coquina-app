@@ -299,6 +299,9 @@ function combine(a: GroceryItem, b: GroceryItem): GroceryItem | null {
   return null;
 }
 
+/** The list's note on a spice the app's own draw-down emptied: a guess, so it asks (Todd 2026-12-22). */
+export const GUESSED_OUT_NOTE = 'Added by Coquina - are you out?';
+
 /** Everything of GroceryMerger beyond the merge key: list building, merging, pantry skips and text. */
 export const GroceryLists = {
   planSource: (planEntryId: string): string => `plan:${planEntryId}`,
@@ -346,8 +349,13 @@ export const GroceryLists = {
     return out;
   },
 
-  /** Splits into [toBuy, skipped]: skipped are what the pantry has at FULL, HALF or LOW; OUT items get a note. */
-  skipPantry(items: readonly GroceryItem[], pantry: readonly PantryItem[]): [GroceryItem[], GroceryItem[]] {
+  /**
+   * Splits into [toBuy, skipped]: skipped are what the pantry has at FULL, HALF or LOW; OUT items get a note.
+   * Todd (2026-12-22): "if you add a spice because we think someone ran out, put 'added by coquina - are you out?'":
+   * when [guessedOut] says the gauge was emptied by cooking (the app's estimate, PantryDraw.guessedOut) and not by the
+   * person, the note asks instead of telling. Passed in because pantry/draw.ts already imports this file.
+   */
+  skipPantry(items: readonly GroceryItem[], pantry: readonly PantryItem[], guessedOut: (it: PantryItem) => boolean = () => false): [GroceryItem[], GroceryItem[]] {
     const toBuy: GroceryItem[] = [];
     const skipped: GroceryItem[] = [];
     const index = new PantryIndex(pantry);
@@ -358,7 +366,7 @@ export const GroceryLists = {
       }
       const matches = index.matching(item.name);
       if (matches.some((it) => it.level !== 'OUT')) skipped.push(item);
-      else if (matches.length > 0) toBuy.push({ ...item, pantryNote: 'From your pantry: out' });
+      else if (matches.length > 0) toBuy.push({ ...item, pantryNote: matches.some(guessedOut) ? GUESSED_OUT_NOTE : 'From your pantry: out' });
       else toBuy.push(item);
     }
     return [toBuy, skipped];
