@@ -323,6 +323,13 @@ export const PantryDraw = {
     return out;
   },
 
+  /**
+   * Out by the app's estimate: a herb, spice, blend, basic or oil (what making a meal drains) with no bars left that
+   * has been cooked with since it was last full. Nothing records who emptied a gauge, so one the person tapped empty
+   * after cooking with it reads the same. A counted item (cans) is never a guess.
+   */
+  guessedOut: (it: PantryItem): boolean => it.level === 'OUT' && it.count === null && it.usesSinceRestock > 0 && PantryDraw.drains(it),
+
   /** Items used often since restock whose gauge still shows 2 or 3 bars, for the manual-gauge items. */
   probablyLow: (pantry: readonly PantryItem[]): PantryItem[] =>
     pantry.filter((it) => it.usesSinceRestock >= 3 && (it.level === 'FULL' || it.level === 'HALF') && !PantryDraw.drains(it)),
