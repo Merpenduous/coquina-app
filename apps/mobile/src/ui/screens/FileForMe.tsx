@@ -8,7 +8,7 @@ import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, View } from 
 import { Button } from '../components';
 import { Checkbox } from '../faces';
 import { GetActionsButton } from '../getActions';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Text } from '../typography';
 
 export function FileForMe({ data, ai, recipes, onClose }: { data: DataContainer; ai: AiGateway; recipes: readonly Recipe[]; onClose: () => void }) {
@@ -137,5 +137,5 @@ export function FileForMe({ data, ai, recipes, onClose }: { data: DataContainer;
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md },
-  bar: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, padding: space.md, borderTopWidth: StyleSheet.hairlineWidth },
+  bar: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, padding: space.md, paddingBottom: space.md + navBarInset, borderTopWidth: StyleSheet.hairlineWidth },
 });

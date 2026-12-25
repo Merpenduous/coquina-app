@@ -4,7 +4,7 @@
 // current family (Merpenduous/coquina firebase/functions/families.js). Here: each group the person is in, live, with
 // its own FamilyBox (the same box as the family's, named by the group's id), plus create / invite / leave / rename.
 // No plan, grocery list or meal wishes, no advanced-feature switches and no approval queue.
-import { FamilyException, FamilyOwners, FriendGroups, MutableStateFlow, type Family, type FamilyBox, type StateFlow } from '@coquina/core';
+import { EmailInviteText, FamilyException, FamilyOwners, FriendGroups, MutableStateFlow, type Family, type FamilyBox, type StateFlow } from '@coquina/core';
 import { getApp } from '@react-native-firebase/app';
 import { doc, getFirestore, onSnapshot, updateDoc } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from './callables';
@@ -142,6 +142,13 @@ export class FriendGroupsService {
     const d = await call('familyInvite', { familyId: id });
     if (typeof d['code'] !== 'string') throw new FamilyException(DIDNT_WORK);
     return { code: d['code'], expiresAt: typeof d['expiresAt'] === 'number' ? d['expiresAt'] : 0 };
+  }
+
+  /** An invite inside the invitee's app, by their email (only the group's owner; the server never says whether that
+   * email has an account). The same callable as a family's, naming this group. */
+  async inviteByEmail(id: string, email: string): Promise<void> {
+    if (!EmailInviteText.looksLikeEmail(email)) throw new FamilyException(EmailInviteText.BAD_EMAIL, 'invalid-argument');
+    await call('inviteByEmail', { family: true, familyId: id, email: email.trim() });
   }
 
   /** Leave yourself (no uid), or the person who started it removes [uid]. */

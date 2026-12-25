@@ -7,7 +7,7 @@ import { FakeAuthService } from '../../src/cloud/cloudFakes';
 import { DataContainer } from '../../src/data/dataContainer';
 import { FamilyTables } from '../../src/data/familyRoute';
 import { FakeFamilyRemote } from '../../src/family/fakeFamilyRemote';
-import { EmailInviteText, FAMILY_ENABLED, FamilyException, FamilyLinks, FamilySync, MealWishes, familyRecipe } from '../../src/family/family';
+import { EmailInviteText, FAMILY_ENABLED, FamilyException, FamilyLinks, FamilySync, MealWishes, familyInviteToFromDoc, familyRecipe } from '../../src/family/family';
 import { FamilyService } from '../../src/family/familyService';
 import { groceryItem, recipe } from '../../src/model/models';
 import { planEntry } from '../../src/model/plan';
@@ -224,6 +224,17 @@ test('an in-app family invite shows for the invitee; Join joins and clears it; N
   await family.dismissInvite(family.invites.value[0]!);
   await until(() => family.invites.value.length === 0, 'No thanks clears it');
   expect(remote.families.get('f2')!.members.map((m) => m.uid)).toEqual(['cat']);
+});
+
+// 2026-12-24: the website sends in-app invites to Friend Groups too; the app called them a family and welcomed you to one.
+test('an in-app invite to a friend group is told apart from a family one, and joining it answers the group', async () => {
+  const doc = { toUid: 'ann', familyId: 'g1', familyName: 'Life Together', fromName: 'Bob', code: 'ABCD2345' };
+  expect(familyInviteToFromDoc('ann_g1', { ...doc, kind: 'friends' })?.friends).toBe(true);
+  expect(familyInviteToFromDoc('ann_g1', doc)?.friends).toBe(false);
+  const group = { friends: true as const, familyId: 'g1', name: 'Life Together' };
+  remote.join = async () => group;
+  expect(await family.acceptInvite(familyInviteToFromDoc('ann_g1', { ...doc, kind: 'friends' })!)).toEqual(group);
+  expect(family.family.value).toBeNull();
 });
 
 test('inviting from the family: by person, and by email without saying whether the email has an account', async () => {

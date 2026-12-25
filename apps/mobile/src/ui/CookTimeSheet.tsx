@@ -11,7 +11,7 @@ import { MakeTime } from '@coquina/core';
 import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Button } from './components';
-import { radius, space, useTheme } from './theme';
+import { navBarInset, radius, space, useTheme } from './theme';
 import { Text, TextInput } from './typography';
 
 /** The minutes a cook's seconds show as (blank for no time). */
@@ -119,6 +119,6 @@ export function AverageSheet({ minutes, onSave, onCancel }: { minutes: number | 
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg },
+  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.lg + navBarInset },
   input: { width: 80, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, fontSize: 18, minHeight: 44 },
 });

@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../components';
 import { useObserved } from '../hooks';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Text, TextInput } from '../typography';
 
 const dateText = (ms: number): string => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   attempt: { borderRadius: radius.md, padding: space.md, gap: 4 },
   rowButtons: { flexDirection: 'row', gap: space.lg, marginTop: 4 },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, maxHeight: '90%' },
+  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.lg + navBarInset, maxHeight: '90%' },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, fontSize: 16, minHeight: 44 },
   pill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 },
 });

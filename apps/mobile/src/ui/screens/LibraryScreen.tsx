@@ -170,6 +170,7 @@ export function LibraryScreen({
 }) {
   const t = useTheme();
   const own = useObserved<Recipe[] | null>((cb) => data.recipes.observe(cb), null, [data]);
+  const advancedOn = useStateFlow(data.settings.advancedFeaturesEnabled);
   const groupBoxes = useStateFlow(groups?.boxes ?? ONLY_MY_BOX);
   // Who teaches each class (only the teacher adds to one; a Make owner changes who): redraws when that changes.
   useStateFlow(groups?.groups ?? NO_CLASSES);
@@ -564,8 +565,9 @@ export function LibraryScreen({
           </Pressable>
         )}
         {/* Tidy up works on the box showing (Todd, 2026-12-01: "tidy up doesn't seem to work in family/group"). Not on a
-            friend group's box yet. */}
-        {friend === null && (
+            friend group's box yet. A shared box has only the advanced tools, so with advanced features off it isn't offered
+            there (a tester, 2026-11-28: "When advanced features are turned off, don't show them in the app"). */}
+        {friend === null && (advancedOn || (!isFamily && !box.isGroup)) && (
         <Pressable
           onPress={() => onTidyUp(isFamily ? { kind: 'family' } : box.isGroup ? { kind: 'group', id: box.id, name: box.name } : undefined)}
           accessibilityRole="button"

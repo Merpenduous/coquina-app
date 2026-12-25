@@ -18,6 +18,7 @@ import {
   type FamilyInviteTo,
   type FamilyRecipe,
   type FamilyRemote,
+  type JoinedFriendGroup,
   type MealWish,
 } from './family';
 
@@ -136,7 +137,7 @@ export class FakeFamilyRemote implements FamilyRemote {
     if (f.members.some((m) => m.uid === toUid)) throw new FamilyException("They're already in the family.", 'already-exists');
     const code = InviteCodes.generate();
     this.invites.set(code, familyId);
-    this.invitesTo.set(`${toUid}_${familyId}`, { id: `${toUid}_${familyId}`, toUid, familyId, familyName: f.name, fromName: this.name, code });
+    this.invitesTo.set(`${toUid}_${familyId}`, { id: `${toUid}_${familyId}`, toUid, familyId, familyName: f.name, fromName: this.name, code, friends: false });
     this.changed();
   }
 
@@ -164,7 +165,7 @@ export class FakeFamilyRemote implements FamilyRemote {
     return familyInvite(code, 0, FamilyLinks.LINK_BASE + code);
   }
 
-  async join(code: string): Promise<string> {
+  async join(code: string): Promise<string | JoinedFriendGroup> {
     this.check();
     const c = InviteCodes.normalize(code);
     const fid = c === null ? undefined : this.invites.get(c);

@@ -130,6 +130,8 @@ export interface FamilyInviteTo {
   readonly familyName: string;
   readonly fromName: string;
   readonly code: string;
+  /** An invite to a Friend Group (the server's kind 'friends'), not to a family: it shares only a recipe box. */
+  readonly friends: boolean;
 }
 
 export function familyInviteToFromDoc(id: string, d: Readonly<Record<string, unknown>>): FamilyInviteTo | null {
@@ -144,6 +146,7 @@ export function familyInviteToFromDoc(id: string, d: Readonly<Record<string, unk
     familyName: typeof name === 'string' && name.length > 0 ? name : 'A family',
     fromName: typeof from === 'string' && from.length > 0 ? from : 'Someone',
     code,
+    friends: FriendGroups.isFriends(d),
   };
 }
 
