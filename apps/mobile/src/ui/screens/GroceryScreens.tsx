@@ -800,11 +800,6 @@ export function ListScreen({
         title="List"
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {state.loaded && !GroceryUi.isEmpty(state) && (
-              <Pressable onPress={() => clearAll(state.view)} accessibilityRole="button" accessibilityLabel="Clear all" style={{ padding: space.sm }}>
-                <Icon name="delete_sweep_rounded" size={26} color="#FFFFFF" />
-              </Pressable>
-            )}
             <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Text the list" style={{ padding: space.sm }}>
               <Icon name="ios_share_rounded" size={26} color="#FFFFFF" />
             </Pressable>
@@ -841,8 +836,26 @@ export function ListScreen({
       {state.loaded && (!onAll || !GroceryUi.isEmpty(state)) && (
         <CountLine
           text={StoreChoiceWords.leftToBuy(onAll ? state.onAll.length : state.storeRows.length)}
+          tight={!onAll}
           sort={onAll ? null : { short: storeSortLabel(state.sort), label: storeSortLabel(state.sort), onPress: () => setSortPick(true) }}
-        />
+        >
+          {/* Todd (2026-12-25): "a clear grocery list button". It was a sweep icon with no words in the title bar; now
+              a button that says what it does, beside the count it empties. Asks first, and Undo brings the list back. */}
+          {!GroceryUi.isEmpty(state) && !selecting && (
+            <Pressable
+              onPress={() => clearAll(state.view)}
+              accessibilityRole="button"
+              accessibilityLabel={onAll ? 'Clear list' : `Clear the ${state.view} list`}
+              hitSlop={8}
+              style={[styles.clearList, { borderColor: t.primary }]}
+            >
+              <Icon name="delete_sweep_rounded" size={18} color={t.primary} />
+              <Text style={{ color: t.primary, fontWeight: '700' }} numberOfLines={1}>
+                Clear list
+              </Text>
+            </Pressable>
+          )}
+        </CountLine>
       )}
       {/* Only the rows near the screen are built (rowList.tsx): a long list no longer lays out every item at once. */}
       {/* A new list (another store, or the other place's) starts at its top: kept by its key, a list scrolled far down
@@ -1786,6 +1799,7 @@ const styles = StyleSheet.create({
   pills: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.xs, alignItems: 'center' },
   tab: { borderRadius: 999, borderWidth: 1, paddingHorizontal: space.md, height: 40, justifyContent: 'center', maxWidth: 240 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
+  clearList: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 4 },
   snack: { position: 'absolute', left: space.lg, right: space.lg, bottom: 84, borderRadius: 12, flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48, elevation: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   fab: { position: 'absolute', right: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', elevation: 3 },
