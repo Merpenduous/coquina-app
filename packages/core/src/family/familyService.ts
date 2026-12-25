@@ -25,7 +25,6 @@ import {
   FamilyLinks,
   FamilyRecipes,
   FamilyWishIds,
-  FriendGroups,
   familyEquals,
   familySyncs,
   mealWish,
@@ -311,11 +310,12 @@ export class FamilyService {
     return this.remote.inviteByEmail(f.id, email.trim());
   }
 
-  /** Joins with the invite's code (the family then shows), then clears the invite. Returns the family's name. */
-  async acceptInvite(invite: FamilyInviteTo): Promise<string> {
-    const name = FriendGroups.nameOf(await this.join(invite.code));
+  /** Joins with the invite's code (the family then shows), then clears the invite. Returns the family's name, or the
+   * friend group joined. */
+  async acceptInvite(invite: FamilyInviteTo): Promise<string | JoinedFriendGroup> {
+    const joined = await this.join(invite.code);
     await this.remote.dismissInvite(invite.id).catch(() => {});
-    return name;
+    return joined;
   }
 
   async dismissInvite(invite: FamilyInviteTo): Promise<void> {

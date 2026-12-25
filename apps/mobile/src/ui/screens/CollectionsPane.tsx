@@ -11,7 +11,7 @@ import { Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 
 import { Button, Chip, Empty, RecipeTile } from '../components';
 import { Checkbox } from '../faces';
 import { Icon } from '../icons';
-import { radius, space, useTheme } from '../theme';
+import { navBarInset, radius, space, useTheme } from '../theme';
 import { Text, TextInput } from '../typography';
 
 type Picking = { readonly path: string } | null;
@@ -261,5 +261,5 @@ const styles = StyleSheet.create({
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: space.lg },
   card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
   input: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, fontSize: 16 },
-  pickerBar: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, padding: space.md, borderTopWidth: StyleSheet.hairlineWidth },
+  pickerBar: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.md, padding: space.md, paddingBottom: space.md + navBarInset, borderTopWidth: StyleSheet.hairlineWidth },
 });

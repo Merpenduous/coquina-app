@@ -25,6 +25,7 @@ import {
   EmailInviteText,
   FamilyException,
   type FamilyInviteTo,
+  type JoinedFriendGroup,
   type AccountAgreements,
   type Family,
   type FamilyService,
@@ -132,6 +133,7 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
   const g = list.find((x) => x.id === groupId) ?? null;
   const [message, setMessage] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cookbook, setCookbook] = useState(false);
@@ -197,6 +199,21 @@ export function FriendGroupScreen({ friendGroups, auth, groupId, onBack, onOpenB
           onPress={() => void run(async () => setCode((await friendGroups.invite(g.id)).code))}
         />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Anyone in the group can invite. Joining never takes anyone out of their family.</Text>
+        {/* A tester (2026-11-28): "Friend invite should come through the app". The family and Cooking Class screens and the
+            website had it; the owner only, as there (the server refuses anyone else). */}
+        {iStarted && (
+          <View style={{ gap: space.sm }}>
+            <Field label="Their email" value={email} onChange={setEmail} placeholder="name@example.com" />
+            <Button
+              label="Invite in the app"
+              kind="outlined"
+              onPress={() => {
+                const to = email.trim();
+                void run(() => friendGroups.inviteByEmail(g.id, to), EmailInviteText.sent(to), () => setEmail(''));
+              }}
+            />
+          </View>
+        )}
 
         <Text style={[styles.h2, { color: t.onSurface }]}>Members ({g.family.members.length})</Text>
         {/* Todd (2026-12-02): the recipes each member added, in one column every member lines up in. */}
@@ -401,14 +418,18 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
               familyInvites.map((i) => (
                 <View key={i.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.outlineVariant }]}>
                   <Text style={{ color: t.onSurface, fontWeight: '600' }}>
-                    {i.fromName} invited you to their family, {i.familyName}
+                    {i.fromName} invited you to their {i.friends ? 'friend group' : 'family'}, {i.familyName}
                   </Text>
-                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>A family shares one meal plan and one grocery list. You keep your own recipes.</Text>
+                  <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
+                    {i.friends
+                      ? 'A friend group shares one recipe box. Your meal plan, grocery list and family stay as they are.'
+                      : 'A family shares one meal plan and one grocery list. You keep your own recipes.'}
+                  </Text>
                   <View style={styles.row}>
                     <Button
                       label="Join"
                       onPress={() => {
-                        let joined: string | null = null;
+                        let joined: string | JoinedFriendGroup | null = null;
                         void act(
                           async () => {
                             try {
@@ -418,7 +439,11 @@ export function GroupsTab({ groups, auth, onOpen, onOpenBox, onSetStartupBox, on
                               return GroupResults.failed(e instanceof FamilyException ? e.message : "That didn't work. Try again.");
                             }
                           },
-                          (r) => r.kind === 'Ok' && joined !== null && welcomeFamily(joined),
+                          (r) => {
+                            if (r.kind !== 'Ok' || joined === null) return;
+                            if (typeof joined === 'string') welcomeFamily(joined);
+                            else welcomeFriends(joined.familyId, joined.name);
+                          },
                         );
                       }}
                     />
