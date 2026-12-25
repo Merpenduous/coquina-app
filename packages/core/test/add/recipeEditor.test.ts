@@ -1,7 +1,7 @@
 // The add / edit rules (coquina_flutter features/add: drafts.dart, add_controllers.dart): paste and type become a
 // recipe, the check screen's save keeps what an edit should, and unchanged lines keep their parsed form.
 import { expect, test } from 'vitest';
-import { checkedRecipe, checkFieldsOf, digitsOnly, draftToRecipe, intOrNull, lineItems, rebuildIngredients, splitPaste, typedToRecipe, writtenToRecipe } from '../../src/add/recipeEditor';
+import { checkedRecipe, checkFieldsOf, digitsOnly, draftToRecipe, intOrNull, isNameOnly, lineItems, memoryToRecipe, missingContent, rebuildIngredients, splitPaste, typedToRecipe, writtenToRecipe } from '../../src/add/recipeEditor';
 import { copyRecipe, recipe } from '../../src/model/models';
 import { step } from '../../src/model/units';
 import { IngredientParser } from '../../src/parse/parsing';
@@ -15,6 +15,24 @@ test('paste it all splits the text; blank text is an error, not a recipe', () =>
   expect('recipe' in r && r.recipe.ingredients.map((i) => i.name)).toEqual(['flour', 'butter', 'eggs']);
   expect('recipe' in r && r.recipe.steps.length).toBe(2);
   expect('error' in splitPaste('   ')).toBe(true);
+});
+
+test('meals from memory: the name alone is the recipe; blank is nothing', () => {
+  const r = memoryToRecipe("  Grandma's   meatloaf ")!;
+  expect(r.title).toBe("Grandma's meatloaf");
+  expect(r.ingredients).toEqual([]);
+  expect(r.steps).toEqual([]);
+  expect(isNameOnly(r)).toBe(true);
+  expect(memoryToRecipe('  \n ')).toBeNull();
+});
+
+test('the check screen: a meal from memory can be edited and stay a name; anything else needs an ingredient or a step', () => {
+  const memory = copyRecipe(memoryToRecipe('Meatloaf')!, { id: 'm' });
+  expect(missingContent(memory, { ...checkFieldsOf(memory), title: 'Turkey meatloaf' }, 'm')).toBe(false);
+  expect(missingContent(memory, checkFieldsOf(memory), null)).toBe(true); // a new recipe (Write my own) still does
+  const full = draftToRecipe({ title: 'Bars', description: '', servings: null, yieldText: null, prepMinutes: null, cookMinutes: null, totalMinutes: null, ingredients: ['1 egg'], steps: [] });
+  expect(missingContent(full, { ...checkFieldsOf(full), ingredients: '' }, 'f')).toBe(true); // emptied by the edit
+  expect(missingContent(full, checkFieldsOf(full), 'f')).toBe(false);
 });
 
 test('write my own: one box, a whole recipe or a title alone; blank is a message', () => {

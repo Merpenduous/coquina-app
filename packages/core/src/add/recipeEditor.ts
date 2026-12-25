@@ -81,6 +81,20 @@ export function writtenToRecipe(text: string): { recipe: Recipe } | { error: str
   }
 }
 
+/** "Meals from memory" (Todd, 2026-12-24): a meal you know by heart, saved by its name alone. Null without a name. */
+export function memoryToRecipe(name: string): Recipe | null {
+  const title = kotlinTrim(name).replace(/\s+/g, ' ');
+  return title === '' ? null : recipe('', title);
+}
+
+/** A recipe that is only a name (a meal from memory): nothing to shop for or cook from yet. */
+export const isNameOnly = (r: Recipe): boolean => r.ingredients.length === 0 && r.steps.length === 0;
+
+/** The check screen's save needs an ingredient or a step, except when editing a recipe that never had any (a meal from
+ * memory can be renamed, or given a photo or a note, and stay just a name). */
+export const missingContent = (base: Recipe, f: CheckFields, editingId: string | null): boolean =>
+  lineItems(f.ingredients).length === 0 && lineItems(f.optional ?? '').length === 0 && lineItems(f.steps).length === 0 && !(editingId !== null && isNameOnly(base));
+
 export interface TypedRecipe {
   readonly title: string;
   readonly serves: string;
