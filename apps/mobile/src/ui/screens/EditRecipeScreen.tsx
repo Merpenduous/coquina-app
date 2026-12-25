@@ -1,4 +1,5 @@
-// Add a recipe (from the web, a photo, a file, or "Write my own": one box, typed or pasted) and the check screen they lead to, which
+// Add a recipe (from the web, a photo, a file, "Write my own": one box, typed or pasted, or "Meals from memory": the
+// name alone, saved at once) and the check screen they lead to, which
 // is also Edit (Flutter features/add import_link_screen.dart, write_own_screen.dart and check_screen.dart). The rules
 // are the core's recipeEditor and importer.
 import {
@@ -13,6 +14,8 @@ import {
   IMPORT_ERROR_MESSAGES,
   importExtras,
   lineItems,
+  memoryToRecipe,
+  missingContent,
   writtenToRecipe,
   WRITE_OWN_HINT,
   ImportDestinations,
@@ -41,7 +44,7 @@ import { BrowserScreen } from './BrowserScreen';
 import { DestinationRow, useImportDestination, type DestinationPick, type ImportTo } from '../importDestination';
 import type { SharedFile } from '../../../modules/coquina-intake';
 
-type Start = 'choose' | 'link' | 'browse' | 'own' | 'file' | 'snap';
+type Start = 'choose' | 'link' | 'browse' | 'own' | 'memory' | 'file' | 'snap';
 
 const PART_WORDS: Record<RecipePart, string> = {
   TITLE: 'title',
@@ -186,6 +189,7 @@ export function EditRecipeScreen({
   if (start === 'snap')
     return <SnapScreen data={data} ai={ai ?? null} mode="cookbook" onBack={up} onDraft={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'own') return <WriteOwn onClose={up} onNext={(recipe) => setBase({ recipe, note: null })} />;
+  if (start === 'memory') return <FromMemory data={data} dest={dest} onClose={up} onDone={onDone} />;
   return <Choose data={data} ai={ai ?? null} dest={dest} onClose={() => onDone(null)} onPick={setStart} />;
 }
 
@@ -205,6 +209,8 @@ function Choose({ data, ai, dest, onClose, onPick }: { data: DataContainer; ai: 
         <AddOption label="From the web" note="Search for a recipe, or paste a link" onPress={() => onPick('link')} />
         <AddOption label="From a photo" note={snapOn ? 'A cookbook page or a handwritten card; keeps the photo' : 'A cookbook page, read on your phone; keeps the photo'} onPress={() => onPick('snap')} />
         <AddOption label="Write my own" note="Type it or paste it in one box" onPress={() => onPick('own')} />
+        {/* Todd (2026-12-24): "type the name of the recipe and don't do ingredients or anything". */}
+        <AddOption label="Meals from memory" note="Just the name, for a meal you know by heart" onPress={() => onPick('memory')} />
         <AddOption label="Import from another app" note="Any file with recipes in it: Coquina works out what is inside" onPress={() => onPick('file')} />
       </View>
     </View>
@@ -433,6 +439,93 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   );
 }
 
+/** Todd (2026-12-02): a new recipe goes on to the box the Recipes tab shows (family, Friend Group or Cooking Class), by
+ * that box's own path; it is safe in My box until the box has it. */
+function sendOn(savedId: string, dest: DestinationPick, setSaving: (on: boolean) => void, onDone: (savedId: string | null, said?: string) => void): void {
+  if (dest.target.kind === 'me') return onDone(savedId);
+  setSaving(true);
+  void dest.deliver([savedId]).then((d: ImportDelivery) => {
+    setSaving(false);
+    // Opened after saving only when it is still (only) in My box: not once it is in the shared box, nor for a Cooking
+    // Class share (as the group's "Add a recipe and share it here" always did).
+    onDone(d.inMyBox.includes(savedId) && dest.target.kind !== 'class' ? savedId : null, d.text);
+  });
+}
+
+// Meals from memory (Todd, 2026-12-24): the name and nothing else. No check screen; Save puts it in the box, and Edit
+// adds ingredients or steps later if they are ever wanted.
+function FromMemory({ data, dest, onClose, onDone }: { data: DataContainer; dest: DestinationPick; onClose: () => void; onDone: (savedId: string | null, said?: string) => void }) {
+  const t = useTheme();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** The recipe this name looks like, once Save found one; the next Save goes ahead. */
+  const [like, setLike] = useState<string | null>(null);
+  const dirty = name.trim() !== '';
+  const confirmDiscard = (then: () => void): void =>
+    Alert.alert('Discard this meal?', 'It is not saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: then },
+    ]);
+  const close = (): void => {
+    if (saving) return;
+    if (dirty) confirmDiscard(onClose);
+    else onClose();
+  };
+  useLeaveGuard(dirty && !saving ? confirmDiscard : null);
+
+  const save = (): void => {
+    if (saving) return;
+    const r = memoryToRecipe(name);
+    if (r === null) return setError('Type the name of the meal.');
+    if (like === null) {
+      const found = DuplicateChecker.find(r, data.recipes.all());
+      if (found !== null) return setLike(found.existing.title);
+    }
+    let savedId: string;
+    try {
+      savedId = data.recipes.save(r).id;
+    } catch {
+      return setError("Couldn't save that. Try again.");
+    }
+    sendOn(savedId, dest, setSaving, onDone);
+  };
+
+  return (
+    <View style={[styles.fill, { backgroundColor: t.background }]}>
+      <BackBar title="Meals from memory" onBack={close} />
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <DestinationRow pick={dest} verb="Saving to" />
+        <TextInput
+          value={name}
+          onChangeText={(s) => {
+            setName(s);
+            setError(null);
+            setLike(null);
+          }}
+          editable={!saving}
+          autoFocus
+          autoCapitalize="words"
+          placeholder="Grandma's meatloaf"
+          placeholderTextColor={t.onSurfaceVariant}
+          returnKeyType="done"
+          onSubmitEditing={save}
+          accessibilityLabel="Name of the meal"
+          style={[styles.input, { color: t.onSurface, borderColor: error !== null ? t.error : t.outlineVariant, backgroundColor: t.surface }]}
+        />
+        {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
+        {like !== null && (
+          <View style={[styles.note, { backgroundColor: t.tertiaryContainer }]} accessibilityLiveRegion="polite">
+            <Text style={{ color: t.onSurface }}>This looks like “{like}”. Save it anyway?</Text>
+          </View>
+        )}
+        <Button label={saving ? `Sending to ${ImportDestinations.label(dest.target)}…` : like !== null ? 'Save anyway' : ImportDestinations.saveLabel(dest.target)} onPress={save} />
+        <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Only the name is needed. You can add ingredients and steps later with Edit.</Text>
+      </ScrollView>
+    </View>
+  );
+}
+
 function Check({
   data,
   base,
@@ -511,7 +604,7 @@ function Check({
     const typed = tag.trim();
     const ff = typed !== '' && !f.tags.some((x) => x.toLowerCase() === typed.toLowerCase()) ? { ...f, tags: [...f.tags, typed] } : f;
     if (f.title.trim() === '') return setError('Give it a title.');
-    if (lineItems(f.ingredients).length === 0 && lineItems(f.optional ?? '').length === 0 && lineItems(f.steps).length === 0) return setError('Add an ingredient or a step.');
+    if (missingContent(base, f, editingId)) return setError('Add an ingredient or a step.');
     if (family !== undefined) {
       if (saving) return;
       setSaving(true);
@@ -536,16 +629,8 @@ function Check({
     } catch {
       return setError("Couldn't save that. Try again.");
     }
-    // Todd (2026-12-02): a new recipe goes on to the box the Recipes tab shows (family, Friend Group or Cooking
-    // Class), by that box's own path; it is safe in My box until the box has it.
-    if (dest === undefined || editingId !== null || dest.target.kind === 'me') return onDone(savedId);
-    setSaving(true);
-    void dest.deliver([savedId]).then((d: ImportDelivery) => {
-      setSaving(false);
-      // Opened after saving only when it is still (only) in My box: not once it is in the shared box, nor for a Cooking
-      // Class share (as the group's "Add a recipe and share it here" always did).
-      onDone(d.inMyBox.includes(savedId) && dest.target.kind !== 'class' ? savedId : null, d.text);
-    });
+    if (dest === undefined || editingId !== null) return onDone(savedId);
+    sendOn(savedId, dest, setSaving, onDone);
   };
   const newHere = dest !== undefined && editingId === null && family === undefined;
   const saveLabel = saving ? (family !== undefined ? 'Saving…' : `Sending to ${dest === undefined ? 'the box' : ImportDestinations.label(dest.target)}…`) : family !== undefined ? 'Save to the family box' : editingId === null ? ImportDestinations.saveLabel(dest?.target ?? ImportDestinations.ME) : 'Save changes';

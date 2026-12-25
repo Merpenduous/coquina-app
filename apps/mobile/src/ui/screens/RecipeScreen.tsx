@@ -3,7 +3,7 @@
 import { copyRecipe, Mealtime, displayFull, effectiveTotalMinutes, FunctionsAiGateway, IngredientFormatter, MakeTime, SamplePhotos, SharedMarkKeys, type DataContainer, type PersonalMarks, type Recipe, type RecipeAi, type Safety, type Step, AdaptLogic, AdvancedFeatures, RecipeKeeperMapper, SimplifiedBy, strengthShort } from '@coquina/core';
 import { ReportAnswerButton } from '../safetyUi';
 import { GetActionsButton } from '../getActions';
-import { photoSizeForUse, SimplifyPrep } from '@coquina/core';
+import { isNameOnly, photoSizeForUse, SimplifyPrep } from '@coquina/core';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Switch } from '../brandSwitch';
@@ -186,7 +186,9 @@ export function RecipeScreen({
   const adaptOff = advancedOff.has('adapt');
   // Experience > Advanced features > "Simplify and standardize" off hides Simplify and Standardize here, as Adapt's own
   // switch hides Adapt; saved simplified steps can still be shown, as with Advanced features off.
-  const simplifyOn = advanced && !advancedOff.has('simplify') && !loading;
+  // A meal from memory (2026-12-24) is a name with nothing under it: no empty headings, and nothing to simplify.
+  const nameOnly = recipe !== null && isNameOnly(recipe) && !loading;
+  const simplifyOn = advanced && !advancedOff.has('simplify') && !loading && !nameOnly;
   const [servings, setServings] = useState<number | null>(null);
   // The recipe page's photo: the medium thumbnail (768 px) when it is downloaded, not the original (2026-12-02).
   const heroSrc = useRecipePhoto(recipe ?? NO_PHOTO, photoSizeForUse('page'));
@@ -533,9 +535,13 @@ export function RecipeScreen({
           {/* Bug hunt 2026-12-02: on the right of the heading the stepper often sat under the + and Cook buttons (bottom
               right), so More servings, Standardize and the Simplify switch needed a scroll first. They are on the left
               now, and the whole Simplify card is its switch. */}
-          <View style={styles.sectionHead}>
-            <Text style={[styles.h2, { color: t.onSurface }]}>INGREDIENTS</Text>
-          </View>
+          {nameOnly ? (
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 15 }}>Just the name for now. Use Edit to add ingredients or steps.</Text>
+          ) : (
+            <View style={styles.sectionHead}>
+              <Text style={[styles.h2, { color: t.onSurface }]}>INGREDIENTS</Text>
+            </View>
+          )}
           {base !== null && shownServings !== null && (
               <View style={styles.stepper}>
                 <Pressable onPress={() => setServings(Math.max(1, shownServings - 1))} accessibilityRole="button" accessibilityLabel="Fewer servings" style={[styles.round, { borderColor: t.onSurface }]}>
@@ -627,7 +633,7 @@ export function RecipeScreen({
             );
           })()}
 
-          {!loading && <View style={styles.sectionHead}>
+          {!loading && !nameOnly && <View style={styles.sectionHead}>
             <Text style={[styles.h2, { color: t.onSurface }]}>STEPS</Text>
             {!simplifyOn && recipe.simplifiedSteps !== null && (
               <Pressable onPress={() => setSimplified(!simplified)} accessibilityRole="switch" accessibilityState={{ checked: simplified }}>
