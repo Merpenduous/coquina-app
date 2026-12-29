@@ -4,7 +4,7 @@
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
 // Todd (2026-12-29): the first page is "Gather your ingredients", and it counts as Step 1 (core cooking/cookPages.ts).
-import { CookPages, ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+import { CookClock, type CookClockState, type PageFacts, CookPages, ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { toast } from '../toast';
@@ -14,7 +14,7 @@ import { dropPickedPhoto, pickCookPhoto } from '../../data/recipePhotoFiles';
 import { canOpenExactAlarmSettings, notificationPermission, rateLater, timers as timerManager } from '../../services/notifications';
 import { ExactAlarmExplainer } from '../ExactAlarmExplainer';
 import { naturalVoiceNow } from '../../services/cloud';
-import { BackBar, Button } from '../components';
+import { BackBar, Button, Chip } from '../components';
 import { HandsFreeButton, useHandsFree } from '../handsFree';
 import { useStateFlow } from '../hooks';
 import { useImmersive } from '../shellBar';
@@ -89,7 +89,6 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     // finished: "Finish without saving" (the recipe page then offers Edit recipe), not Back.
     onDone(false, undefined, finished);
   };
-  const [madeItAt, setMadeItAt] = useState<number | null>(null);
   const timers = useStateFlow(timerManager.timers);
   const pending = useStateFlow(timerManager.pending);
   const [now, setNow] = useState(Date.now());
@@ -100,8 +99,58 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   const [explainExact, setExplainExact] = useState(false);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [started] = useState(Date.now());
+  // Todd (2026-12-29): each page is timed on its own (core cooking/cookClock.ts), so a last step left open while
+  // dinner was plated and eaten can count as what it should have taken. Wall-clock stamps: nothing ticks, so the
+  // phone sleeping or the app in the background loses nothing.
+  const clock = useRef<CookClockState>(CookClock.start(page, started));
+  /** The stopped clock, once "You made it!" first shows. */
+  const [timed, setTimed] = useState<CookClockState | null>(null);
+  /** Timers started here in this cook: the recipe step each was started on, and its longest length (time added). */
+  const myTimers = useRef(new Map<string, { step: number; seconds: number }>());
+  /** The answer to "Count it as": minutes picked or typed; null keeps the best guess. */
+  const [countAs, setCountAs] = useState<number | null>(null);
+  const [countTyped, setCountTyped] = useState('');
+  useEffect(() => {
+    for (const it of timers) {
+      const mine = myTimers.current.get(it.id);
+      if (mine !== undefined && it.totalSeconds > mine.seconds) myTimers.current.set(it.id, { ...mine, seconds: it.totalSeconds });
+    }
+  }, [timers]);
+  useEffect(() => {
+    if (clock.current.at === null) return;
+    const at = Date.now();
+    if (CookPages.isMadeIt(pages, page)) {
+      clock.current = CookClock.stop(clock.current, at);
+      setTimed(clock.current);
+    } else clock.current = CookClock.move(clock.current, page, at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
+  const estimate = useMemo(() => {
+    if (timed === null) return null;
+    const at = Date.now();
+    const facts: PageFacts[] = [];
+    for (let p = 0; p < pages.pages; p++) {
+      const i = CookPages.stepOf(pages, p);
+      if (i === null) {
+        facts.push({ page: p, writtenSeconds: 0, timerSeconds: 0, timerRunning: false, allowanceSeconds: CookClock.gatherAllowance(gatherCount) });
+        continue;
+      }
+      const text = steps[i]?.text ?? '';
+      const mine = [...myTimers.current].filter(([, v]) => v.step === i);
+      facts.push({
+        page: p,
+        writtenSeconds: TimerDetector.find(text).reduce((n, f) => n + f.seconds, 0),
+        timerSeconds: mine.reduce((n, [, v]) => n + v.seconds, 0),
+        timerRunning: mine.some(([id]) => timerManager.timers.value.some((it) => it.id === id && !KitchenTimers.isFinished(it, at))),
+        allowanceSeconds: CookClock.stepAllowance(text),
+      });
+    }
+    return CookClock.estimate(timed, facts);
+    // Worked out once, when the cook stops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timed]);
   /** This cook's seconds once "You made it!" shows, when it counts toward the average (MakeTime's limits). */
-  const thisCook = madeItAt === null ? null : MakeTime.secondsBetween(started, madeItAt);
+  const thisCook = estimate === null ? null : CookClock.total(estimate, countAs);
   const step = index === null ? undefined : steps[index];
 
   const inline = useMemo(
@@ -143,6 +192,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     const result = timerManager.start(f.label, f.seconds, { pendingKey: key, stepNumber: CookPages.timerStepNumber(pages, index) });
     // Left running when Cook mode closes: the recipe page and the tab bar show it (ui/cookingNow.ts, TimerChip).
     if (together === undefined) cookingNow.value = { recipeId: recipe.id, title: recipe.title, step: index, own: data.recipes.get(recipe.id) !== null, box };
+    if (!myTimers.current.has(result.timer.id)) myTimers.current.set(result.timer.id, { step: index, seconds: result.timer.totalSeconds });
     setHighlight(result.timer.id);
     setTimeout(() => setHighlight((h) => (h === result.timer.id ? null : h)), 2500);
     if (result.alreadyRunning) toast(`Your ${kotlinLowercase(result.timer.label)} timer is already running`, false);
@@ -168,7 +218,6 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
 
   const onMadeIt = CookPages.isMadeIt(pages, page);
   const toMadeIt = (): void => {
-    setMadeItAt((at) => at ?? Date.now());
     setPage(pages.pages);
   };
 
@@ -201,7 +250,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     if (saving || photoBusy) return;
     setSaving(true);
     const trimmed = note.trim();
-    const makeSeconds = MakeTime.secondsBetween(started, madeItAt ?? Date.now());
+    const makeSeconds = thisCook;
     // Its id and time go back to the recipe page, whose after-cook sheet can fix the time (Todd, 2026-12-06).
     const cook = { id: data.recipes.logCook({ id: cookId, recipeId: recipe.id, cookedAt: data.clock(), rating: null, note: trimmed === '' ? null : trimmed, photo }, { ease, makeSeconds }), seconds: makeSeconds };
     rateLater.ask(recipe); // the stars are asked for half an hour on, once it has been eaten
@@ -268,6 +317,38 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
             <Text style={{ color: t.onSurfaceVariant, fontSize: 13, textAlign: 'center' }}>
               This time: {MakeTime.format(Math.max(1, Math.round(thisCook / 60)))}. It goes into your average time, and you can change it after Save.
             </Text>
+          )}
+          {/* Asked once, here, about the page that ran longest past what it needed; left alone, the best guess stands. */}
+          {estimate !== null && estimate.ask !== null && (
+            <View style={{ gap: space.xs, alignItems: 'center' }}>
+              <Text style={{ color: t.onSurface, fontSize: 14, textAlign: 'center' }}>{CookClock.question(estimate.ask, CookPages.number(estimate.ask.page))}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: space.sm }}>
+                {estimate.ask.options.map((m) => (
+                  <Chip
+                    key={m}
+                    label={CookClock.optionLabel(estimate.ask!, m)}
+                    selected={countTyped === '' && (countAs ?? estimate.ask!.pick) === m}
+                    onPress={() => {
+                      setCountTyped('');
+                      setCountAs(m);
+                    }}
+                  />
+                ))}
+                <TextInput
+                  value={countTyped}
+                  onChangeText={(s) => {
+                    const digits = s.replace(/\D/g, '').slice(0, 3);
+                    setCountTyped(digits);
+                    setCountAs(digits === '' ? null : CookClock.clampAnswer(estimate.ask!, Number(digits)));
+                  }}
+                  keyboardType="number-pad"
+                  placeholder="min"
+                  placeholderTextColor={t.onSurfaceVariant}
+                  accessibilityLabel="Or type the minutes to count"
+                  style={{ color: t.onSurface, borderColor: t.outline, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: 4, minWidth: 64, textAlign: 'center' }}
+                />
+              </View>
+            </View>
           )}
           <TextInput
             value={note}
