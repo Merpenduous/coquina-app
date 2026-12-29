@@ -13,6 +13,7 @@ import {
   DuplicateChecker,
   IMPORT_ERROR_MESSAGES,
   importExtras,
+  importPost,
   lineItems,
   memoryToRecipe,
   missingContent,
@@ -20,6 +21,8 @@ import {
   WRITE_OWN_HINT,
   ImportDestinations,
   searchOrLink,
+  SocialPosts,
+  copyRecipe,
   WebRecipeImporter,
   type AiGate,
   type CheckFields,
@@ -27,6 +30,8 @@ import {
   type DataContainer,
   type ImportError,
   type ImportDelivery,
+  type PostOutcome,
+  type SocialSite,
   type Recipe,
   type RecipePart,
 } from '@coquina/core';
@@ -70,6 +75,7 @@ export function EditRecipeScreen({
   editingId,
   onDone,
   initialUrl,
+  initialCaption = null,
   initialFile,
   ai,
   importTo = null,
@@ -86,6 +92,8 @@ export function EditRecipeScreen({
   onDone: (savedId: string | null, said?: string) => void;
   /** A link shared into the app: opens straight on Import with it filled in. */
   initialUrl?: string | null;
+  /** The words shared along with a Facebook, TikTok or Instagram link: the post's caption. */
+  initialCaption?: string | null;
   /** A file shared or opened with Coquina: opens straight on Import from a file. */
   initialFile?: SharedFile | null;
   /** Advanced features (Snap's handwritten card); null signed out or without the cloud. */
@@ -96,6 +104,8 @@ export function EditRecipeScreen({
   // Read once (the screen is keyed by the id), not on every keystroke: each read is a query and a JSON decode.
   const [editing] = useState(() => (editingId === null ? null : data.recipes.get(editingId)));
   const [base, setBase] = useState<{ recipe: Recipe; note: string | null } | null>(editing === null ? null : { recipe: editing, note: null });
+  /** "Paste the caption": the post a pasted caption belongs to, kept as the recipe's source. */
+  const [captionOf, setCaptionOf] = useState<PostSource | null>(null);
   const [start, setStartNow] = useState<Start>(initialFile ? 'file' : initialUrl ? 'link' : 'choose');
   // The add steps taken, so each one's back arrow (and Android's Back) goes up one step (Search for recipes -> Add a
   // recipe), not out of the whole add flow (bug hunt 2026-12-02). The step it opened on is the top.
@@ -176,9 +186,18 @@ export function EditRecipeScreen({
       <ImportLink
         key={handed === null ? 'link' : `link-${handed.n}`}
         initialUrl={handed?.url ?? initialUrl ?? ''}
+        initialCaption={handed === null ? initialCaption : null}
         dest={dest}
         onClose={up}
-        onWriteOwn={() => setStart('own')}
+        onWriteOwn={() => {
+          setCaptionOf(null);
+          setStart('own');
+        }}
+        onPasteCaption={(post) => {
+          setCaptionOf(post);
+          setStart('own');
+        }}
+        onSnap={() => setStart('snap')}
         onNext={(recipe, note) => setBase({ recipe, note })}
         onBrowse={(typed) => {
           setBrowseUrl(typed);
@@ -189,7 +208,7 @@ export function EditRecipeScreen({
   if (start === 'file') return <ImportFileScreen data={data} onClose={up} shared={initialFile ?? null} ai={ai} dest={dest} />;
   if (start === 'snap')
     return <SnapScreen data={data} ai={ai ?? null} mode="cookbook" onBack={up} onDraft={(recipe) => setBase({ recipe, note: null })} />;
-  if (start === 'own') return <WriteOwn onClose={up} onNext={(recipe) => setBase({ recipe, note: null })} />;
+  if (start === 'own') return <WriteOwn source={captionOf} onClose={up} onNext={(recipe) => setBase({ recipe, note: null })} />;
   if (start === 'memory') return <FromMemory data={data} dest={dest} onClose={up} onDone={onDone} />;
   return <Choose data={data} ai={ai ?? null} dest={dest} onClose={() => onDone(null)} onPick={setStart} />;
 }
@@ -230,22 +249,37 @@ function AddOption({ label, note, onPress }: { label: string; note: string; onPr
 
 const importer = new WebRecipeImporter();
 
+/** A Facebook, TikTok or Instagram post a recipe came from. */
+interface PostSource {
+  readonly url: string;
+  readonly site: SocialSite;
+}
+
 // Search for recipes (Todd 2026-12-05; was "Import a recipe"): what the person types is searched for on Google in the
 // phone's own browser ("waffles" -> "waffles recipes"), and the recipe page they find comes back through Share ->
 // Coquina, which opens this screen on that link and reads it straight away. A link typed or pasted here is imported as
 // before, and Browse still opens Coquina's own recipe-site browser.
 function ImportLink({
   initialUrl,
+  initialCaption,
   dest,
   onClose,
   onWriteOwn,
+  onPasteCaption,
+  onSnap,
   onNext,
   onBrowse,
 }: {
   initialUrl: string;
+  /** The caption shared along with a post's link, when the other app handed one over. */
+  initialCaption: string | null;
   dest: DestinationPick;
   onClose: () => void;
   onWriteOwn: () => void;
+  /** A post with no recipe we could read: paste its caption, keeping the post as the source. */
+  onPasteCaption: (post: PostSource) => void;
+  /** The recipe is only on screen in the video: a screenshot through the photo import. */
+  onSnap: () => void;
   onNext: (r: Recipe, note: string | null) => void;
   /** Todd's change (1.0.17): open the in-app browser (its only way in), on the link typed here if there is one. */
   onBrowse: (typed: string | null) => void;
@@ -254,17 +288,32 @@ function ImportLink({
   const [url, setUrl] = useState(initialUrl);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<ImportError | null>(null);
+  /** A Facebook, TikTok or Instagram post that needs a choice or gave no recipe (Todd 2026-12-29). */
+  const [post, setPost] = useState<{ out: PostOutcome; from: PostSource } | null>(null);
   /** The words last searched for: the steps for coming back with a recipe show under the box. */
   const [searched, setSearched] = useState<string | null>(null);
   const [noBrowser, setNoBrowser] = useState(false);
   const run = useRef(0);
   const what = searchOrLink(url);
 
-  const importLink = async (link: string): Promise<void> => {
+  const takeCaption = (out: PostOutcome & { kind: 'recipe' }): void =>
+    onNext(draftToRecipe(out.recipe.draft, { sourceUrl: out.recipe.sourceUrl, sourceName: out.recipe.sourceName }), out.note);
+  const importLink = async (link: string, caption: string | null = null): Promise<void> => {
     const mine = ++run.current;
     setLoading(true);
     setFailed(null);
+    setPost(null);
     try {
+      // A post is not a recipe page: its caption is read (from the share, or from the site where it shows one to
+      // anyone), and only what the caption wrote becomes the draft.
+      const site = SocialPosts.siteOf(link);
+      if (site !== null) {
+        const out = await importPost({ url: link, site, caption });
+        if (run.current !== mine) return;
+        if (out.kind === 'recipe' && out.recipeLink === null) takeCaption(out);
+        else setPost({ out, from: { url: link, site } });
+        return;
+      }
       const r = await importer.import(link, () => run.current !== mine);
       if (run.current !== mine) return;
       if (r.kind === 'failure') setFailed(r.error);
@@ -278,7 +327,7 @@ function ImportLink({
   const go = (): void => {
     if (what === null || loading) return;
     if (what.kind === 'link') {
-      void importLink(what.url);
+      void importLink(what.url, SocialPosts.shared(url)?.caption ?? null);
       return;
     }
     setNoBrowser(false);
@@ -288,7 +337,7 @@ function ImportLink({
   // A link shared into Coquina (Share -> Coquina from the browser) is read at once: the person already picked it.
   useEffect(() => {
     const shared = searchOrLink(initialUrl);
-    if (shared !== null && shared.kind === 'link') void importLink(shared.url);
+    if (shared !== null && shared.kind === 'link') void importLink(shared.url, initialCaption);
     // Once, for the link the screen was opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -313,6 +362,7 @@ function ImportLink({
           onChangeText={(s) => {
             setUrl(s);
             setFailed(null);
+            setPost(null);
           }}
           editable={!loading}
           autoFocus={initialUrl === ''}
@@ -330,6 +380,34 @@ function ImportLink({
             <Text style={{ color: t.onSurface }}>Reading the page…</Text>
             <ActivityIndicator color={t.primary} />
             <Button label="Cancel" onPress={cancel} />
+          </View>
+        ) : post !== null ? (
+          <View style={{ gap: space.sm }} accessibilityLiveRegion="polite">
+            <View style={[styles.note, { backgroundColor: t.tertiaryContainer, gap: space.xs }]}>
+              <Text style={{ color: t.onSurface }}>
+                {post.out.kind === 'recipe' ? 'The caption has a recipe written in it. It also links to a recipe page, which usually has the whole recipe.' : post.out.message}
+              </Text>
+              {post.out.kind === 'none' && post.out.recipeLink !== null && <Text style={{ color: t.onSurface }}>The caption links to a recipe page.</Text>}
+              {post.out.kind === 'none' && <Text style={{ color: t.onSurface }}>{post.out.instead}</Text>}
+            </View>
+            {post.out.recipeLink !== null && (
+              <Button
+                label="Import the recipe page"
+                onPress={() => {
+                  const link = post.out.recipeLink!;
+                  setUrl(link);
+                  void importLink(link);
+                }}
+              />
+            )}
+            {post.out.kind === 'recipe' ? (
+              <Button label="Use the caption" kind="outlined" onPress={() => post.out.kind === 'recipe' && takeCaption(post.out)} />
+            ) : (
+              <>
+                <Button label="Paste the caption" kind={post.out.recipeLink === null ? 'filled' : 'outlined'} onPress={() => onPasteCaption(post.from)} />
+                <Button label="Use a screenshot" kind="outlined" onPress={onSnap} />
+              </>
+            )}
           </View>
         ) : failed !== null ? (
           <View style={{ gap: space.sm }} accessibilityLiveRegion="polite">
@@ -393,7 +471,7 @@ const toggled = (list: readonly Course[], c: Course): Course[] => (list.includes
 
 // Todd (2026-12-07, "simplify" #2): one box instead of "Paste it all" / "Type it in". Whatever is written or pasted
 // is split into a title, ingredients and steps, and the check screen after it has every field to fix by hand.
-function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe) => void }) {
+function WriteOwn({ source = null, onClose, onNext }: { source?: PostSource | null; onClose: () => void; onNext: (r: Recipe) => void }) {
   const t = useTheme();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -412,14 +490,20 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   useLeaveGuard(dirty ? confirmDiscard : null);
 
   const next = (): void => {
+    // A caption pasted for a post: read the way a shared caption is, with the post and its creator kept as the source.
+    if (source !== null) {
+      const creator = SocialPosts.creatorFromUrl(source.url);
+      const c = SocialPosts.draft(text, { ...source, creator });
+      if (c.kind === 'recipe') return onNext(draftToRecipe(c.recipe.draft, { sourceUrl: c.recipe.sourceUrl, sourceName: c.recipe.sourceName }));
+    }
     const r = writtenToRecipe(text);
     if ('error' in r) setError(r.error);
-    else onNext(r.recipe);
+    else onNext(source === null ? r.recipe : copyRecipe(r.recipe, { sourceUrl: source.url, sourceName: SocialPosts.sourceName(source.site, SocialPosts.creatorFromUrl(source.url)) }));
   };
 
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
-      <BackBar title="Write my own" onBack={close} />
+      <BackBar title={source === null ? 'Write my own' : 'Paste the caption'} onBack={close} />
       {/* A tester's iPhone (2026-12-26): the keyboard stayed up over "Next" with no way to close it. The box now fills
           the room above the keyboard (and scrolls inside itself), and Next is pinned under it, never behind the keys. */}
       <FormBody
