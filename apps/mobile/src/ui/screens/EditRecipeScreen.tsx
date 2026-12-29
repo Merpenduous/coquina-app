@@ -31,10 +31,11 @@ import {
   type RecipePart,
 } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../typography';
 import { useStateFlow } from '../hooks';
 import { innerBack, useLeaveGuard } from '../shellBar';
+import { FormBody, FormScroll } from '../formKeyboard';
 import { AboveNavBar, BackBar, Button, Chip, RecipeTile } from '../components';
 import { dropPickedPhoto, pickRecipePhoto } from '../../data/recipePhotoFiles';
 import { radius, space, useTheme } from '../theme';
@@ -303,7 +304,8 @@ function ImportLink({
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="From the web" onBack={onClose} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <FormBody>
+      <FormScroll contentContainerStyle={styles.body}>
         <DestinationRow pick={dest} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>What do you want to make?</Text>
         <TextInput
@@ -352,7 +354,8 @@ function ImportLink({
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>
           {searched === null ? 'Search opens Google in your browser. Share the recipe page to Coquina and we read it, keeping the link to the original site.' : 'We read one page and keep the link to the original site.'}
         </Text>
-      </ScrollView>
+      </FormScroll>
+      </FormBody>
     </View>
   );
 }
@@ -417,24 +420,33 @@ function WriteOwn({ onClose, onNext }: { onClose: () => void; onNext: (r: Recipe
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Write my own" onBack={close} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <TextInput
-          value={text}
-          onChangeText={(s) => {
-            setText(s);
-            setError(null);
-          }}
-          multiline
-          autoFocus
-          textAlignVertical="top"
-          placeholder={WRITE_OWN_HINT}
-          placeholderTextColor={t.onSurfaceVariant}
-          accessibilityLabel="The recipe: title on the first line, then ingredients and steps"
-          style={[styles.input, { minHeight: 320, color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
-        />
-        {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
-        <Button label="Next: check it" onPress={next} />
-      </ScrollView>
+      {/* A tester's iPhone (2026-12-26): the keyboard stayed up over "Next" with no way to close it. The box now fills
+          the room above the keyboard (and scrolls inside itself), and Next is pinned under it, never behind the keys. */}
+      <FormBody
+        footer={
+          <>
+            {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
+            <Button label="Next: check it" onPress={next} />
+          </>
+        }
+      >
+        <View style={styles.ownBox}>
+          <TextInput
+            value={text}
+            onChangeText={(s) => {
+              setText(s);
+              setError(null);
+            }}
+            multiline
+            autoFocus
+            textAlignVertical="top"
+            placeholder={WRITE_OWN_HINT}
+            placeholderTextColor={t.onSurfaceVariant}
+            accessibilityLabel="The recipe: title on the first line, then ingredients and steps"
+            style={[styles.input, styles.fill, { color: t.onSurface, borderColor: t.outlineVariant, backgroundColor: t.surface }]}
+          />
+        </View>
+      </FormBody>
     </View>
   );
 }
@@ -494,7 +506,8 @@ function FromMemory({ data, dest, onClose, onDone }: { data: DataContainer; dest
   return (
     <View style={[styles.fill, { backgroundColor: t.background }]}>
       <BackBar title="Meals from memory" onBack={close} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <FormBody>
+      <FormScroll contentContainerStyle={styles.body}>
         <DestinationRow pick={dest} verb="Saving to" />
         <TextInput
           value={name}
@@ -521,7 +534,8 @@ function FromMemory({ data, dest, onClose, onDone }: { data: DataContainer; dest
         )}
         <Button label={saving ? `Sending to ${ImportDestinations.label(dest.target)}…` : like !== null ? 'Save anyway' : ImportDestinations.saveLabel(dest.target)} onPress={save} />
         <Text style={{ color: t.onSurfaceVariant, fontSize: 13 }}>Only the name is needed. You can add ingredients and steps later with Edit.</Text>
-      </ScrollView>
+      </FormScroll>
+      </FormBody>
     </View>
   );
 }
@@ -641,7 +655,8 @@ function Check({
         title={family !== undefined ? 'Edit family recipe' : editingId === null ? 'Check the recipe' : 'Edit recipe'}
         onBack={close}
       />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <FormBody>
+      <FormScroll contentContainerStyle={styles.body}>
         {newHere && dest !== undefined && <DestinationRow pick={dest} verb="Saving to" />}
         {note !== null && (
           <View style={[styles.note, { backgroundColor: t.surfaceContainerHigh }]}>
@@ -703,13 +718,15 @@ function Check({
         </View>
         {error !== null && <Text style={{ color: t.error }}>{error}</Text>}
         <Button label={saveLabel} onPress={save} />
-      </ScrollView>
+      </FormScroll>
+      </FormBody>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  ownBox: { flex: 1, padding: space.lg },
   body: { padding: space.lg, gap: space.md, paddingBottom: space.xl * 3 },
   row: { flexDirection: 'row', gap: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

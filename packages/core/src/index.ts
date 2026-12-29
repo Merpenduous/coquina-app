@@ -204,5 +204,6 @@ export * from './misc/updateLabel';
 export * from './misc/listControls';
 export * from './misc/shellTabBar';
 export * from './misc/shellBack';
+export * from './misc/formKeyboard';
 export * from './misc/undoLine';
 export * from './misc/words';
