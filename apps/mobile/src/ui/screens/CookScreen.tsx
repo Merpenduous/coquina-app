@@ -3,7 +3,8 @@
 // Timers are the app's one TimerManager (services/notifications.ts, Flutter TimerManager.instance): they keep running
 // when cook mode is left and ring from the phone's alarms while the app is closed. Each detected timer of the step
 // sits above Back / Next with -1 / +1 / +5 min and Start; started ones are cards with a Stop / Dismiss menu.
-import { ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
+// Todd (2026-12-29): the first page is "Gather your ingredients", and it counts as Step 1 (core cooking/cookPages.ts).
+import { CookPages, ExactAlarmExplainer as ExactAlarmWords, InlineAmounts, KitchenTimers, OptionalIngredients, kotlinLowercase, MakeTime, newId, TimerDetector, timerClock, timerDuration, type DataContainer, type DetectedTimer, type KitchenTimer, type Recipe } from '@coquina/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { toast } from '../toast';
@@ -20,7 +21,7 @@ import { useImmersive } from '../shellBar';
 import { cookingNow, type CookingBoxRecipe } from '../cookingNow';
 import { radius, space, useTheme } from '../theme';
 import { Icon } from '../icons';
-import { EaseRow, easeWord } from '../faces';
+import { Checkbox, EaseRow, easeWord } from '../faces';
 
 /** Cook Together's hooks into Cook mode (Flutter CookTogetherHooks); absent = ordinary cooking. */
 export interface CookTogetherHooks {
@@ -29,7 +30,8 @@ export interface CookTogetherHooks {
   /** This session's recipe is already in my box. */
   readonly saved: boolean;
   readonly onSave: () => void;
-  /** Page changed: step pages 0..n-1. */
+  /** Page changed: [step] of [total] as the progress record takes them (core CookPages.together: the gather page
+   * counts, so they match the cook's own "Step 2 of 10"). */
   readonly onPage: (step: number, total: number) => void;
   /** "I made this": done for the host. */
   readonly onMadeIt: (total: number) => void;
@@ -40,15 +42,31 @@ export interface CookTogetherHooks {
 /** Cook mode's own keep-awake hold, apart from the busy-sync (awakeWhileBusy.ts) and shopping (shoppingMode.tsx) ones. */
 const KEEP_AWAKE_TAG = 'coquina-cook';
 
-export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = 0, box = null }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean, cook?: { readonly id: string; readonly seconds: number | null }, finished?: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back from the timer chip: the step its timer was started on (ui/cookingNow.ts). */ startAt?: number; /** A family box or friend group recipe: where the timer chip opens it again (ui/cookingNow.ts). */ box?: CookingBoxRecipe | null }) {
+export function CookScreen({ data, recipe, factor, onDone, together, original = false, startAt = null, box = null }: { data: DataContainer; recipe: Recipe; factor: number; onDone: (made: boolean, cook?: { readonly id: string; readonly seconds: number | null }, finished?: boolean) => void; together?: CookTogetherHooks; /** Todd (2026-12-01): cook the original steps (the recipe page showed them), not the simplified ones. */ original?: boolean; /** Back to a cook under way: the recipe step (0-based) its running timer was started on (ui/cookingNow.ts). Null = a new cook, which opens on the gather page. */ startAt?: number | null; /** A family box or friend group recipe: where the timer chip opens it again (ui/cookingNow.ts). */ box?: CookingBoxRecipe | null }) {
   const t = useTheme();
   // Full screen: the shell's tab bar steps aside (Cook together's cooking along is this screen too).
   useImmersive(together !== undefined ? 'cookTogether' : 'cook');
   const units = useStateFlow(data.settings.unitSystem);
   const textPercent = useStateFlow(data.settings.readingTextPercent);
   const steps = original ? recipe.steps : recipe.simplifiedSteps ?? recipe.steps;
-  // 0..n-1 are the steps; n is the "You made it!" page (Flutter's last pager page).
-  const [index, setIndex] = useState(() => Math.max(0, Math.min(startAt, steps.length - 1)));
+  // The gather page's list: every ingredient at the servings and units chosen, under the recipe's own sections.
+  const gatherList = useMemo(() => CookPages.gatherList(recipe.ingredients, factor, units), [recipe.ingredients, factor, units]);
+  const gatherCount = CookPages.count(gatherList);
+  // The pages: "Gather your ingredients" (when the recipe has any), the steps, then "You made it!" (page === pages).
+  // Fixed for this cook by the list it opened with, so a page number never shifts under the cook.
+  const [pages] = useState(() => CookPages.of(steps.length, gatherCount));
+  const [page, setPage] = useState(() => CookPages.start(pages, startAt));
+  const onGather = CookPages.isGather(pages, page);
+  /** The recipe step on screen (0-based); the gather page and "You made it!" have none. */
+  const index = CookPages.stepOf(pages, page);
+  /** Ingredients ticked off while gathering (by their place in the recipe's list); kept while Cook mode is open. */
+  const [gathered, setGathered] = useState<ReadonlySet<number>>(() => new Set());
+  const tick = (i: number): void =>
+    setGathered((was) => {
+      const next = new Set(was);
+      if (!next.delete(i)) next.add(i);
+      return next;
+    });
   const [ease, setEase] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -84,7 +102,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   const [started] = useState(Date.now());
   /** This cook's seconds once "You made it!" shows, when it counts toward the average (MakeTime's limits). */
   const thisCook = madeItAt === null ? null : MakeTime.secondsBetween(started, madeItAt);
-  const step = steps[index];
+  const step = index === null ? undefined : steps[index];
 
   const inline = useMemo(
     () => (step === undefined ? null : InlineAmounts.build(step.text, recipe.ingredients, factor, units, step.section)),
@@ -102,9 +120,11 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   // Cook Together: report the step for the host's progress view.
   const onPage = together?.onPage;
   useEffect(() => {
-    if (index < steps.length) onPage?.(index, steps.length);
+    if (CookPages.isMadeIt(pages, page)) return;
+    const at = CookPages.together(pages, page);
+    onPage?.(at.step, at.total);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, steps.length]);
+  }, [page, pages]);
 
   useEffect(() => {
     if (timers.length === 0) return;
@@ -118,7 +138,9 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       asked.current = true;
       notificationPermission.request().then(() => redraw((n) => n + 1), () => {});
     }
-    const result = timerManager.start(f.label, f.seconds, { pendingKey: key, stepNumber: index + 1 });
+    if (index === null) return;
+    // The step number a clashing label carries ("Simmer (step 3)") is the one on screen, gather page counted.
+    const result = timerManager.start(f.label, f.seconds, { pendingKey: key, stepNumber: CookPages.timerStepNumber(pages, index) });
     // Left running when Cook mode closes: the recipe page and the tab bar show it (ui/cookingNow.ts, TimerChip).
     if (together === undefined) cookingNow.value = { recipeId: recipe.id, title: recipe.title, step: index, own: data.recipes.get(recipe.id) !== null, box };
     setHighlight(result.timer.id);
@@ -140,22 +162,26 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
     if (open) void timerManager.alarms.openExactAlarmSettings();
   };
   const prefix = !original && recipe.simplifiedSteps != null ? 's' : 'o';
-  const keyOf = (f: DetectedTimer): string => `${prefix}:${index}:${f.start}`;
+  // Keyed by the recipe's own step, not the page: a timer started before the gather page existed is still this step's.
+  const keyOf = (f: DetectedTimer): string => `${prefix}:${index ?? -1}:${f.start}`;
   const pendingRows = found.filter((f) => !timers.some((it) => !KitchenTimers.isFinished(it, now) && it.sourceKey === keyOf(f)));
 
-  const onMadeIt = index >= steps.length;
+  const onMadeIt = CookPages.isMadeIt(pages, page);
   const toMadeIt = (): void => {
     setMadeItAt((at) => at ?? Date.now());
-    setIndex(steps.length);
+    setPage(pages.pages);
   };
 
   // Hands-free (Flutter _toggleHandsFree / _obey): the mic in the top bar; spoken commands move, read and time.
   const voice = useHandsFree(data, recipe.id, naturalVoiceNow(), {
-    page: index,
-    steps: steps.length,
-    goTo: (p) => (p >= steps.length ? toMadeIt() : setIndex(Math.max(0, p))),
-    textOf: (i) => {
-      const s = steps[i];
+    // Hands-free counts as the screen does: "step 1" is the gather page (read as the list), "step 2" the first step.
+    page,
+    steps: pages.pages,
+    goTo: (p) => (p >= pages.pages ? toMadeIt() : setPage(Math.max(0, p))),
+    textOf: (p) => {
+      if (CookPages.isGather(pages, p)) return CookPages.gatherSpoken(gatherList);
+      const i = CookPages.stepOf(pages, p);
+      const s = i === null ? undefined : steps[i];
       return s === undefined ? '' : InlineAmounts.build(s.text, recipe.ingredients, factor, units, s.section).text;
     },
     ingredients: OptionalIngredients.used(recipe.ingredients).filter((i) => i.raw.trim() !== '' || i.name.trim() !== '').map((i) => (i.raw.trim() === '' ? i.name : i.raw)),
@@ -194,7 +220,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       // nothing drawn
     }
     if (together !== undefined) {
-      together.onMadeIt(steps.length);
+      together.onMadeIt(CookPages.together(pages, pages.pages).total);
       if (!together.saved) {
         together.askKeep(recipe.title, (save) => {
           if (save) together.onSave();
@@ -207,6 +233,8 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
   };
 
   const size = Math.round((24 * textPercent) / 100);
+  /** The gather list's type: a little under a step's, so a long list needs less scrolling; it follows the same setting. */
+  const gatherSize = Math.round((20 * textPercent) / 100);
   const parts: { text: string; bold: boolean }[] = [];
   if (inline !== null) {
     let at = 0;
@@ -270,7 +298,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
           )}
           <View style={{ flexDirection: 'row', gap: space.md }}>
             <View style={{ flex: 1 }}>
-              <Button label="Last step" kind="outlined" onPress={() => !saving && setIndex(Math.max(0, steps.length - 1))} />
+              <Button label="Last step" kind="outlined" onPress={() => !saving && setPage(CookPages.last(pages))} />
             </View>
             <View style={{ flex: 1 }}>
               <Button label={saving ? 'Saving…' : 'Save'} onPress={finish} />
@@ -283,8 +311,44 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
       ) : (
         <>
       <Text style={[styles.progress, { color: t.onSurfaceVariant }]} accessibilityLiveRegion="polite">
-        {steps.length === 0 ? 'No steps' : `Step ${index + 1} of ${steps.length}`}
+        {CookPages.progressLabel(pages, page)}
       </Text>
+      {onGather ? (
+        <ScrollView contentContainerStyle={styles.body}>
+          <View style={{ gap: space.xs }}>
+            <Text style={{ color: t.onSurface, fontSize: size, lineHeight: Math.round(size * 1.3), fontWeight: '700' }} accessibilityRole="header">
+              {CookPages.GATHER_TITLE}
+            </Text>
+            <Text style={{ color: t.onSurfaceVariant, fontSize: 14 }} accessibilityLiveRegion="polite">
+              {CookPages.gatheredLabel(gatherList.reduce((n, s) => n + s.lines.filter((l) => gathered.has(l.index)).length, 0), gatherCount)}. Tap each one as you get it out.
+            </Text>
+          </View>
+          {gatherList.map((s, k) => (
+            <View key={k} style={{ gap: space.xs }}>
+              {s.section !== null && <Text style={{ color: t.primary, fontWeight: '700', fontSize: Math.round(gatherSize * 0.85) }}>{s.section}</Text>}
+              {s.lines.map((l) => {
+                const got = gathered.has(l.index);
+                return (
+                  <Pressable key={l.index} onPress={() => tick(l.index)} accessibilityRole="checkbox" accessibilityState={{ checked: got }} accessibilityLabel={l.optional ? `${l.text}, optional` : l.text} style={styles.gatherRow}>
+                    <Checkbox checked={got} />
+                    <Text style={{ flex: 1, color: got ? t.onSurfaceVariant : t.onSurface, fontSize: gatherSize, lineHeight: Math.round(gatherSize * 1.35), textDecorationLine: got ? 'line-through' : 'none' }}>
+                      {l.amount !== '' && l.text.startsWith(l.amount) ? (
+                        <>
+                          <Text style={{ fontWeight: '700', color: got ? t.onSurfaceVariant : t.primary }}>{l.amount}</Text>
+                          {l.text.substring(l.amount.length)}
+                        </>
+                      ) : (
+                        l.text
+                      )}
+                      {l.optional && <Text style={{ color: t.onSurfaceVariant, fontStyle: 'italic' }}> (optional)</Text>}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </ScrollView>
+      ) : (
       <ScrollView contentContainerStyle={styles.body}>
         {step?.section != null && <Text style={{ color: t.primary, fontWeight: '700' }}>{step.section}</Text>}
         <Text style={{ color: t.onSurface, fontSize: size, lineHeight: Math.round(size * 1.4) }}>
@@ -296,6 +360,7 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
         </Text>
         {step?.detail != null && <Text style={{ color: t.onSurfaceVariant, fontSize: 16 }}>{step.detail}</Text>}
       </ScrollView>
+      )}
       <View style={styles.timers}>
         {!timerManager.canNotify() && timers.length > 0 && (
           <Warning text="Timers can't ring: allow notifications." detail="With the app open they still beep and buzz." onAllow={() => void timerManager.alarms.openNotificationSettings()} />
@@ -332,15 +397,16 @@ export function CookScreen({ data, recipe, factor, onDone, together, original = 
           <TimerCard key={x.id} timer={x} now={now} highlighted={x.id === highlight} />
         ))}
       </View>
-      {together !== undefined && index === steps.length - 1 && (
+      {together !== undefined && !onGather && page === CookPages.last(pages) && (
         <View style={{ paddingHorizontal: space.lg }}>
           <Button label={together.saved ? 'Saved to your recipes' : 'Save to my recipes'} kind="outlined" onPress={() => !together.saved && together.onSave()} />
         </View>
       )}
       <View style={styles.nav}>
-        <View style={{ flex: 1 }}>{index > 0 && <Button label="Back" kind="outlined" onPress={() => setIndex(index - 1)} />}</View>
+        <View style={{ flex: 1 }}>{page > 0 && <Button label="Back" kind="outlined" onPress={() => setPage(page - 1)} />}</View>
         <View style={{ flex: 1 }}>
-          {index < steps.length - 1 ? <Button label="Next" onPress={() => setIndex(index + 1)} /> : <Button label="I made this" onPress={toMadeIt} />}
+          {/* Next on the gather page works whether or not everything is ticked. */}
+          {page < pages.pages - 1 ? <Button label="Next" onPress={() => setPage(page + 1)} /> : <Button label="I made this" onPress={toMadeIt} />}
         </View>
       </View>
         </>
@@ -420,6 +486,7 @@ const styles = StyleSheet.create({
   note: { borderWidth: 1, borderRadius: radius.md, minHeight: 80, padding: space.md, textAlignVertical: 'top', fontSize: 16 },
   fill: { flex: 1 },
   progress: { paddingHorizontal: space.lg, paddingTop: space.md, fontSize: 14 },
+  gatherRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, minHeight: 44 },
   body: { padding: space.lg, gap: space.lg },
   timers: { paddingHorizontal: space.lg, gap: space.xs },
   card: { borderRadius: radius.md, paddingLeft: space.md, paddingRight: space.xs, paddingTop: space.sm, paddingBottom: space.xs },
