@@ -197,6 +197,7 @@ export * from './importer/socialPost';
 export * from './library/collectionStats';
 export * from './settings/experience';
 export * from './cooking/cookLab';
+export * from './cooking/cookPages';
 export * from './library/collections';
 export * from './library/compareLab';
 export * from './library/importDestination';

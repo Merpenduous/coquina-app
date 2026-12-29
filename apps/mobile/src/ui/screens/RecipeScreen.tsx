@@ -223,7 +223,8 @@ export function RecipeScreen({
   // A Cook timer left running from this recipe (ui/cookingNow.ts): the chip on the page, and Cook mode opens again at
   // that timer's step, not step 1 (bug hunt 2026-12-02).
   const cookingHere = useStateFlow(cookingNow);
-  const resumeStep = cookingHere !== null && cookingHere.recipeId === (recipe?.id ?? id) ? cookingHere.step : 0;
+  // null: a new cook, which opens on "Gather your ingredients" (core cooking/cookPages.ts).
+  const resumeStep = cookingHere !== null && cookingHere.recipeId === (recipe?.id ?? id) ? cookingHere.step : null;
   useEffect(() => {
     // A family box recipe opened from the chip (bug hunt p4): Cook mode waits for its steps (the copy kept on the phone
     // is there at once; otherwise the server's).
