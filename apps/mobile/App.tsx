@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { Alert, AppState, BackHandler, Keyboard, Linking, Modal, Platform, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from './src/ui/typography';
 import { Icon, type IconName } from './src/ui/icons';
-import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, ShellBack, ShellTabBar, type ShellLayer, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
+import { AdvancedFeatures, moveBrandsOutOfNotes, Experience, type ExperienceFeature, FamilyOwners, fakeRecipeAi, KROGER_OFF, KrogerCallbacks, MutableStateFlow, Places, SharedText, SocialPosts, ShellBack, ShellTabBar, type ShellLayer, signedInUserName, StartPlaces, withPantry, type DataContainer, type FamilyBox, type FamilyBoxItem, type GroceryItem, type KrogerStatus, type Recipe, type ScanTarget, type BoxRef } from '@coquina/core';
 import { Intake, type SharedFile } from './modules/coquina-intake';
 import { openData } from './src/data/openData';
 import { toast } from './src/ui/toast';
@@ -113,7 +113,7 @@ export default function App() {
   // familyEdit: Edit on a family recipe (Todd 2026-12-01: the family box works like My box); saved through the server.
   // box (Todd 2026-12-02): where a new recipe goes, the box the Recipes tab shows ('' = My box, 'family',
   // 'friends:<fid>' or a Cooking Class group's id).
-  const [editor, setEditor] = useState<{ id: string | null; url?: string; file?: SharedFile; box?: BoxRef; boxName?: string; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
+  const [editor, setEditor] = useState<{ id: string | null; url?: string; caption?: string; file?: SharedFile; box?: BoxRef; boxName?: string; familyEdit?: { item: FamilyBoxItem; recipe: Recipe }; reshareTo?: string } | null>(null);
   const opened = useMemo((): { data: DataContainer } | { error: string } => {
     try {
       return { data: openData(auth) };
@@ -281,7 +281,9 @@ export default function App() {
       setAccount(false);
       setTidy(null);
       setRecipeId(null);
-      setEditor({ id: null, url, ...boxFor(launch) });
+      // A post shared from Facebook, TikTok or Instagram: the words that came with the link are its caption.
+      const caption = SocialPosts.shared(text)?.caption ?? undefined;
+      setEditor({ id: null, url, caption, ...boxFor(launch) });
     };
     open(Intake.takeSharedText(), true);
     const offText = Intake.onSharedText((t) => open(t));
@@ -599,6 +601,7 @@ export default function App() {
             data={data}
             editingId={editor.id}
             initialUrl={editor.url ?? null}
+            initialCaption={editor.caption ?? null}
             initialFile={editor.file ?? null}
             ai={cloud?.ai ?? null}
             importTo={

@@ -11,6 +11,7 @@
 //
 // Deviation: Flutter fed an IntentFacts to AppIntake and its copy step deleted the inbox file afterwards; here a file
 // is copied out to the app's own staging folder first (the entry is deleted at once), and that copy is handed on.
+import { SocialPosts } from './socialPost';
 import { SharedText } from './webImporter';
 
 export const SHARE_MANIFEST = 'share.json';
@@ -55,7 +56,10 @@ export function parseShareManifest(json: string | null): ShareInboxEntry | null 
 
 /** What the entry hands over: the link (url, or the first link in the text), else the first file, else nothing. */
 export function shareArrivalOf(entry: ShareInboxEntry): { link: string | null; file: string | null } {
-  const shared = entry.url ?? entry.text;
+  // A post shared from Facebook, TikTok or Instagram: the words that came with the link are its caption, so they are
+  // kept (link first, so it stays the link that is read). Any other link is handed over alone, as before.
+  const post = entry.url !== null && entry.text !== null && SocialPosts.siteOf(entry.url) !== null && !entry.text.includes(entry.url);
+  const shared = post ? `${entry.url}\n${entry.text}` : (entry.url ?? entry.text);
   const link = SharedText.firstUrl(shared) === null ? null : shared;
   return { link, file: link === null ? (entry.files[0] ?? null) : null };
 }
